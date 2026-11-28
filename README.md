@@ -51,6 +51,9 @@ command and open `http://cockpit.localhost`.
 
 - Linux or Windows with WSL2 (macOS is untested).
 - Docker Engine with the `docker compose` plugin.
+- 8 GB of RAM at least; 16 GB is comfortable. Cockpit itself uses
+  about 600 MB. Each running project and each open Claude Code session
+  adds a few hundred MB.
 - Port 80 free on the host. Traefik serves every `*.localhost` there.
 - A Claude account for Claude Code. You log in from the embedded
   terminal the first time.
