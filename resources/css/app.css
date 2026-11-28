@@ -554,15 +554,12 @@ textarea.input { resize: vertical; font-family: inherit; line-height: 1.5; }
 .btn-block { width: 100%; }
 
 /* — Terminal (página do espaço) — */
-.ws-toolbar { display: flex; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--color-divider); min-width: 0; }
-.ws-toolbar-group { display: flex; align-items: center; gap: 8px; flex: none; }
 .branch-pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
   color: var(--color-accent-300); border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
   background: color-mix(in srgb, var(--color-accent) 8%, transparent);
 }
-.docker-pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: color-mix(in srgb, var(--color-text) 65%, transparent); white-space: nowrap; }
 .frame-box { flex: 1; border: 1px solid var(--color-divider); border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface); box-shadow: var(--shadow-sm); }
 .term-head {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: 12px;
@@ -701,7 +698,10 @@ textarea.input { resize: vertical; font-family: inherit; line-height: 1.5; }
 .menu-item-row { display: flex; align-items: center; gap: 10px; }
 .menu-item-icon { display: grid; place-items: center; width: 16px; color: var(--color-neutral-500); flex: none; }
 .menu-item-danger .menu-item-icon { color: inherit; }
-.pane-actions { display: flex; align-items: center; gap: 8px; }
+.pane-actions { display: flex; align-items: center; gap: 4px; }
+.docker-toggle { color: #8fe0b0; }
+.docker-toggle[data-running] { color: #e79a9a; }
+.docker-toggle:disabled { cursor: progress; opacity: .7; }
 
 /* — Aba Logs — */
 .logs { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--color-divider); border-radius: var(--radius-md); background: #0b0d10; overflow: hidden; }
@@ -739,7 +739,7 @@ textarea.input { resize: vertical; font-family: inherit; line-height: 1.5; }
 .ansi-b { color: #7aa8ff; } .ansi-m { color: #d49cf5; } .ansi-c { color: #6fd6e0; } .ansi-w { color: #e5e7eb; }
 
 /* — Seletor de frentes (principal + worktrees) — */
-.front-trigger { padding: 5px 10px; border: 1px solid var(--color-divider); }
+.front-trigger { padding: 5px 8px; }
 .front-trigger .status-dot { width: 7px; height: 7px; }
 .front-trigger .crumb-text[data-mono="true"], .front-item-name[data-mono="true"] { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .front-count { padding: 0 6px; border-radius: 999px; font-size: 10.5px; color: var(--color-neutral-400); background: color-mix(in srgb, var(--color-text) 8%, transparent); }

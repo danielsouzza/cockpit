@@ -588,17 +588,18 @@ function PullRequestDialog({ project, onClose }) {
     );
 }
 
-function PullRequestButton({ project }) {
-    const [open, setOpen] = useState(false);
+// Iniciar/parar os containers do projeto: um ícone, conforme o estado.
+function DockerToggle({ running, busy, onClick }) {
+    const title = running ? 'Parar containers' : 'Iniciar containers';
 
     return (
-        <>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpen(true)} style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '6px' }} title="Abrir pull request desta branch">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M13 6h3a2 2 0 0 1 2 2v7" /><line x1="6" y1="9" x2="6" y2="21" /></svg>
-                Gerar PR
-            </button>
-            {open && <PullRequestDialog project={project} onClose={() => setOpen(false)} />}
-        </>
+        <button type="button" className="topbar-icon-btn docker-toggle" data-running={running ? '' : undefined} onClick={onClick} disabled={busy} title={title} aria-label={title}>
+            {busy ? <Spinner /> : running ? (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+            ) : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>
+            )}
+        </button>
     );
 }
 
@@ -841,6 +842,7 @@ export default function Terminal({
     const [agentSession, setAgentSession] = useState(initialAgentSession);
     const [terminalState, setTerminalState] = useState('connecting'); // connecting | not_running | exited
     const [newInstanceOpen, setNewInstanceOpen] = useState(false);
+    const [pullRequestOpen, setPullRequestOpen] = useState(false);
     const [branch, setBranch] = useState(project.branch);
 
     // Branch muda por baixo da tela a cada `git checkout` no terminal.
@@ -944,28 +946,25 @@ export default function Terminal({
     const wsUrl = agentSession ? `${agentRunnerWsUrl}/ws/sessions/${agentSession.id}?token=${hookToken}` : null;
     const notConnected = terminalState === 'not_running' || terminalState === 'exited';
 
+    // Frente e branch entram no breadcrumb do topo, depois do espaço.
+    const crumbs = (
+        <>
+            <span className="crumb-sep">/</span>
+            <FrontPicker tabs={tabs} currentId={project.id} onNew={() => setNewInstanceOpen(true)} />
+            {branch && (
+                <>
+                    <span className="crumb-sep">/</span>
+                    <BranchPicker project={project} branch={branch} baseBranches={baseBranches} />
+                </>
+            )}
+        </>
+    );
+
     return (
-        <AuthenticatedLayout>
+        <AuthenticatedLayout crumbs={crumbs}>
             <Head title={project.name} />
 
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minWidth: 0 }}>
-                <div className="ws-toolbar">
-                    <FrontPicker tabs={tabs} currentId={project.id} onNew={() => setNewInstanceOpen(true)} />
-                    {/* Espaço/pasta já estão no breadcrumb da barra do topo; aqui fica só a troca de branch + ações. */}
-                    {branch && <BranchPicker project={project} branch={branch} baseBranches={baseBranches} />}
-                    <ProjectActionsMenu project={project} />
-
-                    <div className="ws-toolbar-group" style={{ marginLeft: 'auto' }}>
-                        <span className="docker-pill">
-                            <span className="status-dot" data-status={dockerRunning ? 'running' : 'idle'} />
-                            {dockerRunning ? 'containers rodando' : 'containers parados'}
-                        </span>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={toggleDocker} disabled={dockerBusy}>
-                            {dockerBusy ? <Spinner /> : dockerRunning ? 'Parar' : 'Iniciar'}
-                        </button>
-                    </div>
-                </div>
-
                 <div ref={splitRef} style={{ display: 'flex', flex: 1, minHeight: 0 }}>
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '14px 18px 16px 24px', minWidth: '340px' }}>
                         <div className="pane-head">
@@ -991,7 +990,8 @@ export default function Terminal({
                                 ))}
                             </div>
                             <div className="pane-actions">
-                                <PullRequestButton project={project} />
+                                <DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />
+                                <ProjectActionsMenu project={project} onPullRequest={() => setPullRequestOpen(true)} />
                             </div>
                         </div>
 
@@ -1074,6 +1074,7 @@ export default function Terminal({
                 </div>
             </div>
 
+            {pullRequestOpen && <PullRequestDialog project={project} onClose={() => setPullRequestOpen(false)} />}
             <NewInstanceDialog project={{ id: tabs.rootId }} baseBranches={baseBranches} open={newInstanceOpen} onClose={() => setNewInstanceOpen(false)} />
         </AuthenticatedLayout>
     );

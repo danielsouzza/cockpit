@@ -8,6 +8,7 @@ const Icon = {
     dots: <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>,
     pencil: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>,
     trash: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>,
+    pr: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M13 6h3a2 2 0 0 1 2 2v7" /><line x1="6" y1="9" x2="6" y2="21" /></svg>,
     stop: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M9 9h6v6H9z" /></svg>,
 };
 
@@ -115,7 +116,7 @@ function EndInstanceDialog({ project, onClose }) {
  * "⋯" da barra do espaço — ações de vez em quando (renomear,
  * remover/encerrar) num menu, em vez de botões soltos na barra.
  */
-export default function ProjectActionsMenu({ project }) {
+export default function ProjectActionsMenu({ project, onPullRequest }) {
     const [open, setOpen] = useState(false);
     const [dialog, setDialog] = useState(null); // rename | remove | end
 
@@ -130,15 +131,16 @@ export default function ProjectActionsMenu({ project }) {
                     </button>
                 </Popover.Trigger>
                 <Popover.Portal>
-                    <Popover.Content side="bottom" align="start" sideOffset={6} collisionPadding={12} className="flyout menu">
+                    <Popover.Content side="bottom" align="end" sideOffset={6} collisionPadding={12} className="flyout menu">
                         <div className="menu-head">
                             <div className="menu-head-text">
                                 <span className="menu-head-name">{project.name}</span>
                                 <span className="menu-head-sub mono">{project.slug}.localhost</span>
                             </div>
                         </div>
+                        {onPullRequest && <MenuItem icon={Icon.pr} label="Gerar PR…" onClick={run(onPullRequest)} />}
                         {!project.is_worktree && <MenuItem icon={Icon.pencil} label="Renomear…" onClick={run(() => setDialog('rename'))} />}
-                        {!project.is_worktree && <div className="menu-sep" />}
+                        <div className="menu-sep" />
                         {project.is_worktree
                             ? <MenuItem icon={Icon.stop} label="Encerrar frente…" danger onClick={run(() => setDialog('end'))} />
                             : <MenuItem icon={Icon.trash} label="Remover espaço…" danger onClick={run(() => setDialog('remove'))} />}

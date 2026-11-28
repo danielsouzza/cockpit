@@ -105,7 +105,7 @@ function PinnedSpaces({ spaces, currentSpaceId }) {
  * vivo e notificações vêm de useAgentFeed (canal `projects`, evento
  * agent-session.updated).
  */
-export default function AuthenticatedLayout({ header, children }) {
+export default function AuthenticatedLayout({ header, crumbs, children }) {
     const { spaces: sharedSpaces = [] } = usePage().props;
     const url = usePage().url;
     const path = url.split('?')[0];
@@ -154,7 +154,8 @@ export default function AuthenticatedLayout({ header, children }) {
                             <Caret />
                         </button>
                     </SpacesPopover>
-                    {here && (
+                    {/* Página do espaço manda os próprios seletores (frente, branch). */}
+                    {crumbs ?? (here && (
                         <>
                             <span className="crumb-sep">/</span>
                             <span className="crumb-leaf">
@@ -162,7 +163,7 @@ export default function AuthenticatedLayout({ header, children }) {
                                 {here.folder.id === here.space.id ? 'principal' : here.folder.branch || here.folder.name}
                             </span>
                         </>
-                    )}
+                    ))}
                 </div>
 
                 <div className="topbar-right">
