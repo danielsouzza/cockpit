@@ -22,6 +22,12 @@ command and open `http://cockpit.localhost`.
   (the real CLI in a PTY, not a chat clone), a VS Code editor
   (code-server), a live preview and container logs in one screen. Status
   badges show which agents are running, done or waiting for you.
+- **Multi-agent view.** Put the Claude terminals of several projects side
+  by side and watch them work at the same time. Drag a project in from
+  the list. The grid always fills the screen: when you make one terminal
+  bigger, the others shrink to fit. When there is no more room, the last
+  one in line leaves the view, but its session keeps running. You can pin
+  terminals so they never leave, and double-click one to zoom it.
 - **Parallel work fronts.** Run a project on several branches at once.
   Each one is a `git worktree` with its own containers and subdomain.
 - **New projects in a few clicks.** You can:
@@ -45,7 +51,9 @@ command and open `http://cockpit.localhost`.
   bar and you can have several isolated sessions, for example admin and
   customer at the same time.
 - **Integrations.** ClickUp boards as a task list per project. You can
-  create GitHub pull requests from the workspace.
+  create GitHub pull requests from the workspace. The GitHub token is
+  also given to Claude as `GH_TOKEN`, and the `gh` CLI is installed, so
+  you can ask Claude to create a repository and push, or open a PR.
 
 ## Requirements
 
