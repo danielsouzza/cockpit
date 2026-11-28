@@ -870,6 +870,16 @@ export default function Terminal({
         if (branch !== project.branch) router.reload({ only: ['project', 'baseBranches'] });
     }, [branch]);
     const [previewWidth, setPreviewWidth] = useState(null);
+    // Preview recolhível — lembrado por projeto (nem todo projeto tem app
+    // web pra mostrar; aí o painel só ocupa espaço com um 404).
+    const previewHiddenKey = `cockpit.preview-hidden.${project.id}`;
+    const [previewHidden, setPreviewHidden] = useState(() => localStorage.getItem(previewHiddenKey) === '1');
+    const togglePreview = () => {
+        setPreviewHidden((hidden) => {
+            localStorage.setItem(previewHiddenKey, hidden ? '0' : '1');
+            return !hidden;
+        });
+    };
     const [dockerRunning, setDockerRunning] = useState(initialDockerRunning);
     const [dockerBusy, setDockerBusy] = useState(false);
     const [mode, setMode] = useState('claude'); // claude | tasks | editor | logs | env
@@ -879,12 +889,13 @@ export default function Terminal({
     // 70% preview / 30% terminal — só o valor INICIAL. Medido contra a
     // largura real da área (não um px fixo, que ficava sempre maior do
     // que devia em telas menores ou maiores) — uma vez só ao montar,
-    // arrastar o divisor depois é livre, não trava em 70%.
+    // arrastar o divisor depois é livre, não trava em 70%. Se abriu
+    // recolhido, mede na primeira vez que o preview aparecer.
     useEffect(() => {
-        if (splitRef.current) {
+        if (!previewHidden && previewWidth === null && splitRef.current) {
             setPreviewWidth(Math.round(splitRef.current.getBoundingClientRect().width * 0.7));
         }
-    }, []);
+    }, [previewHidden]);
     const agentRunnerHttpUrl = agentRunnerWsUrl.replace(/^ws/, 'http');
 
     useEffect(() => {
@@ -969,7 +980,7 @@ export default function Terminal({
 
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minWidth: 0 }}>
                 <div ref={splitRef} style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '14px 18px 16px 24px', minWidth: '340px' }}>
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: previewHidden ? '14px 24px 16px 24px' : '14px 18px 16px 24px', minWidth: '340px' }}>
                         <div className="pane-head">
                             <div className="segmented" role="tablist">
                                 {[
@@ -993,6 +1004,20 @@ export default function Terminal({
                                 ))}
                             </div>
                             <div className="pane-actions">
+                                <button
+                                    type="button"
+                                    className="topbar-icon-btn"
+                                    onClick={togglePreview}
+                                    aria-pressed={!previewHidden}
+                                    title={previewHidden ? 'Mostrar preview' : 'Esconder preview'}
+                                    aria-label={previewHidden ? 'Mostrar preview' : 'Esconder preview'}
+                                >
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                        <rect x="3" y="4" width="18" height="16" rx="2" />
+                                        <line x1="15" y1="4" x2="15" y2="20" />
+                                        {!previewHidden && <rect x="15" y="4" width="6" height="16" rx="1" fill="currentColor" stroke="none" opacity="0.35" />}
+                                    </svg>
+                                </button>
                                 <ProjectActionsMenu project={project} onPullRequest={() => setPullRequestOpen(true)} />
                             </div>
                         </div>
@@ -1063,16 +1088,20 @@ export default function Terminal({
                         )}
                     </div>
 
-                    <div
-                        className="resize-handle"
-                        onMouseDown={handleResizeStart}
-                    >
-                        <div></div>
-                    </div>
+                    {!previewHidden && (
+                        <>
+                            <div
+                                className="resize-handle"
+                                onMouseDown={handleResizeStart}
+                            >
+                                <div></div>
+                            </div>
 
-                    <aside style={{ width: `${previewWidth ?? 420}px`, flex: 'none', padding: '14px 24px 16px 16px', display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
-                        <PreviewPanel project={project} actions={<DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />} />
-                    </aside>
+                            <aside style={{ width: `${previewWidth ?? 420}px`, flex: 'none', padding: '14px 24px 16px 16px', display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
+                                <PreviewPanel project={project} actions={<DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />} />
+                            </aside>
+                        </>
+                    )}
                 </div>
             </div>
 
