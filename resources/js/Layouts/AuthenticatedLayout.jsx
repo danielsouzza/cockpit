@@ -70,7 +70,8 @@ function AppMenu({ path, totalActive }) {
     );
 }
 
-// Espaços fixados (alfinete no seletor de espaço) como atalhos no topo.
+// Espaços fixados (alfinete no seletor de espaço) como atalhos no topo,
+// ao lado da busca.
 function PinnedSpaces({ spaces, currentSpaceId }) {
     if (spaces.length === 0) return null;
 
@@ -164,9 +165,8 @@ export default function AuthenticatedLayout({ header, children }) {
                     )}
                 </div>
 
-                <PinnedSpaces spaces={pinnedSpaces} currentSpaceId={currentSpaceId} />
-
                 <div className="topbar-right">
+                    <PinnedSpaces spaces={pinnedSpaces} currentSpaceId={currentSpaceId} />
                     <button type="button" className="topbar-search" onClick={() => setPaletteOpen(true)}>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
                         <span>Buscar</span>
