@@ -33,7 +33,24 @@ function cleanEnv() {
     delete env.CLAUDE_CODE_CHILD_SESSION;
     delete env.CLAUDE_CODE_ENTRYPOINT;
     delete env.CLAUDECODE;
+
+    // Token de Integrações → GitHub vira GH_TOKEN pro `gh` (criar repo,
+    // PR, issues...). Lido a cada spawn, então trocar o token na UI vale
+    // pra próxima sessão sem reiniciar o agent-runner.
+    const token = readGitHubToken();
+    if (token) env.GH_TOKEN = token;
+    else delete env.GH_TOKEN;
+
     return env;
+}
+
+function readGitHubToken() {
+    const file = path.join(process.env.COCKPIT_GITHUB_TOKEN_DIR ?? path.join(os.homedir(), ".cockpit", "github"), "token");
+    try {
+        return fs.readFileSync(file, "utf8").trim() || null;
+    } catch {
+        return null;
+    }
 }
 
 export function getSession(agentSessionId) {
