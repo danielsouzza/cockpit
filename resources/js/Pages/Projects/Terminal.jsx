@@ -595,9 +595,9 @@ function DockerToggle({ running, busy, onClick }) {
     return (
         <button type="button" className="topbar-icon-btn docker-toggle" data-running={running ? '' : undefined} onClick={onClick} disabled={busy} title={title} aria-label={title}>
             {busy ? <Spinner /> : running ? (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5" /></svg>
             ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>
             )}
         </button>
     );
@@ -739,14 +739,16 @@ function PreviewPanel({ project }) {
         <>
             {/* Abas das sessões; embaixo, barra de endereço da aba ativa. */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+                <div className="segmented" role="tablist">
                     {tabs.map((tab) => {
                         const isActive = tab.id === activeTab.id;
 
                         return (
                             <div
                                 key={tab.id}
-                                className="chip"
+                                role="tab"
+                                aria-selected={isActive}
+                                className="segmented-item"
                                 data-active={isActive}
                                 onClick={() => setActive(tab.id)}
                                 onDoubleClick={() => tab.id !== 'default' && setRenaming(tab.id)}
@@ -783,7 +785,7 @@ function PreviewPanel({ project }) {
                             </div>
                         );
                     })}
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={addSession} disabled={adding} title="Nova sessão isolada (outro login)">
+                    <button type="button" className="segmented-item" onClick={addSession} disabled={adding} title="Nova sessão isolada (outro login)" aria-label="Nova sessão">
                         {adding ? <Spinner /> : '+'}
                     </button>
                 </div>
