@@ -638,7 +638,7 @@ function loadPreviewUrls(project) {
     }
 }
 
-function PreviewPanel({ project }) {
+function PreviewPanel({ project, actions }) {
     const [sessions, setSessions] = useState(() => loadPreviewSessions(project));
     const [active, setActive] = useState('default');
     const [reloadKeys, setReloadKeys] = useState({});
@@ -789,6 +789,7 @@ function PreviewPanel({ project }) {
                         {adding ? <Spinner /> : '+'}
                     </button>
                 </div>
+                <div style={{ marginLeft: 'auto' }}>{actions}</div>
             </div>
 
             <div className="preview-bar">
@@ -992,7 +993,6 @@ export default function Terminal({
                                 ))}
                             </div>
                             <div className="pane-actions">
-                                <DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />
                                 <ProjectActionsMenu project={project} onPullRequest={() => setPullRequestOpen(true)} />
                             </div>
                         </div>
@@ -1071,7 +1071,7 @@ export default function Terminal({
                     </div>
 
                     <aside style={{ width: `${previewWidth ?? 420}px`, flex: 'none', padding: '14px 24px 16px 16px', display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
-                        <PreviewPanel project={project} />
+                        <PreviewPanel project={project} actions={<DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />} />
                     </aside>
                 </div>
             </div>
