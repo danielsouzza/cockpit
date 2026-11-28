@@ -111,6 +111,9 @@ cmd_install() {
     "${APP_COMPOSE[@]}" exec -T app composer install --no-interaction
     [ -n "$(env_get "$ROOT/.env" APP_KEY)" ] || artisan key:generate --force
     artisan migrate --force
+    # Workers, Reverb e scheduler sobem junto com o container, antes de
+    # existir vendor/, APP_KEY e tabelas — reinicia pra pegarem tudo.
+    "${APP_COMPOSE[@]}" restart app
     "${APP_COMPOSE[@]}" run --rm --no-deps node npm install
     "${APP_COMPOSE[@]}" up -d node
 
@@ -122,7 +125,7 @@ cmd_install() {
         artisan services:install "${DEFAULT_SERVICES[@]}"
     fi
 
-    say "Ready → http://cockpit.localhost (create your user at /register)"
+    say "Ready → http://cockpit.localhost"
 }
 
 case "${1:-}" in
