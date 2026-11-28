@@ -1,5 +1,6 @@
 import { NotificationBell, Toaster, useAgentFeed } from '@/Components/notifications/NotificationCenter';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
+import Logo from '@/Components/ui/Logo';
 import CommandPalette from '@/Components/sidebar/CommandPalette';
 import { SpacesPopover } from '@/Components/sidebar/SpacesPopover';
 import * as Popover from '@radix-ui/react-popover';
@@ -105,7 +106,7 @@ function AppMenu() {
         <Popover.Root>
             <Popover.Trigger asChild>
                 <button type="button" className="crumb-btn">
-                    <span className="user-avatar">C</span>
+                    <Logo size={20} />
                     <span className="crumb-text">Cockpit</span>
                     <Caret />
                 </button>
