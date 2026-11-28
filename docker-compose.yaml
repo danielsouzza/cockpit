@@ -110,6 +110,11 @@ services:
                             # não o home do host. git sozinho respeita $HOME
                             # (por isso .gitconfig funcionou sem isso),
                             # ssh não — confirmado com ssh -v
+      # Hook de status (.claude/settings.json dos projetos chama
+      # "php {COCKPIT_HOST_PATH}/scripts/cockpit-hook.php"): o `claude`
+      # roda aqui dentro, então o script precisa existir no mesmo caminho
+      # do host — o Cockpit nem sempre fica dentro da pasta de projetos.
+      - ./scripts:${COCKPIT_HOST_PATH:-${COCKPIT_PROJECTS_DIR}/cockpit}/scripts:ro
       - ${COCKPIT_PROJECTS_DIR}:${COCKPIT_PROJECTS_DIR} # same absolute paths as the host,
                                                      # so projects.path in the DB needs
                                                      # no translation
