@@ -26,6 +26,50 @@ class LaravelStack
         return is_file("{$path}/artisan") && is_file("{$path}/composer.json");
     }
 
+    /**
+     * Conexões do config/database.php além da padrão que usam o mesmo
+     * motor do serviço escolhido e leem o host de outra variável (ex.:
+     * 'mysql_audit' com env('DB_HOST_AUDIT')). Chave = sufixo pro nome
+     * do banco ("audit"); valor = variável de cada campo.
+     *
+     * Lido como texto: o config não roda fora do container do projeto.
+     *
+     * @return array<string, array<string, string>>
+     */
+    public static function extraConnections(string $path, string $engine): array
+    {
+        $config = @file_get_contents("{$path}/config/database.php");
+        if (! $config) {
+            return [];
+        }
+
+        $drivers = $engine === 'mysql' ? ['mysql', 'mariadb'] : ['pgsql'];
+        preg_match_all("/'([\w-]+)'\s*=>\s*\[\s*'driver'\s*=>\s*'(\w+)'/", $config, $starts, PREG_OFFSET_CAPTURE | PREG_SET_ORDER);
+
+        $extras = [];
+        foreach ($starts as $i => $match) {
+            [$name, $driver] = [$match[1][0], $match[2][0]];
+            $end = $starts[$i + 1][0][1] ?? strlen($config);
+            $block = substr($config, $match[0][1], $end - $match[0][1]);
+
+            $keys = [];
+            foreach (['host', 'port', 'database', 'username', 'password'] as $field) {
+                if (preg_match("/'{$field}'\s*=>\s*env\(\s*'([A-Z0-9_]+)'/", $block, $m)) {
+                    $keys[$field] = $m[1];
+                }
+            }
+
+            if (! in_array($driver, $drivers, true) || ! isset($keys['host'], $keys['database']) || $keys['host'] === 'DB_HOST') {
+                continue;
+            }
+
+            $suffix = trim(preg_replace('/[^a-z0-9]+/', '_', strtolower(preg_replace('/^(mysql|mariadb|pgsql)[_-]?/', '', $name))), '_') ?: $name;
+            $extras[$suffix] = $keys;
+        }
+
+        return $extras;
+    }
+
     public static function hasFrontend(string $path): bool
     {
         $package = json_decode((string) @file_get_contents("{$path}/package.json"), true);

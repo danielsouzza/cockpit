@@ -42,7 +42,7 @@ class ProjectProvisioner
         $run = new ProvisionRun($provision);
         $path = $provision->path;
         $createdDir = false;
-        $db = null; // [ServiceDatabase, criado agora?]
+        $dbs = []; // [ServiceDatabase, criado agora?] — principal + conexões extras
         $linked = [];
         $hasContainers = false;
 
@@ -84,10 +84,25 @@ class ProjectProvisioner
                 if (is_numeric($database)) {
                     $service = Service::findOrFail((int) $database);
                     $run->step("Banco em {$service->name}");
-                    $db = $this->databases->create($service, $provision->slug);
+                    $db = $dbs[] = $this->databases->create($service, $provision->slug);
                     $run->info(($db[1] ? 'Banco criado: ' : 'Banco já existia, reaproveitado: ').$db[0]->name);
                     $env += $this->services->connectionEnv($service, $db[0]);
                     $linked[] = [$service, $db[0]];
+
+                    // Conexões extras do config/database.php (ex.: mysql_audit
+                    // com DB_HOST_AUDIT…): banco próprio no mesmo serviço,
+                    // senão ficam em 127.0.0.1 e a migration delas falha.
+                    foreach (LaravelStack::extraConnections($path, $service->definition()['engine']) as $suffix => $keys) {
+                        $extra = $dbs[] = $this->databases->create($service, "{$provision->slug}_{$suffix}");
+                        $run->info("Banco da conexão extra ({$suffix}): {$extra[0]->name}");
+                        $env += array_filter([
+                            $keys['host'] ?? '' => $service->container,
+                            $keys['port'] ?? '' => (string) $service->definition()['port'],
+                            $keys['database'] ?? '' => $extra[0]->name,
+                            $keys['username'] ?? '' => $extra[0]->username,
+                            $keys['password'] ?? '' => $extra[0]->password,
+                        ], fn ($value, $key) => $key !== '', ARRAY_FILTER_USE_BOTH);
+                    }
                 }
                 foreach (['redis', 'mail'] as $kind) {
                     if ($id = $provision->option($kind)) {
@@ -143,7 +158,7 @@ class ProjectProvisioner
         } catch (Throwable $e) {
             $run->info("\n✗ ".$e->getMessage());
             $run->step('Desfazendo');
-            $this->rollback($run, $path, $createdDir, $hasContainers, $db);
+            $this->rollback($run, $path, $createdDir, $hasContainers, $dbs);
             $run->flush();
             $provision->update(['status' => 'failed', 'error' => $e->getMessage()]);
         }
@@ -254,7 +269,10 @@ class ProjectProvisioner
     /**
      * @param  array{0: ServiceDatabase, 1: bool}|null  $db
      */
-    private function rollback(ProvisionRun $run, string $path, bool $createdDir, bool $hasContainers, ?array $db): void
+    /**
+     * @param  array<int, array{0: ServiceDatabase, 1: bool}>  $dbs
+     */
+    private function rollback(ProvisionRun $run, string $path, bool $createdDir, bool $hasContainers, array $dbs): void
     {
         $steps = [];
 
@@ -262,8 +280,10 @@ class ProjectProvisioner
             $steps[] = fn () => $this->compose->teardown($run, $path);
         }
 
-        if ($db !== null && $db[1]) {
-            $steps[] = fn () => $this->databases->drop($db[0]);
+        foreach ($dbs as [$database, $created]) {
+            if ($created) {
+                $steps[] = fn () => $this->databases->drop($database);
+            }
         }
 
         if ($createdDir && is_dir($path)) {
