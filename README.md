@@ -1,4 +1,8 @@
-# Cockpit
+<p align="center">
+  <img src="public/favicon.svg" width="96" height="96" alt="Cockpit logo">
+</p>
+
+<h1 align="center">Cockpit</h1>
 
 A local control panel for running many projects side by side with
 [Claude Code](https://docs.anthropic.com/en/docs/claude-code). Every
