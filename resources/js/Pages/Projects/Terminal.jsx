@@ -611,8 +611,11 @@ function PullRequestButton({ project }) {
  * preview-sessions — ver PreviewRouteService. A aba "Padrão" é o host de
  * sempre, mesma sessão que você já tinha antes.
  */
+// id + slug: o id sozinho é reaproveitado (projeto removido e outro
+// criado, ou outra instalação no mesmo cockpit.localhost) e traria a
+// URL/abas de um projeto antigo.
 function previewSessionsKey(project) {
-    return `cockpit.preview-sessions.${project.id}`;
+    return `cockpit.preview-sessions.${project.id}.${project.slug}`;
 }
 
 function loadPreviewSessions(project) {
@@ -624,7 +627,7 @@ function loadPreviewSessions(project) {
 }
 
 function previewUrlsKey(project) {
-    return `cockpit.preview-urls.${project.id}`;
+    return `cockpit.preview-urls.${project.id}.${project.slug}`;
 }
 
 function loadPreviewUrls(project) {
