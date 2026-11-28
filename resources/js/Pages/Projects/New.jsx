@@ -521,7 +521,7 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
                             <div className="form-grid">
                                 <div className="field">
                                     <label>Nome do espaço</label>
-                                    <input className="input" value={data.name} onChange={(e) => setData('name', e.target.value)} placeholder="Tech Rio" />
+                                    <input className="input" value={data.name} onChange={(e) => setData('name', e.target.value)} placeholder="Meu app" />
                                     <FieldError message={errors.name} />
                                 </div>
                                 <div className="field">
