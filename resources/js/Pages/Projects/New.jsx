@@ -95,12 +95,6 @@ function TemplatePicker({ templates, value, onChange }) {
                             {template.name}
                             <span className="radio-mark" />
                         </span>
-                        <p className="option-card-body">{template.description}</p>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                            {template.tags.map((tag) => (
-                                <span key={tag} className={active ? 'tag tag-accent' : 'tag tag-neutral'}>{tag}</span>
-                            ))}
-                        </div>
                     </button>
                 );
             })}
