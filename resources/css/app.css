@@ -389,6 +389,10 @@ textarea.input { resize: vertical; font-family: inherit; line-height: 1.5; }
   color: var(--color-text); background: var(--color-surface);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 40%, transparent), 0 1px 3px rgba(0,0,0,.35);
 }
+.tab-rename, .tab-rename:focus, .tab-rename:focus-visible {
+  width: 90px; padding: 0; border: none; outline: none; box-shadow: none; background: transparent;
+  color: inherit; font: inherit; font-size: 12.5px;
+}
 .segmented-item .hint { font-weight: 400; font-size: 11px; color: var(--color-neutral-500); }
 
 /* — chip (filtro/aba compacta com estado) — */

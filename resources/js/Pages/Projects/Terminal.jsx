@@ -765,7 +765,7 @@ function PreviewPanel({ project }) {
                                             if (e.key === 'Escape') setRenaming(null);
                                         }}
                                         onClick={(e) => e.stopPropagation()}
-                                        style={{ width: '90px', fontSize: '12px', padding: 0, border: 'none', background: 'transparent', color: 'inherit', outline: 'none' }}
+                                        className="tab-rename"
                                     />
                                 ) : (
                                     <span>{tab.name}</span>
