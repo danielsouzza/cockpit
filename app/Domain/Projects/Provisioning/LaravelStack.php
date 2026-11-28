@@ -429,9 +429,15 @@ class LaravelStack
             $run->run(['docker', 'compose', 'exec', '-T', $web, 'chmod', '-R', '777', 'storage', 'bootstrap/cache'], cwd: $path, allowFailure: true);
         }
 
+        // Migration que falha não desfaz o projeto: clone, build e
+        // dependências já valeram; dá pra corrigir e rodar de novo.
         if ($migrate) {
             $run->step('Migrations');
-            $run->run(['docker', 'compose', 'exec', '-T', ...$as, $web, 'php', 'artisan', 'migrate', '--force'], cwd: $path, timeout: 300);
+            try {
+                $run->run(['docker', 'compose', 'exec', '-T', ...$as, $web, 'php', 'artisan', 'migrate', '--force'], cwd: $path, timeout: 300);
+            } catch (Throwable $e) {
+                $run->info("\n⚠ Migrations falharam — projeto mantido. Corrija o .env e rode `php artisan migrate` no terminal do projeto.");
+            }
         }
 
         $run->step('Subindo tudo');
