@@ -2,7 +2,7 @@ import '@xterm/xterm/css/xterm.css';
 import { ClipboardAddon } from '@xterm/addon-clipboard';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as XTerm } from '@xterm/xterm';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 /**
  * Thin wrapper around xterm.js, wired to a WebSocket that talks straight
@@ -11,11 +11,6 @@ import { useEffect, useRef, useState } from 'react';
  */
 export default function Terminal({ wsUrl, agentRunnerHttpUrl, hookToken, projectPath, onNotRunning, onExit }) {
     const containerRef = useRef(null);
-    const voiceToggleRef = useRef(null);
-    // null = parado; string = ouvindo (texto parcial até agora).
-    const [voice, setVoice] = useState(null);
-    const [voiceError, setVoiceError] = useState(null);
-    const voiceSupported = typeof window !== 'undefined' && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 
     useEffect(() => {
         const term = new XTerm({
@@ -124,57 +119,6 @@ export default function Terminal({ wsUrl, agentRunnerHttpUrl, hookToken, project
             uploadAndType(imageItem.getAsFile(), imageItem.type);
         };
         containerRef.current.addEventListener('paste', onPaste, true);
-
-        // Voice fallback (mic button). Hold-space is `claude`'s OWN
-        // native dictation now — agent-runner records from the host's
-        // PulseAudio (see docker-compose.yaml), so that path only works
-        // with the browser on the same machine as Docker. This button
-        // is for when it isn't: the browser transcribes (Web Speech API
-        // — Chrome/Edge; audio goes to the browser vendor's speech
-        // service) and types the text into the pty, no Enter.
-        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-        let recognition = null;
-        let finalText = '';
-
-        const startVoice = () => {
-            if (!SpeechRecognition || recognition) return;
-
-            finalText = '';
-            setVoiceError(null);
-            recognition = new SpeechRecognition();
-            recognition.lang = navigator.language || 'pt-BR';
-            recognition.continuous = true;
-            recognition.interimResults = true;
-
-            recognition.onresult = (e) => {
-                let interim = '';
-                for (let i = e.resultIndex; i < e.results.length; i++) {
-                    if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
-                    else interim += e.results[i][0].transcript;
-                }
-                setVoice(finalText + interim);
-            };
-            recognition.onerror = (e) => {
-                if (e.error !== 'no-speech' && e.error !== 'aborted') {
-                    setVoiceError(e.error === 'not-allowed' ? 'Microfone bloqueado pelo navegador.' : `Voz: ${e.error}`);
-                }
-            };
-            recognition.onend = () => {
-                const text = finalText.trim();
-                if (text && ws.readyState === WebSocket.OPEN) {
-                    ws.send(JSON.stringify({ type: 'input', data: text }));
-                }
-                recognition = null;
-                setVoice(null);
-                term.focus();
-            };
-
-            setVoice('');
-            recognition.start();
-        };
-
-        const stopVoice = () => recognition?.stop();
-        voiceToggleRef.current = () => (recognition ? stopVoice() : startVoice());
 
         // Copy. xterm has no copy binding of its own: Ctrl+C always goes
         // to the pty as ^C, and `claude` redraws constantly (spinner,
@@ -307,8 +251,6 @@ export default function Terminal({ wsUrl, agentRunnerHttpUrl, hookToken, project
         resizeObserver.observe(containerRef.current);
 
         return () => {
-            recognition?.abort();
-            voiceToggleRef.current = null;
             containerRef.current?.removeEventListener('paste', onPaste, true);
             resizeObserver.disconnect();
             selectionDisposable.dispose();
@@ -323,27 +265,6 @@ export default function Terminal({ wsUrl, agentRunnerHttpUrl, hookToken, project
     return (
         <div style={{ position: 'relative', height: '100%', width: '100%' }}>
             <div ref={containerRef} className="h-full w-full" />
-            {voiceSupported && (
-                <button
-                    type="button"
-                    onClick={() => voiceToggleRef.current?.()}
-                    title="Ditado pelo navegador (no PC do Docker, prefira segurar espaço — voz nativa do claude)"
-                    style={{
-                        position: 'absolute', top: '8px', right: '14px', zIndex: 5,
-                        display: 'flex', alignItems: 'center', gap: '6px', maxWidth: '60%',
-                        padding: '5px 10px', borderRadius: '999px', fontSize: '12px', cursor: 'pointer',
-                        border: '1px solid rgba(169, 205, 251, 0.35)',
-                        background: voice !== null ? 'rgba(145, 132, 217, 0.9)' : 'rgba(35, 37, 50, 0.85)',
-                        color: '#e9e9ed',
-                    }}
-                >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="17" x2="12" y2="22"></line></svg>
-                    {voice !== null && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{voice || 'ouvindo…'}</span>}
-                </button>
-            )}
-            {voiceError && (
-                <div style={{ position: 'absolute', top: '40px', right: '14px', zIndex: 5, fontSize: '12px', color: '#e08a8a' }}>{voiceError}</div>
-            )}
         </div>
     );
 }
