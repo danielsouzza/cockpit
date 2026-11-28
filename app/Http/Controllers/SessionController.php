@@ -1,0 +1,165 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Projects\Services\ProjectDockerService;
+use App\Domain\Projects\Services\WorktreeInstanceService;
+use App\Http\Requests\StoreSessionRequest;
+use App\Models\AgentSession;
+use App\Models\Integration;
+use App\Models\Project;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Inertia\Response;
+use RuntimeException;
+
+/**
+ * One physical folder (a project, or a git-worktree instance of one) has
+ * exactly one terminal — the CLI itself already handles multiple
+ * conversations within a folder (`/resume`, starting fresh, etc.), so
+ * there's no "pick a session" concept here anymore. `agent_sessions` is
+ * just this folder's most recent terminal — see
+ * app/Domain/Agents/README.md.
+ */
+class SessionController extends Controller
+{
+    public function __construct(
+        private readonly DispatchSessionService $dispatcher,
+        private readonly ProjectDockerService $docker,
+        private readonly WorktreeInstanceService $worktrees,
+    ) {}
+
+    public function show(Project $project): Response
+    {
+        $agentSession = $project->agentSessions()->latest('id')->first();
+
+        return Inertia::render('Projects/Terminal', [
+            'project' => fn () => [
+                'id' => $project->id,
+                'name' => $project->name,
+                'slug' => $project->slug,
+                'path' => $project->path,
+                'branch' => $this->worktrees->currentBranch($project) ?? $project->branch,
+                'is_worktree' => $project->is_worktree,
+            ],
+            // Closures: reload parcial (`only: [...]`) só roda o que pediu —
+            // cada uma dessas chama docker/git.
+            'dockerRunning' => fn () => $this->docker->isRunning($project),
+            // Abas do topo: projeto principal + todas as instâncias dele,
+            // iguais vistas de qualquer uma delas (instância não tem
+            // sub-instância, então a família é sempre raiz + filhos).
+            'tabs' => fn () => $this->tabs($project->is_worktree && $project->parent ? $project->parent : $project),
+            // Feeds both the "Nova instância" dialog and the header's
+            // branch switcher (instances have the latter too).
+            'baseBranches' => fn () => $this->worktrees->baseBranches($project),
+            'permissionModes' => AgentSession::PERMISSION_MODES,
+            'agentRunnerWsUrl' => config('cockpit.agent_runner_ws_url'),
+            'hookToken' => config('cockpit.hook_token'),
+            'codeServerUrl' => config('cockpit.code_server_url'),
+            'agentSession' => $agentSession ? [
+                'id' => $agentSession->id,
+                'status' => $agentSession->status,
+                'files_changed' => $agentSession->files_changed ?? [],
+            ] : null,
+            'integrations' => fn () => Integration::boards()->get(['id', 'name', 'driver']),
+            'workBoards' => fn () => $project->workBoards()->with(['workItems', 'integration'])->get()->map(fn ($board) => [
+                'id' => $board->id,
+                'name' => $board->name,
+                'externalListId' => $board->external_list_id,
+                'lastSyncedAt' => $board->last_synced_at,
+                'myUserId' => $board->integration->external_user_id,
+                'workItems' => $board->workItems->map(fn ($item) => [
+                    'id' => $item->id,
+                    'title' => $item->title,
+                    'description' => $item->description,
+                    'externalStatus' => $item->external_status,
+                    'assigneeIds' => $item->assignee_ids ?? [],
+                    'started' => $item->started,
+                ]),
+            ]),
+        ]);
+    }
+
+    /**
+     * @return array{rootId: int, items: array<int, array<string, mixed>>}
+     */
+    private function tabs(Project $root): array
+    {
+        $tab = fn (Project $p, string $label) => [
+            'id' => $p->id,
+            'label' => $label,
+            'branch' => $p->branch,
+            'is_worktree' => (bool) $p->is_worktree,
+            'status' => $p->latestSession?->status ?? 'idle',
+        ];
+
+        return [
+            'rootId' => $root->id,
+            'items' => [
+                $tab($root, $root->name),
+                // name é "{principal} — {nome}" — basta o nome. Corta no
+                // " — " (não no nome atual da principal: renomear a
+                // principal não muda o nome gravado nas frentes).
+                ...$root->instances()->with('latestSession')->orderBy('id')->get()
+                    ->map(fn (Project $i) => $tab($i, str_contains($i->name, ' — ') ? Str::afterLast($i->name, ' — ') : $i->name))
+                    ->all(),
+            ],
+        ];
+    }
+
+    /**
+     * Polled by the terminal page — the branch changes under it whenever
+     * you `git checkout` in the terminal itself.
+     */
+    public function branch(Project $project): JsonResponse
+    {
+        return response()->json(['branch' => $this->worktrees->currentBranch($project)]);
+    }
+
+    public function switchBranch(Request $request, Project $project): RedirectResponse
+    {
+        // Ends up as a git argument — no leading "-".
+        $validated = $request->validate(['branch' => ['required', 'string', 'max:255', 'not_regex:/^-/']]);
+
+        try {
+            $this->worktrees->switchBranch($project, $validated['branch']);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['branch' => $e->getMessage()]);
+        }
+
+        return back();
+    }
+
+    /**
+     * "Iniciar terminal" (nunca rodou) ou "Reconectar" (processo morreu).
+     * Reaproveita a mesma linha `agent_sessions` — respawna nela, o
+     * `agent-runner` decide `--resume` sozinho a partir do
+     * `claude_session_id` já salvo.
+     */
+    public function start(StoreSessionRequest $request, Project $project): RedirectResponse
+    {
+        $agentSession = $project->agentSessions()->latest('id')->first();
+
+        if (! $agentSession) {
+            $agentSession = $project->agentSessions()->create([
+                'status' => AgentSession::STATUS_IDLE,
+                'permission_mode' => $request->validated('permission_mode'),
+            ]);
+        }
+
+        $this->dispatcher->spawn($agentSession);
+
+        return back();
+    }
+
+    public function approve(AgentSession $agentSession): RedirectResponse
+    {
+        $this->dispatcher->approve($agentSession);
+
+        return back();
+    }
+}

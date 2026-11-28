@@ -1,0 +1,8 @@
+{
+  "name": "Laravel + Livewire",
+  "description": "Laravel 12, Livewire, Volt, Flux UI e Tailwind — starter kit oficial com auth.",
+  "tags": ["Laravel", "Livewire", "Blade"],
+  "stack": "laravel",
+  "package": "laravel/livewire-starter-kit",
+  "frontend": true
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Laravel + Vue",
+  "description": "Laravel 12, Inertia, Vue 3, TypeScript, Tailwind e shadcn-vue — starter kit oficial com auth.",
+  "tags": ["Laravel", "Inertia", "Vue", "TypeScript"],
+  "stack": "laravel",
+  "package": "laravel/vue-starter-kit",
+  "frontend": true
+}

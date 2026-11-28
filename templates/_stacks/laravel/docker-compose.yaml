@@ -1,0 +1,43 @@
+# Compose base — roda sozinho (`docker compose --profile standalone up`)
+# com banco/mail próprios. Com o Cockpit, o docker-compose.override.yml
+# (gitignored, gerado por ele) desliga esses serviços locais e liga o
+# app à infra compartilhada + Traefik ({{SLUG}}.localhost).
+services:
+  app:
+    build:
+      context: .
+      args:
+        WWWUSER: '${WWWUSER:-1000}'
+        WWWGROUP: '${WWWGROUP:-1000}'
+    working_dir: /var/www
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    volumes:
+      - ./:/var/www
+    depends_on:
+      - database
+    ports:
+      - "${APP_PORT:-80}:80"
+{{NODE_SERVICE}}
+  database:
+    image: mysql:8.0
+    volumes:
+      - dbdata:/var/lib/mysql
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_USER: ${DB_USERNAME}
+    ports:
+      - "${FORWARD_DB_PORT:-3307}:3306"
+
+  mailhog:
+    image: mailhog/mailhog
+    logging:
+      driver: 'none'
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+volumes:
+  dbdata:

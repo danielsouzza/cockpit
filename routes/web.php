@@ -1,0 +1,79 @@
+<?php
+
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DiscoveredProjectController;
+use App\Http\Controllers\IntegrationController;
+use App\Http\Controllers\NewProjectController;
+use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\ProjectDockerController;
+use App\Http\Controllers\ProjectEnvironmentController;
+use App\Http\Controllers\ProjectInstanceController;
+use App\Http\Controllers\ProjectPreviewController;
+use App\Http\Controllers\ProjectWorkBoardController;
+use App\Http\Controllers\PullRequestController;
+use App\Http\Controllers\ServiceController;
+use App\Http\Controllers\SessionController;
+use App\Http\Controllers\WorkItemController;
+use Illuminate\Support\Facades\Route;
+
+// Sem login: o Cockpit roda só na máquina do usuário e as portas
+// escutam apenas em 127.0.0.1 (ver docker-compose.yaml).
+Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+
+// Antes de /projects/{project} — senão "new" casaria como {project}.
+Route::get('/projects/new', [NewProjectController::class, 'create'])->name('projects.new');
+Route::post('/projects/new', [NewProjectController::class, 'store'])->name('projects.new.store');
+Route::get('/provisions/{provision}', [NewProjectController::class, 'show'])->name('provisions.show');
+Route::get('/provisions/{provision}/status', [NewProjectController::class, 'status'])->name('provisions.status');
+Route::get('/github/repositories', [NewProjectController::class, 'repositories'])->name('github.repositories');
+Route::get('/github/branches', [NewProjectController::class, 'branches'])->name('github.branches');
+Route::get('/github/inspect', [NewProjectController::class, 'inspect'])->name('github.inspect');
+Route::get('/github/owners', [NewProjectController::class, 'owners'])->name('github.owners');
+
+Route::get('/projects/{project}', [SessionController::class, 'show'])->name('projects.show');
+Route::patch('/projects/{project}', [ProjectController::class, 'update'])->name('projects.update');
+Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])->name('projects.destroy');
+Route::get('/projects/{project}/branch', [SessionController::class, 'branch'])->name('projects.branch');
+Route::post('/projects/{project}/branch', [SessionController::class, 'switchBranch'])->name('projects.branch.switch');
+Route::get('/projects/{project}/pull-request', [PullRequestController::class, 'show'])->name('projects.pull-request.show');
+Route::post('/projects/{project}/pull-request', [PullRequestController::class, 'store'])->name('projects.pull-request.store');
+Route::post('/projects/{project}/sessions', [SessionController::class, 'start'])->name('sessions.start');
+Route::post('/agent-sessions/{agentSession}/approve', [SessionController::class, 'approve'])->name('sessions.approve');
+
+Route::post('/projects/{project}/instances', [ProjectInstanceController::class, 'store'])->name('instances.store');
+Route::delete('/projects/{instance}/instances', [ProjectInstanceController::class, 'destroy'])->name('instances.destroy');
+
+Route::post('/discovered-projects/{discoveredProject}/confirm', [DiscoveredProjectController::class, 'confirm'])->name('discovered-projects.confirm');
+Route::post('/discovered-projects/{discoveredProject}/dismiss', [DiscoveredProjectController::class, 'dismiss'])->name('discovered-projects.dismiss');
+
+Route::post('/projects/{project}/docker/start', [ProjectDockerController::class, 'start'])->name('projects.docker.start');
+Route::post('/projects/{project}/docker/stop', [ProjectDockerController::class, 'stop'])->name('projects.docker.stop');
+Route::get('/projects/{project}/docker/containers', [ProjectDockerController::class, 'containers'])->name('projects.docker.containers');
+Route::get('/projects/{project}/docker/logs', [ProjectDockerController::class, 'logs'])->name('projects.docker.logs');
+
+Route::get('/projects/{project}/environment', [ProjectEnvironmentController::class, 'show'])->name('projects.env.show');
+Route::put('/projects/{project}/environment', [ProjectEnvironmentController::class, 'update'])->name('projects.env.update');
+Route::post('/projects/{project}/environment/services', [ProjectEnvironmentController::class, 'connect'])->name('projects.env.connect');
+Route::delete('/projects/{project}/environment/services/{service}', [ProjectEnvironmentController::class, 'disconnect'])->name('projects.env.disconnect');
+Route::post('/projects/{project}/docker/recreate', [ProjectDockerController::class, 'recreate'])->name('projects.docker.recreate');
+
+Route::post('/projects/{project}/preview-sessions', [ProjectPreviewController::class, 'store'])->name('projects.preview-sessions.store');
+
+Route::get('/services', [ServiceController::class, 'index'])->name('services.index');
+Route::post('/services', [ServiceController::class, 'store'])->name('services.store');
+Route::post('/services/{service}/{action}', [ServiceController::class, 'action'])->whereIn('action', ['start', 'stop', 'restart'])->name('services.action');
+Route::delete('/services/{service}', [ServiceController::class, 'destroy'])->name('services.destroy');
+Route::get('/services/{service}/logs', [ServiceController::class, 'logs'])->name('services.logs');
+Route::post('/services/{service}/databases', [ServiceController::class, 'storeDatabase'])->name('services.databases.store');
+Route::delete('/service-databases/{database}', [ServiceController::class, 'destroyDatabase'])->name('services.databases.destroy');
+
+Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');
+Route::post('/integrations', [IntegrationController::class, 'store'])->name('integrations.store');
+Route::delete('/integrations/{integration}', [IntegrationController::class, 'destroy'])->name('integrations.destroy');
+Route::get('/integrations/{integration}/lists', [IntegrationController::class, 'lists'])->name('integrations.lists');
+
+Route::post('/projects/{project}/work-boards', [ProjectWorkBoardController::class, 'store'])->name('work-boards.store');
+Route::delete('/work-boards/{workBoard}', [ProjectWorkBoardController::class, 'destroy'])->name('work-boards.destroy');
+Route::post('/work-boards/{workBoard}/sync', [ProjectWorkBoardController::class, 'sync'])->name('work-boards.sync');
+
+Route::post('/work-items/{workItem}/start', [WorkItemController::class, 'start'])->name('work-items.start');

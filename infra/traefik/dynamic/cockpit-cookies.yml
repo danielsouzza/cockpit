@@ -1,0 +1,11 @@
+# Copiado pra ~/.cockpit/traefik pelo `bin/cockpit install`. Middleware
+# do plugin local samesitenone (infra/traefik/plugins-local) — ligado no
+# entrypoint web: todo cookie de *.localhost sai SameSite=None; Secure,
+# pro login funcionar no preview em iframe do Cockpit.
+http:
+  middlewares:
+    cockpit-cookies:
+      plugin:
+        samesitenone:
+          excludeHosts:
+            - cockpit.localhost

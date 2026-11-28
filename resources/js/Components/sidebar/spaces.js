@@ -1,0 +1,102 @@
+import { useCallback, useEffect, useState } from 'react';
+
+// Helpers compartilhados da sidebar/flyout/notificações — formato da
+// prop `spaces` (App\Domain\Projects\Presenters\SpaceTree).
+
+export const STATUS_LABEL = {
+    running: 'Em execução',
+    needs_input: 'Com dúvida',
+    awaiting_review: 'Aguardando revisão',
+    idle: 'Ocioso',
+};
+
+// Status "do espaço" = o mais urgente entre principal + instâncias.
+const PRIORITY = { needs_input: 3, running: 2, awaiting_review: 1, idle: 0 };
+
+export function folders(space) {
+    return [space, ...(space.instances ?? [])];
+}
+
+export function spaceStatus(space) {
+    return folders(space).reduce(
+        (best, f) => ((PRIORITY[f.status] ?? 0) > (PRIORITY[best] ?? 0) ? f.status : best),
+        'idle',
+    );
+}
+
+export function activeCount(space) {
+    return folders(space).filter((f) => f.status === 'running' || f.status === 'needs_input').length;
+}
+
+export function applySessionUpdate(spaces, projectId, agentSession) {
+    const patch = (f) =>
+        f.id === projectId
+            ? { ...f, status: agentSession.status, summary: agentSession.summary ?? f.summary, updated_at: agentSession.finished_at ?? agentSession.started_at ?? f.updated_at }
+            : f;
+
+    return spaces.map((s) => ({ ...patch(s), instances: (s.instances ?? []).map(patch) }));
+}
+
+export function findFolder(spaces, projectId) {
+    for (const s of spaces) {
+        for (const f of folders(s)) {
+            if (f.id === projectId) return { space: s, folder: f };
+        }
+    }
+    return null;
+}
+
+// Cor estável por nome — o "avatar" quadradinho de cada espaço.
+const HUES = [215, 200, 160, 30, 340, 120, 45, 75, 180, 10];
+export function spaceColor(name = '') {
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return `hsl(${HUES[h % HUES.length]} 55% 62%)`;
+}
+
+export function currentProjectId(url) {
+    const m = /^\/projects\/(\d+)(?:[/?#]|$)/.exec(url ?? '');
+    return m ? Number(m[1]) : null;
+}
+
+// Espaços fixados na lateral (por navegador). Sem fixar, o espaço só
+// aparece no flyout do hover — a lateral não repete a lista inteira.
+const PIN_KEY = 'cockpit:pinned-spaces';
+const PIN_EVENT = 'cockpit:pinned-spaces';
+
+function readPins() {
+    try {
+        const v = JSON.parse(window.localStorage.getItem(PIN_KEY) ?? '[]');
+        return Array.isArray(v) ? v.map(String) : [];
+    } catch {
+        return [];
+    }
+}
+
+export function usePinnedSpaces() {
+    const [pinned, setPinned] = useState(readPins);
+
+    useEffect(() => {
+        const sync = () => setPinned(readPins());
+        window.addEventListener(PIN_EVENT, sync);
+        window.addEventListener('storage', sync);
+        return () => {
+            window.removeEventListener(PIN_EVENT, sync);
+            window.removeEventListener('storage', sync);
+        };
+    }, []);
+
+    const togglePin = useCallback((id) => {
+        const key = String(id);
+        const current = readPins();
+        const next = current.includes(key) ? current.filter((x) => x !== key) : [...current, key];
+        try {
+            window.localStorage.setItem(PIN_KEY, JSON.stringify(next));
+        } catch {
+            // storage bloqueado
+        }
+        window.dispatchEvent(new Event(PIN_EVENT));
+    }, []);
+
+    return [pinned, togglePin];
+}

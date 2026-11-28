@@ -1,0 +1,8 @@
+{
+  "name": "Laravel + React",
+  "description": "Laravel 12, Inertia, React, TypeScript, Tailwind e shadcn/ui — starter kit oficial com auth.",
+  "tags": ["Laravel", "Inertia", "React", "TypeScript"],
+  "stack": "laravel",
+  "package": "laravel/react-starter-kit",
+  "frontend": true
+}

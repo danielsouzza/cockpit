@@ -1,0 +1,1088 @@
+import Spinner from '@/Components/Spinner';
+import TerminalView from '@/Components/Terminal';
+import { STATUS_LABEL } from '@/Components/sidebar/spaces';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
+import Dialog from '@/Components/ui/Dialog';
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import BranchPicker from '@/Components/workspace/BranchPicker';
+import { branchOptions, localName as toLocal } from '@/Components/workspace/branches';
+import ContainerLogs from '@/Components/workspace/ContainerLogs';
+import EnvironmentPanel from '@/Components/workspace/EnvironmentPanel';
+import FrontPicker from '@/Components/workspace/FrontPicker';
+import ProjectActionsMenu from '@/Components/workspace/ProjectActionsMenu';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { getJson, xsrfHeader } from '@/lib/http';
+import { useEffect, useRef, useState } from 'react';
+
+function NewInstanceDialog({ project, baseBranches, open, onClose }) {
+    const checkedOut = baseBranches?.checkedOut ?? [];
+    const local = baseBranches?.local ?? [];
+    // '' = HEAD atual do projeto (detached, ou git não listou nada).
+    const { data, setData, post, processing, errors, reset } = useForm({ name: '', base: baseBranches?.current ?? '', existing: false });
+
+    // Modo "branch existente": remota só aparece se ainda não tem a local
+    // correspondente (senão é a mesma branch duas vezes), e git não deixa
+    // a mesma branch em dois worktrees — as já em uso ficam desabilitadas.
+    const localName = (b) => toLocal(baseBranches, b);
+    const branches = data.existing ? branchOptions(baseBranches) : (baseBranches?.all ?? []);
+    const inUse = (b) => data.existing && checkedOut.includes(localName(b));
+
+    const toggleExisting = (existing) => {
+        const all = baseBranches?.all ?? [];
+        setData((current) => ({
+            ...current,
+            existing,
+            base: existing
+                ? (all.find((b) => local.includes(b) && !checkedOut.includes(b)) ?? '')
+                : (baseBranches?.current ?? ''),
+        }));
+    };
+
+    const submit = (e) => {
+        e.preventDefault();
+        post(route('instances.store', project.id), {
+            onSuccess: () => {
+                reset();
+                onClose();
+            },
+        });
+    };
+
+    if (!open) return null;
+
+    const slug = data.name.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || '…';
+
+    return (
+        <Dialog title="Nova frente de trabalho" onClose={onClose}>
+            <p className="dialog-body">Git worktree com container e subdomínio próprios.</p>
+            <form onSubmit={submit} className="stack">
+                <label className="check">
+                    <input type="checkbox" checked={data.existing} onChange={(e) => toggleExisting(e.target.checked)} />
+                    Usar branch existente (não criar uma nova)
+                </label>
+                <div className="field">
+                    <label>Nome da frente{data.existing && ' (opcional)'}</label>
+                    <input
+                        className="input"
+                        autoFocus
+                        placeholder={data.existing ? 'padrão: nome da branch' : 'ex: checkout-v2'}
+                        value={data.name}
+                        onChange={(e) => setData('name', e.target.value)}
+                    />
+                    {errors.name && <p className="form-error">{errors.name}</p>}
+                </div>
+                <div className="field">
+                    <label>{data.existing ? 'Branch' : 'Branch base'}</label>
+                    <select className="input" value={data.base} onChange={(e) => setData('base', e.target.value)}>
+                        {!data.existing && !baseBranches?.current && <option value="">HEAD atual do espaço</option>}
+                        {data.existing && !data.base && <option value="" disabled>nenhuma branch livre</option>}
+                        {branches.map((b) => (
+                            <option key={b} value={b} disabled={inUse(b)}>
+                                {inUse(b) ? `${b} (em uso)` : b === baseBranches?.current ? `${b} (atual)` : b}
+                            </option>
+                        ))}
+                    </select>
+                    {errors.base && <p className="form-error">{errors.base}</p>}
+                </div>
+                <p className="form-hint mono" style={{ margin: 0 }}>
+                    {data.existing
+                        ? `branch: ${data.base ? localName(data.base) : '…'} (existente)`
+                        : `branch: feature/${slug} ← ${data.base || 'HEAD'}`}
+                </p>
+                {processing && (
+                    <div className="callout callout-accent" style={{ fontSize: '12.5px', alignItems: 'center' }}>
+                        <Spinner />
+                        <span className="callout-body">Criando a frente — container, composer install, npm install… pode levar alguns minutos.</span>
+                    </div>
+                )}
+                <div className="dialog-actions">
+                    <button type="button" className="btn btn-secondary" onClick={onClose} disabled={processing}>Cancelar</button>
+                    <button type="submit" className="btn btn-primary" disabled={processing || (data.existing ? !data.base : !data.name.trim())}>
+                        {processing ? <Spinner /> : 'Criar frente'}
+                    </button>
+                </div>
+            </form>
+        </Dialog>
+    );
+}
+
+function NewBoardForm({ project, integrations, onDone }) {
+    const { data, setData, post, processing, errors } = useForm({
+        integration_id: integrations[0]?.id ?? '',
+        external_list_id: '',
+        name: '',
+    });
+    const [lists, setLists] = useState([]);
+    const [loadingLists, setLoadingLists] = useState(false);
+    const [loadError, setLoadError] = useState(null);
+
+    useEffect(() => {
+        if (!data.integration_id) return;
+
+        setLoadingLists(true);
+        setLoadError(null);
+        getJson(route('integrations.lists', data.integration_id))
+            .then((body) => {
+                setLists(body.lists);
+                if (body.lists[0]) {
+                    setData((current) => ({ ...current, external_list_id: body.lists[0].id, name: body.lists[0].path }));
+                }
+            })
+            .catch((e) => setLoadError(e.message || 'Falha buscando listas do ClickUp.'))
+            .finally(() => setLoadingLists(false));
+    }, [data.integration_id]);
+
+    if (integrations.length === 0) {
+        return (
+            <div className="empty" style={{ padding: '24px' }}>
+                <span>Nenhuma integração conectada ainda.</span>
+                <a href={route('integrations.index')} className="btn btn-primary">Conectar uma</a>
+            </div>
+        );
+    }
+
+    const submit = (e) => {
+        e.preventDefault();
+        post(route('work-boards.store', project.id), { onSuccess: onDone });
+    };
+
+    return (
+        <form onSubmit={submit} className="panel panel-body stack" style={{ maxWidth: '520px' }}>
+            <h6 className="section-label" style={{ margin: 0 }}>Vincular lista</h6>
+            <div className="field">
+                <label>Integração</label>
+                <select className="input" value={data.integration_id} onChange={(e) => setData('integration_id', e.target.value)}>
+                    {integrations.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+                </select>
+            </div>
+            <div className="field">
+                <label>Lista</label>
+                {loadingLists ? (
+                    <div className="row muted" style={{ fontSize: '13px', minHeight: '36px' }}><Spinner /> buscando listas…</div>
+                ) : loadError ? (
+                    <p className="form-error" style={{ margin: 0 }}>{loadError}</p>
+                ) : (
+                    <select
+                        className="input"
+                        value={data.external_list_id}
+                        onChange={(e) => {
+                            const list = lists.find((l) => l.id === e.target.value);
+                            setData((current) => ({ ...current, external_list_id: e.target.value, name: list?.path ?? current.name }));
+                        }}
+                    >
+                        {lists.map((l) => <option key={l.id} value={l.id}>{l.path}</option>)}
+                    </select>
+                )}
+                {errors.external_list_id && <p className="form-error">{errors.external_list_id}</p>}
+            </div>
+            <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-end' }} disabled={processing || !data.external_list_id.trim()}>
+                {processing ? <Spinner /> : 'Vincular lista'}
+            </button>
+        </form>
+    );
+}
+
+/**
+ * Uma coluna por status distinto entre os itens — ordem é a de
+ * primeira aparição na lista sincronizada (que já vem na ordem do
+ * ClickUp), não alfabética. Sem status vira sua própria coluna
+ * "Sem status" no fim, não some.
+ */
+function groupByStatus(items) {
+    const order = [];
+    const byStatus = new Map();
+
+    for (const item of items) {
+        const status = item.externalStatus ?? 'Sem status';
+        if (!byStatus.has(status)) {
+            byStatus.set(status, []);
+            order.push(status);
+        }
+        byStatus.get(status).push(item);
+    }
+
+    return order.map((status) => [status, byStatus.get(status)]);
+}
+
+function WorkItemCard({ item, onView, onStart, starting }) {
+    return (
+        <div className="work-card">
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                <p style={{ margin: 0, fontSize: '13.5px', fontWeight: 500 }}>{item.title}</p>
+                <button type="button" className="btn btn-ghost btn-ghost-muted btn-icon" title="Ver detalhes" onClick={onView} style={{ flex: 'none', width: '28px', height: '28px' }}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                        <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path>
+                        <circle cx="12" cy="12" r="3"></circle>
+                    </svg>
+                </button>
+            </div>
+            {item.description && (
+                <p
+                    className="text-muted"
+                    style={{
+                        margin: 0, fontSize: '12.5px', whiteSpace: 'pre-line',
+                        display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+                    }}
+                >
+                    {item.description}
+                </p>
+            )}
+            <button
+                type="button"
+                className={item.started ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}
+                style={{ alignSelf: 'flex-start' }}
+                onClick={onStart}
+                disabled={starting}
+            >
+                {starting ? <Spinner /> : item.started ? 'Reiniciar' : 'Iniciar'}
+            </button>
+        </div>
+    );
+}
+
+function TaskDetailDialog({ item, onClose }) {
+    if (!item) return null;
+
+    return (
+        <Dialog onClose={onClose} style={{ maxHeight: '80vh', overflow: 'auto' }}>
+            <span className="tag tag-neutral" style={{ alignSelf: 'flex-start' }}>{item.externalStatus ?? 'sem coluna'}</span>
+            <h3 className="dialog-title">{item.title}</h3>
+            <p className="dialog-body" style={{ whiteSpace: 'pre-line' }}>
+                {item.description || 'Sem descrição.'}
+            </p>
+            <div className="dialog-actions">
+                <button type="button" className="btn btn-secondary" onClick={onClose}>Fechar</button>
+            </div>
+        </Dialog>
+    );
+}
+
+function TasksPanel({ project, integrations, workBoards: initialWorkBoards, onItemStarted }) {
+    const [workBoards, setWorkBoards] = useState(initialWorkBoards);
+    const [addingBoard, setAddingBoard] = useState(false);
+    const [startingId, setStartingId] = useState(null);
+    const [syncingBoardId, setSyncingBoardId] = useState(null);
+    const [viewingItem, setViewingItem] = useState(null);
+    const [onlyMine, setOnlyMine] = useState(false);
+
+    function refresh() {
+        router.reload({
+            only: ['workBoards'],
+            onSuccess: (page) => setWorkBoards(page.props.workBoards),
+        });
+    }
+
+    function startItem(item) {
+        setStartingId(item.id);
+        router.post(route('work-items.start', item.id), {}, {
+            // Sem isso, o clique parecia não fazer nada — o prompt ia
+            // pro terminal do claude de verdade, mas você continuava
+            // olhando pra aba Tarefas sem ver acontecer.
+            onSuccess: onItemStarted,
+            onFinish: () => setStartingId(null),
+        });
+    }
+
+    function syncBoard(board) {
+        setSyncingBoardId(board.id);
+        router.post(route('work-boards.sync', board.id), {}, {
+            preserveScroll: true,
+            onSuccess: refresh,
+            onFinish: () => setSyncingBoardId(null),
+        });
+    }
+
+    function removeBoard(board) {
+        router.delete(route('work-boards.destroy', board.id), {
+            preserveScroll: true,
+            onSuccess: refresh,
+        });
+    }
+
+    const mineCount = workBoards.reduce(
+        (total, board) => total + board.workItems.filter((item) => item.assigneeIds?.includes(board.myUserId)).length,
+        0,
+    );
+
+    // Controlado por "fechados" (não "abertos"): quadro recém-vinculado já entra aberto.
+    const [closedBoards, setClosedBoards] = useState([]);
+    const boardIds = workBoards.map((board) => String(board.id));
+
+    return (
+        <div style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {workBoards.length > 0 && (
+                <div className="row">
+                    <button type="button" className="chip" data-active={onlyMine} onClick={() => setOnlyMine((current) => !current)}>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                            <circle cx="12" cy="8" r="4"></circle>
+                            <path d="M4 20c0-4 4-6 8-6s8 2 8 6"></path>
+                        </svg>
+                        Só as minhas
+                        <span className="chip-count">{mineCount}</span>
+                    </button>
+                </div>
+            )}
+
+            {workBoards.length > 0 && (
+                <Accordion
+                    type="multiple"
+                    variant="bordered"
+                    value={boardIds.filter((id) => !closedBoards.includes(id))}
+                    onValueChange={(open) => setClosedBoards(boardIds.filter((id) => !open.includes(id)))}
+                >
+                    {workBoards.map((board) => {
+                        const visibleItems = onlyMine
+                            ? board.workItems.filter((item) => item.assigneeIds?.includes(board.myUserId))
+                            : board.workItems;
+                        const columns = groupByStatus(visibleItems);
+
+                        return (
+                            <AccordionItem key={board.id} value={String(board.id)}>
+                                <AccordionTrigger
+                                    actions={
+                                        <>
+                                            <button type="button" className="btn btn-ghost btn-xs" onClick={() => syncBoard(board)} disabled={syncingBoardId === board.id}>
+                                                {syncingBoardId === board.id ? <Spinner size={11} /> : 'Sincronizar'}
+                                            </button>
+                                            <button type="button" className="btn btn-ghost btn-ghost-danger btn-xs" onClick={() => removeBoard(board)}>
+                                                Desvincular
+                                            </button>
+                                        </>
+                                    }
+                                >
+                                    <span className="truncate-1">{board.name || `Lista ${board.externalListId}`}</span>
+                                    <span className="chip-count">{visibleItems.length}</span>
+                                </AccordionTrigger>
+                                <AccordionContent>
+                                    {board.workItems.length === 0 ? (
+                                        <p className="muted" style={{ fontSize: '12px', margin: 0 }}>Nada sincronizado ainda.</p>
+                                    ) : visibleItems.length === 0 ? (
+                                        <p className="muted" style={{ fontSize: '12px', margin: 0 }}>Nenhuma tarefa sua nessa lista.</p>
+                                    ) : (
+                                        <div className="kanban">
+                                            {columns.map(([status, items]) => (
+                                                <div key={status} className="kanban-col">
+                                                    <div className="kanban-col-head">
+                                                        <span className="tag tag-neutral">{status}</span>
+                                                        <span className="muted" style={{ fontSize: '11px' }}>{items.length}</span>
+                                                    </div>
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                                        {items.map((item) => (
+                                                            <WorkItemCard
+                                                                key={item.id}
+                                                                item={item}
+                                                                onView={() => setViewingItem(item)}
+                                                                onStart={() => startItem(item)}
+                                                                starting={startingId === item.id}
+                                                            />
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </AccordionContent>
+                            </AccordionItem>
+                        );
+                    })}
+                </Accordion>
+            )}
+
+            {addingBoard ? (
+                <NewBoardForm project={project} integrations={integrations} onDone={() => { setAddingBoard(false); refresh(); }} />
+            ) : (
+                <button type="button" className="btn btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setAddingBoard(true)}>
+                    + Vincular lista
+                </button>
+            )}
+
+            <TaskDetailDialog item={viewingItem} onClose={() => setViewingItem(null)} />
+        </div>
+    );
+}
+
+function suggestedBody(commits) {
+    return commits.length > 1 ? commits.map((c) => `- ${c}`).join('\n') : '';
+}
+
+function suggestedTitle(commits, branch) {
+    if (commits.length === 1) return commits[0];
+    const name = (branch ?? '').split('/').pop().replace(/[-_]+/g, ' ').trim();
+    return name ? name.charAt(0).toUpperCase() + name.slice(1) : '';
+}
+
+// "Gerar PR": push da branch atual + PR no GitHub + reviewers, tudo daqui
+// — sem abrir o editor. Token vem de Integrações → GitHub.
+function PullRequestDialog({ project, onClose }) {
+    const [ctx, setCtx] = useState(null);
+    const [loadError, setLoadError] = useState(null);
+    const [form, setForm] = useState({ title: '', body: '', base: '', reviewers: [], draft: false });
+    const [commits, setCommits] = useState([]);
+    const [sending, setSending] = useState(false);
+    const [error, setError] = useState(null);
+    const [result, setResult] = useState(null);
+    const [touched, setTouched] = useState({ title: false, body: false });
+
+    useEffect(() => {
+        getJson(route('projects.pull-request.show', project.id))
+            .then((json) => {
+                setCtx(json);
+                setCommits(json.commits);
+                setForm((f) => ({ ...f, base: json.defaultBase, title: suggestedTitle(json.commits, json.branch), body: suggestedBody(json.commits) }));
+            })
+            .catch((e) => setLoadError(e.message));
+    }, [project.id]);
+
+    // Trocou a base → commits "à frente" mudam; atualiza sugestão de
+    // título/descrição só se você ainda não editou à mão.
+    const changeBase = (base) => {
+        setForm((f) => ({ ...f, base }));
+        getJson(route('projects.pull-request.show', { project: project.id, base }))
+            .then((json) => {
+                if (!json.commits) return;
+                setCommits(json.commits);
+                setForm((f) => ({
+                    ...f,
+                    title: touched.title ? f.title : suggestedTitle(json.commits, ctx.branch),
+                    body: touched.body ? f.body : suggestedBody(json.commits),
+                }));
+            })
+            .catch(() => {});
+    };
+
+    const toggleReviewer = (login) => setForm((f) => ({
+        ...f,
+        reviewers: f.reviewers.includes(login) ? f.reviewers.filter((r) => r !== login) : [...f.reviewers, login],
+    }));
+
+    const submit = (e) => {
+        e.preventDefault();
+        setSending(true);
+        setError(null);
+        // fetch puro: a resposta é JSON com o link do PR, não navegação Inertia.
+        getJson(route('projects.pull-request.store', project.id), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...xsrfHeader() },
+            body: JSON.stringify(form),
+        })
+            .then(setResult)
+            .catch((e) => setError(e.message))
+            .finally(() => setSending(false));
+    };
+
+    const errorStyle = { color: '#e08a8a', fontSize: '12px', margin: '4px 0 0', whiteSpace: 'pre-line' };
+
+    return (
+        <Dialog title="Gerar PR" onClose={sending ? undefined : onClose} style={{ width: '560px', maxWidth: 'calc(100vw - 32px)', maxHeight: '88vh', overflow: 'auto' }}>
+
+            {!ctx && !loadError && <div style={{ padding: '18px 0', display: 'flex', justifyContent: 'center' }}><Spinner /></div>}
+
+            {loadError && (
+                <>
+                    <p style={errorStyle}>{loadError}</p>
+                    {loadError.includes('Integrações') && (
+                        <p className="dialog-body"><a href={route('integrations.index')}>Abrir Integrações</a></p>
+                    )}
+                    <div className="dialog-actions"><button type="button" className="btn btn-secondary" onClick={onClose}>Fechar</button></div>
+                </>
+            )}
+
+            {result && (
+                <>
+                    <p className="dialog-body">
+                        PR #{result.number} criado:{' '}
+                        <a href={result.url} target="_blank" rel="noreferrer">{result.url}</a>
+                    </p>
+                    {result.reviewersError && <p style={errorStyle}>{result.reviewersError}</p>}
+                    <div className="dialog-actions">
+                        <button type="button" className="btn btn-secondary" onClick={onClose}>Fechar</button>
+                        <a className="btn btn-primary" href={result.url} target="_blank" rel="noreferrer">Abrir no GitHub</a>
+                    </div>
+                </>
+            )}
+
+            {ctx && !result && ctx.existing && (
+                <>
+                    <p className="dialog-body">
+                        Já existe um PR aberto pra <code>{ctx.branch}</code>: #{ctx.existing.number} — {ctx.existing.title}.
+                        Novos commits entram nele com um push.
+                    </p>
+                    <div className="dialog-actions">
+                        <button type="button" className="btn btn-secondary" onClick={onClose}>Fechar</button>
+                        <a className="btn btn-primary" href={ctx.existing.url} target="_blank" rel="noreferrer">Abrir PR</a>
+                    </div>
+                </>
+            )}
+
+            {ctx && !result && !ctx.existing && (
+                <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <p className="dialog-body" style={{ margin: 0 }}>
+                        <code>{ctx.repository}</code> · <code>{ctx.branch}</code> → base. Faz push da branch antes de abrir.
+                    </p>
+
+                    {ctx.uncommitted > 0 && (
+                        <div className="callout callout-warn" style={{ fontSize: '12.5px', padding: '8px 12px' }}>
+                            {ctx.uncommitted} arquivo(s) com mudança não commitada — não entram no PR.
+                        </div>
+                    )}
+
+                    <div className="field">
+                        <label>Base</label>
+                        <select className="input" value={form.base} onChange={(e) => changeBase(e.target.value)}>
+                            {ctx.bases.map((b) => <option key={b} value={b}>{b}</option>)}
+                        </select>
+                        <p className="form-hint">
+                            {commits.length === 0 ? 'Nenhum commit à frente dessa base.' : `${commits.length} commit(s) à frente.`}
+                        </p>
+                    </div>
+
+                    <div className="field">
+                        <label>Título</label>
+                        <input
+                            className="input" autoFocus value={form.title}
+                            onChange={(e) => { setTouched((t) => ({ ...t, title: true })); setForm((f) => ({ ...f, title: e.target.value })); }}
+                        />
+                    </div>
+
+                    <div className="field">
+                        <label>Descrição</label>
+                        <textarea
+                            className="input" rows={8} value={form.body} placeholder="O que muda, como testar…"
+                            onChange={(e) => { setTouched((t) => ({ ...t, body: true })); setForm((f) => ({ ...f, body: e.target.value })); }}
+                        />
+                    </div>
+
+                    <div className="field">
+                        <label>Reviewers</label>
+                        {ctx.reviewers.length === 0 ? (
+                            <p className="form-hint" style={{ margin: 0 }}>Nenhum colaborador disponível nesse repo.</p>
+                        ) : (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                {ctx.reviewers.map((login) => {
+                                    const on = form.reviewers.includes(login);
+                                    return (
+                                        <button key={login} type="button" onClick={() => toggleReviewer(login)} className="chip" data-active={on}>
+                                            {on ? '✓ ' : ''}@{login}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+
+                    <label className="check" style={{ fontSize: '13px' }}>
+                        <input type="checkbox" checked={form.draft} onChange={(e) => setForm((f) => ({ ...f, draft: e.target.checked }))} />
+                        Abrir como draft
+                    </label>
+
+                    {error && <p style={errorStyle}>{error}</p>}
+
+                    <div className="dialog-actions">
+                        <button type="button" className="btn btn-secondary" onClick={onClose} disabled={sending}>Cancelar</button>
+                        <button type="submit" className="btn btn-primary" disabled={sending || !form.title.trim() || !form.base}>
+                            {sending ? <Spinner /> : 'Enviar PR'}
+                        </button>
+                    </div>
+                </form>
+            )}
+        </Dialog>
+    );
+}
+
+function PullRequestButton({ project }) {
+    const [open, setOpen] = useState(false);
+
+    return (
+        <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpen(true)} style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '6px' }} title="Abrir pull request desta branch">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M13 6h3a2 2 0 0 1 2 2v7" /><line x1="6" y1="9" x2="6" y2="21" /></svg>
+                Gerar PR
+            </button>
+            {open && <PullRequestDialog project={project} onClose={() => setOpen(false)} />}
+        </>
+    );
+}
+
+/**
+ * Cada aba extra abre num subdomínio próprio (`s1.slug.localhost`) — o
+ * navegador separa cookies por hostname, então cada aba é uma sessão
+ * independente (logar como admin numa, cliente noutra, sem aba anônima).
+ * O Traefik só roteia esses subdomínios depois do POST em
+ * preview-sessions — ver PreviewRouteService. A aba "Padrão" é o host de
+ * sempre, mesma sessão que você já tinha antes.
+ */
+function previewSessionsKey(project) {
+    return `cockpit.preview-sessions.${project.id}`;
+}
+
+function loadPreviewSessions(project) {
+    try {
+        return JSON.parse(localStorage.getItem(previewSessionsKey(project))) ?? [];
+    } catch {
+        return [];
+    }
+}
+
+function previewUrlsKey(project) {
+    return `cockpit.preview-urls.${project.id}`;
+}
+
+function loadPreviewUrls(project) {
+    try {
+        return JSON.parse(localStorage.getItem(previewUrlsKey(project))) ?? {};
+    } catch {
+        return {};
+    }
+}
+
+function PreviewPanel({ project }) {
+    const [sessions, setSessions] = useState(() => loadPreviewSessions(project));
+    const [active, setActive] = useState('default');
+    const [reloadKeys, setReloadKeys] = useState({});
+    const [renaming, setRenaming] = useState(null);
+    const [adding, setAdding] = useState(false);
+    const [error, setError] = useState(null);
+    // URL atual de cada aba: o script que o Traefik injeta no iframe
+    // (plugin samesitenone) avisa a cada navegação. `srcs` só muda quando
+    // o Cockpit manda navegar (barra de endereço / recarregar).
+    const [urls, setUrls] = useState(() => loadPreviewUrls(project));
+    const [srcs, setSrcs] = useState(urls);
+    const frames = useRef({});
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(previewUrlsKey(project), JSON.stringify(urls));
+        } catch {
+            // idem
+        }
+    }, [urls]);
+
+    useEffect(() => {
+        const onMessage = (e) => {
+            if (e.data?.cockpit !== 'nav' || typeof e.data.url !== 'string') return;
+            const id = Object.keys(frames.current).find((k) => frames.current[k]?.contentWindow === e.source);
+            if (id) setUrls((current) => (current[id] === e.data.url ? current : { ...current, [id]: e.data.url }));
+        };
+        window.addEventListener('message', onMessage);
+        return () => window.removeEventListener('message', onMessage);
+    }, []);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(previewSessionsKey(project), JSON.stringify(sessions));
+        } catch {
+            // sem storage (aba privada etc.) — abas só não sobrevivem ao reload
+        }
+    }, [sessions]);
+
+    const tabs = [
+        { id: 'default', name: 'Padrão', url: `http://${project.slug}.localhost` },
+        ...sessions.map((session) => ({ ...session, url: `http://${session.id}.${project.slug}.localhost` })),
+    ];
+    const activeTab = tabs.find((tab) => tab.id === active) ?? tabs[0];
+    const currentUrl = urls[activeTab.id] ?? activeTab.url;
+    const shownUrl = currentUrl.startsWith(activeTab.url) ? currentUrl.slice(activeTab.url.length) || '/' : currentUrl;
+
+    const addSession = () => {
+        setAdding(true);
+        setError(null);
+        router.post(route('projects.preview-sessions.store', project.id), {}, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                // Sempre um número novo, nunca reaproveita — `s1` fechada
+                // ainda tem os cookies dela no navegador; reabrir como `s1`
+                // traria aquele login de volta em vez de uma sessão limpa.
+                const next = Math.max(0, ...sessions.map((session) => Number(session.id.slice(1)))) + 1;
+                const session = { id: `s${next}`, name: `sessão ${next}` };
+                setSessions((current) => [...current, session]);
+                setActive(session.id);
+                setRenaming(session.id);
+            },
+            onError: (errors) => setError(errors.preview ?? 'Não consegui criar a sessão.'),
+            onFinish: () => setAdding(false),
+        });
+    };
+
+    const closeSession = (id) => {
+        setSessions((current) => current.filter((session) => session.id !== id));
+        setUrls(({ [id]: _, ...rest }) => rest);
+        setSrcs(({ [id]: _, ...rest }) => rest);
+        if (active === id) setActive('default');
+    };
+
+    const rename = (id, name) => {
+        setSessions((current) => current.map((session) => (session.id === id ? { ...session, name: name.trim() || session.name } : session)));
+        setRenaming(null);
+    };
+
+    const load = (url) => {
+        setSrcs((current) => ({ ...current, [activeTab.id]: url }));
+        setUrls((current) => ({ ...current, [activeTab.id]: url }));
+        setReloadKeys((current) => ({ ...current, [activeTab.id]: (current[activeTab.id] ?? 0) + 1 }));
+    };
+
+    const reload = () => load(currentUrl);
+
+    const go = (input) => {
+        const value = input.trim();
+        if (!value) return;
+        load(/^https?:\/\//i.test(value) ? value : activeTab.url + (value.startsWith('/') ? value : `/${value}`));
+    };
+
+    const step = (dir) => frames.current[activeTab.id]?.contentWindow?.postMessage({ cockpit: dir }, '*');
+
+    return (
+        <>
+            {/* Abas das sessões; embaixo, barra de endereço da aba ativa. */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+                    {tabs.map((tab) => {
+                        const isActive = tab.id === activeTab.id;
+
+                        return (
+                            <div
+                                key={tab.id}
+                                className="chip"
+                                data-active={isActive}
+                                onClick={() => setActive(tab.id)}
+                                onDoubleClick={() => tab.id !== 'default' && setRenaming(tab.id)}
+                                title={tab.id === 'default' ? tab.url : `${tab.url} — duplo clique pra renomear`}
+                            >
+                                {renaming === tab.id ? (
+                                    <input
+                                        autoFocus
+                                        defaultValue={tab.name}
+                                        onFocus={(e) => e.target.select()}
+                                        onBlur={(e) => rename(tab.id, e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') e.target.blur();
+                                            if (e.key === 'Escape') setRenaming(null);
+                                        }}
+                                        onClick={(e) => e.stopPropagation()}
+                                        style={{ width: '90px', fontSize: '12px', padding: 0, border: 'none', background: 'transparent', color: 'inherit', outline: 'none' }}
+                                    />
+                                ) : (
+                                    <span>{tab.name}</span>
+                                )}
+                                {tab.id !== 'default' && (
+                                    <span
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            closeSession(tab.id);
+                                        }}
+                                        className="chip-close"
+                                        title="Fechar sessão"
+                                    >
+                                        ×
+                                    </span>
+                                )}
+                            </div>
+                        );
+                    })}
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={addSession} disabled={adding} title="Nova sessão isolada (outro login)">
+                        {adding ? <Spinner /> : '+'}
+                    </button>
+                </div>
+            </div>
+
+            <div className="preview-bar">
+                <button type="button" className="btn btn-ghost btn-ghost-muted btn-xs" onClick={() => step('back')} title="Voltar">←</button>
+                <button type="button" className="btn btn-ghost btn-ghost-muted btn-xs" onClick={() => step('forward')} title="Avançar">→</button>
+                <button type="button" className="btn btn-ghost btn-ghost-muted btn-xs" onClick={reload} title="Recarregar">⟳</button>
+                <input
+                    key={`${activeTab.id}-${currentUrl}`}
+                    className="preview-url mono"
+                    defaultValue={shownUrl}
+                    spellCheck={false}
+                    title={currentUrl}
+                    onFocus={(e) => e.target.select()}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter') go(e.target.value);
+                        if (e.key === 'Escape') { e.target.value = shownUrl; e.target.blur(); }
+                    }}
+                />
+                <a href={currentUrl} target="_blank" rel="noreferrer" className="btn btn-ghost btn-ghost-muted btn-xs" title="Abrir em nova aba">↗</a>
+            </div>
+
+            {error && <p style={{ margin: '0 0 8px', fontSize: '12px', color: '#e0a86a' }}>{error}</p>}
+
+            <div className="frame-box">
+                {/* Todas montadas, só a ativa visível — trocar de aba não recarrega nem perde o que tava na tela. */}
+                {tabs.map((tab) => (
+                    <iframe
+                        key={`${tab.id}-${reloadKeys[tab.id] ?? 0}`}
+                        ref={(el) => { frames.current[tab.id] = el; }}
+                        src={srcs[tab.id] ?? tab.url}
+                        allow="clipboard-read; clipboard-write; fullscreen; microphone; camera"
+                        title={`Preview do app — ${tab.name}`}
+                        style={{ display: tab.id === activeTab.id ? 'block' : 'none', width: '100%', height: '100%', border: 'none', background: '#fff' }}
+                    />
+                ))}
+            </div>
+        </>
+    );
+}
+
+export default function Terminal({
+    project,
+    tabs,
+    baseBranches,
+    agentSession: initialAgentSession,
+    agentRunnerWsUrl,
+    hookToken,
+    dockerRunning: initialDockerRunning,
+    integrations,
+    workBoards,
+    codeServerUrl,
+}) {
+    const [agentSession, setAgentSession] = useState(initialAgentSession);
+    const [terminalState, setTerminalState] = useState('connecting'); // connecting | not_running | exited
+    const [newInstanceOpen, setNewInstanceOpen] = useState(false);
+    const [branch, setBranch] = useState(project.branch);
+
+    // Branch muda por baixo da tela a cada `git checkout` no terminal.
+    useEffect(() => {
+        setBranch(project.branch);
+        const refresh = () => {
+            if (document.hidden) return;
+            getJson(route('projects.branch', project.id))
+                .then((json) => json.branch && setBranch(json.branch))
+                .catch(() => {});
+        };
+        const timer = setInterval(refresh, 5000);
+        document.addEventListener('visibilitychange', refresh);
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+        };
+    }, [project.id, project.branch]);
+
+    // Trocou por fora (terminal) — lista de branches "em uso" ficou velha.
+    useEffect(() => {
+        if (branch !== project.branch) router.reload({ only: ['project', 'baseBranches'] });
+    }, [branch]);
+    const [previewWidth, setPreviewWidth] = useState(null);
+    const [dockerRunning, setDockerRunning] = useState(initialDockerRunning);
+    const [dockerBusy, setDockerBusy] = useState(false);
+    const [mode, setMode] = useState('claude'); // claude | tasks | editor | logs | env
+    const [startingTerminal, setStartingTerminal] = useState(false);
+    const splitRef = useRef(null);
+
+    // 70% preview / 30% terminal — só o valor INICIAL. Medido contra a
+    // largura real da área (não um px fixo, que ficava sempre maior do
+    // que devia em telas menores ou maiores) — uma vez só ao montar,
+    // arrastar o divisor depois é livre, não trava em 70%.
+    useEffect(() => {
+        if (splitRef.current) {
+            setPreviewWidth(Math.round(splitRef.current.getBoundingClientRect().width * 0.7));
+        }
+    }, []);
+    const agentRunnerHttpUrl = agentRunnerWsUrl.replace(/^ws/, 'http');
+
+    useEffect(() => {
+        setAgentSession(initialAgentSession);
+        setTerminalState('connecting');
+    }, [initialAgentSession?.id]);
+
+    useEffect(() => {
+        const channel = window.Echo.channel('projects');
+        const onUpdated = (event) => {
+            setAgentSession((current) =>
+                current && current.id === event.agent_session.id
+                    ? {
+                          ...current,
+                          status: event.agent_session.status,
+                          files_changed: event.agent_session.files_changed ?? current.files_changed,
+                      }
+                    : current,
+            );
+        };
+        channel.listen('.agent-session.updated', onUpdated);
+
+        return () => channel.stopListening('.agent-session.updated', onUpdated);
+    }, []);
+
+    const handleResizeStart = (e) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startWidth = previewWidth;
+
+        const onMove = (moveEvent) => {
+            const delta = startX - moveEvent.clientX;
+            setPreviewWidth(Math.max(280, startWidth + delta));
+        };
+        const onUp = () => {
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+        };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+    };
+
+    const startTerminal = () => {
+        setTerminalState('connecting');
+        setStartingTerminal(true);
+        router.post(route('sessions.start', project.id), {}, {
+            preserveScroll: true,
+            onFinish: () => setStartingTerminal(false),
+        });
+    };
+
+    const approve = () => {
+        router.post(route('sessions.approve', agentSession.id));
+    };
+
+    const toggleDocker = () => {
+        setDockerBusy(true);
+        const routeName = dockerRunning ? 'projects.docker.stop' : 'projects.docker.start';
+        router.post(route(routeName, project.id), {}, {
+            preserveScroll: true,
+            onSuccess: () => setDockerRunning((current) => !current),
+            onFinish: () => setDockerBusy(false),
+        });
+    };
+
+    const canReview = agentSession?.status === 'awaiting_review' || agentSession?.status === 'needs_input';
+    const wsUrl = agentSession ? `${agentRunnerWsUrl}/ws/sessions/${agentSession.id}?token=${hookToken}` : null;
+    const notConnected = terminalState === 'not_running' || terminalState === 'exited';
+
+    return (
+        <AuthenticatedLayout>
+            <Head title={project.name} />
+
+            <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minWidth: 0 }}>
+                <div className="ws-toolbar">
+                    <FrontPicker tabs={tabs} currentId={project.id} onNew={() => setNewInstanceOpen(true)} />
+                    {/* Espaço/pasta já estão no breadcrumb da barra do topo; aqui fica só a troca de branch + ações. */}
+                    {branch && <BranchPicker project={project} branch={branch} baseBranches={baseBranches} />}
+                    <ProjectActionsMenu project={project} />
+
+                    <div className="ws-toolbar-group" style={{ marginLeft: 'auto' }}>
+                        <span className="docker-pill">
+                            <span className="status-dot" data-status={dockerRunning ? 'running' : 'idle'} />
+                            {dockerRunning ? 'containers rodando' : 'containers parados'}
+                        </span>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={toggleDocker} disabled={dockerBusy}>
+                            {dockerBusy ? <Spinner /> : dockerRunning ? 'Parar' : 'Iniciar'}
+                        </button>
+                    </div>
+                </div>
+
+                <div ref={splitRef} style={{ display: 'flex', flex: 1, minHeight: 0 }}>
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '14px 18px 16px 24px', minWidth: '340px' }}>
+                        <div className="pane-head">
+                            <div className="segmented" role="tablist">
+                                {[
+                                    ['claude', 'Claude'],
+                                    ['tasks', 'Tarefas'],
+                                    ['editor', 'Editor'],
+                                    ['logs', 'Logs'],
+                                    ['env', 'Environment'],
+                                ].map(([value, label]) => (
+                                    <button
+                                        key={value}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={mode === value}
+                                        className="segmented-item"
+                                        data-active={mode === value}
+                                        onClick={() => setMode(value)}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="pane-actions">
+                                <PullRequestButton project={project} />
+                            </div>
+                        </div>
+
+                        {mode === 'env' ? (
+                            <EnvironmentPanel project={project} />
+                        ) : mode === 'logs' ? (
+                            <ContainerLogs project={project} />
+                        ) : mode === 'editor' ? (
+                            <div className="frame-box">
+                                <iframe
+                                    src={`${codeServerUrl}/?folder=${encodeURIComponent(project.path)}`}
+                                    title="Editor"
+                                    allow="clipboard-read; clipboard-write"
+                                    style={{ width: '100%', height: '100%', border: 'none', background: '#1e1e1e' }}
+                                />
+                            </div>
+                        ) : mode === 'tasks' ? (
+                            <TasksPanel project={project} integrations={integrations} workBoards={workBoards} onItemStarted={() => setMode('claude')} />
+                        ) : (
+                            <>
+                                {!agentSession && (
+                                    <div className="empty" style={{ flex: 1, justifyContent: 'center' }}>
+                                        <span>Nenhum terminal iniciado nessa pasta ainda.</span>
+                                        <button type="button" className="btn btn-primary" onClick={startTerminal} disabled={startingTerminal}>
+                                            {startingTerminal ? <Spinner /> : 'Iniciar terminal'}
+                                        </button>
+                                    </div>
+                                )}
+
+                                {agentSession && (
+                                    <>
+                                        <div className="term-head">
+                                            <span className="status-dot" data-status={agentSession.status} />
+                                            <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 500 }}>claude</span>
+                                            <span className="status-label" data-status={agentSession.status}>{STATUS_LABEL[agentSession.status] ?? STATUS_LABEL.idle}</span>
+                                            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                {notConnected && (
+                                                    <button type="button" className="btn btn-secondary btn-sm" onClick={startTerminal} disabled={startingTerminal}>
+                                                        {startingTerminal ? <Spinner /> : 'Reconectar'}
+                                                    </button>
+                                                )}
+                                                {canReview && (
+                                                    <button type="button" className="btn btn-primary btn-sm" onClick={approve}>Aprovar</button>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div className="term-body">
+                                            {wsUrl && !notConnected && (
+                                                <TerminalView
+                                                    key={`${agentSession.id}-${wsUrl}`}
+                                                    wsUrl={wsUrl}
+                                                    agentRunnerHttpUrl={agentRunnerHttpUrl}
+                                                    hookToken={hookToken}
+                                                    projectPath={project.path}
+                                                    onNotRunning={() => setTerminalState('not_running')}
+                                                    onExit={() => setTerminalState('exited')}
+                                                />
+                                            )}
+                                            {notConnected && (
+                                                <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', padding: '0 24px', textAlign: 'center' }} className="text-muted">
+                                                    {terminalState === 'exited'
+                                                        ? 'O processo do terminal terminou.'
+                                                        : 'Não achei um processo rodando pra essa pasta.'}{' '}
+                                                    Clica em "Reconectar" pra continuar de onde parou.
+                                                </div>
+                                            )}
+                                        </div>
+                                    </>
+                                )}
+                            </>
+                        )}
+                    </div>
+
+                    <div
+                        className="resize-handle"
+                        onMouseDown={handleResizeStart}
+                    >
+                        <div></div>
+                    </div>
+
+                    <aside style={{ width: `${previewWidth ?? 420}px`, flex: 'none', padding: '14px 24px 16px 16px', display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
+                        <PreviewPanel project={project} />
+                    </aside>
+                </div>
+            </div>
+
+            <NewInstanceDialog project={{ id: tabs.rootId }} baseBranches={baseBranches} open={newInstanceOpen} onClose={() => setNewInstanceOpen(false)} />
+        </AuthenticatedLayout>
+    );
+}

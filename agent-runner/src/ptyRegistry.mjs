@@ -1,0 +1,230 @@
+import pty from "node-pty";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+
+const LOG_DIR = process.env.COCKPIT_TRANSCRIPT_DIR ?? path.join(os.homedir(), ".cockpit", "transcripts");
+fs.mkdirSync(LOG_DIR, { recursive: true });
+
+// Kept in memory so a reconnecting client gets an instant replay without
+// reading the log file back off disk; the file has the full history,
+// this is just the tail of it.
+const MAX_BUFFER_CHARS = 200_000;
+
+/** agentSessionId (string) -> { pty, projectPath, logPath, logStream, clients, buffer } */
+const sessions = new Map();
+
+/** projectPath -> agentSessionId currently occupying it */
+const pathOwners = new Map();
+
+/**
+ * Claude Code marks its own child processes (e.g. a Bash tool call) with
+ * CLAUDE_CODE_CHILD_SESSION so a nested session doesn't clobber the
+ * parent's transcript. If agent-runner itself ever gets started from
+ * inside a Claude Code session (a Bash tool call, an IDE terminal with
+ * the marker set, etc.), that variable leaks down to every `claude` this
+ * spawns — which then silently disables *its own* transcript saving,
+ * quietly breaking `--resume` later. Strip it (and the couple of related
+ * markers) so a spawned session is always a clean top-level one,
+ * regardless of agent-runner's own ancestry.
+ */
+function cleanEnv() {
+    const env = { ...process.env };
+    delete env.CLAUDE_CODE_CHILD_SESSION;
+    delete env.CLAUDE_CODE_ENTRYPOINT;
+    delete env.CLAUDECODE;
+    return env;
+}
+
+export function getSession(agentSessionId) {
+    return sessions.get(String(agentSessionId));
+}
+
+/**
+ * Claude Code stores each session's transcript at
+ * ~/.claude/projects/<cwd with slashes turned into dashes>/<session-id>.jsonl.
+ * `--resume` on an id with no transcript there hard-fails ("No
+ * conversation found...") and the CLI just exits — which without this
+ * check turns into an infinite "Reconectar" loop, since the session ID
+ * we resume with is exactly the one that just failed. Cause in practice
+ * (this bit us in dev): a pty killed with SIGTERM instead of exiting
+ * cleanly never got to flush its transcript to disk, leaving Cockpit
+ * holding a claude_session_id Claude Code itself has no record of.
+ */
+function resumeTargetExists(projectPath, sessionId) {
+    const encodedPath = projectPath.replaceAll("/", "-");
+    const transcriptPath = path.join(os.homedir(), ".claude", "projects", encodedPath, `${sessionId}.jsonl`);
+
+    return fs.existsSync(transcriptPath);
+}
+
+/**
+ * Idempotent-ish: if this session already has a live process, this is a
+ * no-op (the caller should just open the WebSocket). If a *different*
+ * session already owns the same project folder, refuses — one live
+ * `claude` process per working directory, same reasoning the old
+ * WithoutOverlapping middleware had, just enforced here instead since
+ * this is what actually touches the filesystem now.
+ */
+export function liveSessionIds() {
+    return [...sessions.keys()];
+}
+
+/**
+ * onExit: called once the `claude` process is gone, however it died —
+ * lets the caller tell Cockpit so the status doesn't stay stuck on
+ * "running" (SessionEnd hook never fires on a kill).
+ */
+export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, onExit }) {
+    const key = String(agentSessionId);
+    const existing = sessions.get(key);
+
+    if (existing) {
+        return { status: "already_running", transcriptPath: existing.logPath };
+    }
+
+    const owner = pathOwners.get(projectPath);
+    if (owner && owner !== key) {
+        const err = new Error(
+            `Project folder already has a live session (#${owner}). Reconnect to it instead of spawning a new one.`,
+        );
+        err.code = "PATH_BUSY";
+        throw err;
+    }
+
+    const canResume = resumeSessionId && resumeTargetExists(projectPath, resumeSessionId);
+    if (resumeSessionId && !canResume) {
+        console.warn(
+            `[spawn ${key}] claude_session_id ${resumeSessionId} has no transcript on disk — starting fresh instead of a doomed --resume.`,
+        );
+    }
+
+    const args = [];
+    if (canResume) args.push("--resume", resumeSessionId);
+    if (permissionMode) args.push("--permission-mode", permissionMode);
+
+    const logPath = path.join(LOG_DIR, `session-${key}.log`);
+    const logStream = fs.createWriteStream(logPath, { flags: "a" });
+
+    const ptyProcess = pty.spawn("claude", args, {
+        name: "xterm-256color",
+        cols: 100,
+        rows: 30,
+        cwd: projectPath,
+        env: cleanEnv(),
+    });
+
+    const entry = { pty: ptyProcess, projectPath, logPath, logStream, clients: new Set(), buffer: "" };
+
+    ptyProcess.onData((data) => {
+        entry.buffer = (entry.buffer + data).slice(-MAX_BUFFER_CHARS);
+        logStream.write(data);
+
+        const frame = JSON.stringify({ type: "data", data });
+        for (const ws of entry.clients) {
+            if (ws.readyState === ws.OPEN) ws.send(frame);
+        }
+    });
+
+    ptyProcess.onExit(({ exitCode }) => {
+        logStream.end();
+        pathOwners.delete(projectPath);
+        sessions.delete(key);
+
+        const frame = JSON.stringify({ type: "exit", exitCode });
+        for (const ws of entry.clients) {
+            if (ws.readyState === ws.OPEN) ws.send(frame);
+        }
+
+        onExit?.(key);
+    });
+
+    sessions.set(key, entry);
+    pathOwners.set(projectPath, key);
+
+    return { status: "spawned", transcriptPath: logPath };
+}
+
+/**
+ * Attaches a WS client to a live session, immediately replaying the
+ * in-memory buffer so a reconnecting terminal isn't blank. Returns false
+ * if there's no live process for this session (caller should tell the
+ * user to hit "reconectar").
+ */
+export function attachClient(agentSessionId, ws) {
+    const entry = sessions.get(String(agentSessionId));
+    if (!entry) return false;
+
+    entry.clients.add(ws);
+    if (entry.buffer) ws.send(JSON.stringify({ type: "data", data: entry.buffer }));
+
+    ws.on("close", () => entry.clients.delete(ws));
+
+    return true;
+}
+
+export function writeToSession(agentSessionId, data) {
+    sessions.get(String(agentSessionId))?.pty.write(data);
+}
+
+export function resizeSession(agentSessionId, cols, rows) {
+    sessions.get(String(agentSessionId))?.pty.resize(cols, rows);
+}
+
+const MIME_EXT = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+    "image/bmp": "bmp",
+};
+
+/**
+ * Pasting an image into the browser's xterm has nowhere to land on its
+ * own: `claude` normally grabs a pasted image by shelling out to
+ * xclip/wl-paste (see claude.exe strings — Linux) against the OS
+ * clipboard, but it runs in here, a headless container with no
+ * clipboard of any kind. The browser is the only thing in this whole
+ * chain with real access to the user's actual clipboard, so it does the
+ * extraction (Clipboard API) and hands the bytes to this endpoint
+ * instead. Saved *inside* the project's own folder (not /tmp in this
+ * container — claude's cwd is the project dir, and Read only resolves
+ * paths it can actually reach) so `claude` can Read() it once the path
+ * is typed into the prompt. Self-excluding .gitignore, not the
+ * project's own — avoids ever touching a file Cockpit doesn't own.
+ */
+const PASTED_IMAGE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function savePastedImage(projectPath, base64Data, mime) {
+    const ext = MIME_EXT[mime] ?? "png";
+    const dir = path.join(projectPath, ".cockpit", "pasted");
+    fs.mkdirSync(dir, { recursive: true });
+
+    const gitignorePath = path.join(dir, ".gitignore");
+    if (!fs.existsSync(gitignorePath)) fs.writeFileSync(gitignorePath, "*\n");
+
+    const filePath = path.join(dir, `pasted-image-${Date.now()}.${ext}`);
+    fs.writeFileSync(filePath, Buffer.from(base64Data, "base64"));
+
+    pruneOldPastedImages(dir);
+
+    return filePath;
+}
+
+/**
+ * Nothing ever deletes these on its own otherwise — there's no signal
+ * back for "claude already read this one", so age is the only thing to
+ * go on. Runs as a side effect of every new paste rather than its own
+ * scheduled job: this directory lives inside whichever PROJECT'S folder
+ * got pasted into, not somewhere Cockpit's own scheduler walks.
+ */
+function pruneOldPastedImages(dir) {
+    const cutoff = Date.now() - PASTED_IMAGE_MAX_AGE_MS;
+
+    for (const name of fs.readdirSync(dir)) {
+        if (name === ".gitignore") continue;
+
+        const filePath = path.join(dir, name);
+        if (fs.statSync(filePath).mtimeMs < cutoff) fs.unlinkSync(filePath);
+    }
+}

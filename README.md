@@ -1,0 +1,169 @@
+# Cockpit
+
+A local control panel for running many projects side by side with
+[Claude Code](https://docs.anthropic.com/en/docs/claude-code). Every
+project gets its own URL, its own containers and an embedded Claude Code
+terminal. Shared services like databases, Redis and mail are created once
+and reused across projects.
+
+Everything runs in Docker on your machine. You install it with one
+command and open `http://cockpit.localhost`.
+
+> The interface is currently in Brazilian Portuguese. Translations are
+> welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## What you get
+
+- **Workspaces.** Each project shows an embedded Claude Code terminal
+  (the real CLI in a PTY, not a chat clone), a VS Code editor
+  (code-server), a live preview and container logs in one screen. Status
+  badges show which agents are running, done or waiting for you.
+- **Parallel work fronts.** Run a project on several branches at once.
+  Each one is a `git worktree` with its own containers and subdomain.
+- **New projects in a few clicks.** You can:
+  - start from a Laravel template (React, Vue, Livewire, API);
+  - clone any GitHub repository;
+  - bring any `docker compose` stack: pick the compose file, the entry
+    service and the variables, and Cockpit generates a local override.
+
+  Nothing tracked in the repository is changed.
+- **Services, EasyPanel-style.** Install MySQL, MariaDB, PostgreSQL,
+  Redis, Mailpit, phpMyAdmin or pgAdmin from the UI. You can then:
+  - create databases with their own user and password;
+  - see credentials;
+  - link services to projects, so the `.env` is filled in for you.
+- **Environment editor.** Edit a project's `.env` files as plain text and
+  connect services without opening the files. You can also recreate the
+  containers to apply changes.
+- **Preview that behaves.** Logins work inside the preview iframe,
+  because a Traefik plugin rewrites cookies to `SameSite=None`. Links
+  that would open a new tab stay inside the preview. There is an address
+  bar and you can have several isolated sessions, for example admin and
+  customer at the same time.
+- **Integrations.** ClickUp boards as a task list per project. You can
+  create GitHub pull requests from the workspace.
+
+## Requirements
+
+- Linux or Windows with WSL2 (macOS is untested).
+- Docker Engine with the `docker compose` plugin.
+- Port 80 free on the host. Traefik serves every `*.localhost` there.
+- A Claude account for Claude Code. You log in from the embedded
+  terminal the first time.
+
+`*.localhost` resolves to your machine in every modern browser, so you
+don't need to edit `/etc/hosts`.
+
+## Install
+
+```bash
+git clone https://github.com/danielsouzza/cockpit.git
+cd cockpit
+bin/cockpit install            # Traefik + Cockpit + MySQL, Redis, Mailpit
+# or
+bin/cockpit install --minimal  # Traefik + Cockpit only
+```
+
+The installer asks where your projects live (default `~/projects`).
+Then open <http://cockpit.localhost> and add a project with
+**+ Novo espaço** (new space). There is no login: Cockpit only listens
+on `127.0.0.1`.
+
+The installer is idempotent, so running it again is safe. It does the
+following:
+
+1. Creates `~/.cockpit` (hook token, Traefik dynamic config, GitHub
+   token folder) and fills `.env` / `infra/.env` with your paths, your
+   uid/gid, the docker socket group and random secrets. Values you already set are
+   never overwritten.
+2. Starts Traefik on the `proxy` docker network.
+3. Builds and starts Cockpit and runs the migrations. Cockpit's own
+   database is SQLite by default.
+4. Registers any existing service containers from an older install, then
+   installs the default services unless you passed `--minimal`.
+
+To skip the question, set `COCKPIT_PROJECTS_DIR` before installing.
+The folder is mounted into the containers, so changing it later means
+editing `.env` and running `bin/cockpit up` again.
+
+## Everyday commands
+
+```bash
+bin/cockpit up | down          # Cockpit itself
+bin/cockpit infra up|down|ps   # Traefik
+docker compose exec app php artisan services:adopt   # register existing service containers
+```
+
+Services are plain containers named `cockpit-<name>`, with data in the
+`cockpit-svc-<name>` volume. Stopping or removing Cockpit never touches
+them.
+
+## How it fits together
+
+```
+browser ──► Traefik (:80) ──┬─► cockpit.localhost       Laravel + Inertia/React (app)
+                            ├─► cockpit-ws.localhost    Reverb (live status)
+                            ├─► <project>.localhost     each project's web container
+                            └─► <service>.localhost     service UIs (Mailpit, pgAdmin…)
+
+browser ══ WebSocket ══► agent-runner (:8090)  node-pty running the real `claude` CLI
+browser ──► code-server (:8092)                VS Code for any project folder
+
+Claude Code hooks ──► POST /api/agent-events ──► status badges
+```
+
+See [docs/architecture.md](docs/architecture.md) for the details:
+domain modules, how projects are provisioned and how to add a service
+type or a project template.
+
+## Configuration
+
+Most things work without configuration. These are the keys you might
+change in `.env`:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `COCKPIT_PROJECTS_DIR` | `~/projects` | Where projects are created and discovered |
+| `COCKPIT_INFRA_NETWORK` | `proxy` | Docker network shared by Traefik, projects and services |
+| `DB_CONNECTION` | `sqlite` | Cockpit's own database. Point it at a service if you prefer |
+| `COCKPIT_CODE_SERVER_URL` | `http://localhost:8092` | Embedded editor |
+
+For machine-specific changes, use `docker-compose.override.yml`, which
+is git-ignored. Examples are extra mounts or WSLg audio for Claude Code
+voice input.
+
+## Security
+
+Cockpit is a **single-user local tool** with no login:
+
+- Every port (Traefik, agent-runner, code-server, Vite, services) is
+  bound to `127.0.0.1`, so other machines on your network can't reach
+  it. On WSL2 the Windows browser still can.
+- The app and agent-runner mount the Docker socket, which gives root
+  access to the host.
+- The agent-runner mounts your `~/.claude`, `~/.ssh` and projects
+  folder.
+
+Don't change the port bindings to `0.0.0.0` or put Cockpit behind a
+public proxy: anyone who reaches it controls your machine.
+
+## Development
+
+```bash
+docker compose exec app php artisan test   # Pest; always SQLite in-memory
+docker compose exec app ./vendor/bin/pint
+docker compose exec node npm run build
+```
+
+Tests refuse to run against anything other than an in-memory SQLite
+database (`tests/TestCase.php`). That protects the database you use
+day to day. External commands (`docker`, `git`) are faked with
+`Process::fake()`.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE)

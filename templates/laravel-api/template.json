@@ -1,0 +1,8 @@
+{
+  "name": "Laravel (API)",
+  "description": "Laravel 12 puro, sem frontend nem Vite — bom pra API/backend.",
+  "tags": ["Laravel", "API"],
+  "stack": "laravel",
+  "package": "laravel/laravel",
+  "frontend": false
+}

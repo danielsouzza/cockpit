@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Cockpit — install and control.
+#
+#   bin/cockpit install [--minimal]   set everything up (idempotent)
+#                                     --minimal: no default services
+#   bin/cockpit up | down             start/stop Cockpit itself
+#   bin/cockpit infra up|down|ps      start/stop Traefik
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+INFRA_COMPOSE=(docker compose -f "$ROOT/infra/docker-compose.yml" --env-file "$ROOT/infra/.env")
+APP_COMPOSE=(docker compose --project-directory "$ROOT")
+DEFAULT_SERVICES=(mysql redis mailpit)
+
+say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# Reads KEY from a .env file (quotes stripped).
+env_get() { { grep -E "^$2=" "$1" 2>/dev/null || true; } | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
+
+# Writes KEY=VALUE only when the key is missing or empty — never
+# overwrites what you already configured.
+env_default() {
+    local file=$1 key=$2 value=$3
+    if grep -qE "^$key=.+" "$file"; then return; fi
+    if grep -qE "^$key=" "$file"; then
+        sed -i "s#^$key=.*#$key=$value#" "$file"
+    else
+        printf '%s=%s\n' "$key" "$value" >> "$file"
+    fi
+}
+
+random() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-"${1:-32}"; }
+
+network() { local n; n="$(env_get "$ROOT/.env" COCKPIT_INFRA_NETWORK)"; echo "${n:-proxy}"; }
+
+ensure_network() {
+    local net; net="$(network)"
+    docker network inspect "$net" >/dev/null 2>&1 || { say "Creating docker network '$net'"; docker network create "$net" >/dev/null; }
+}
+
+infra_up() {
+    ensure_network
+    # Middleware the Traefik `web` entrypoint requires (cookies for the
+    # preview iframe) — same folder Traefik mounts (infra/.env).
+    local home; home="$(env_get "$ROOT/infra/.env" COCKPIT_HOST_HOME)"
+    local dyn="${home:-${COCKPIT_HOST_HOME:-$HOME}}/.cockpit/traefik"
+    mkdir -p "$dyn" && cp "$ROOT/infra/traefik/dynamic/cockpit-cookies.yml" "$dyn/cockpit-cookies.yml"
+    "${INFRA_COMPOSE[@]}" up -d
+}
+
+artisan() { "${APP_COMPOSE[@]}" exec -T app php artisan "$@"; }
+
+cmd_install() {
+    local minimal=0
+    [ "${1:-}" = "--minimal" ] && minimal=1
+
+    command -v docker >/dev/null || die "docker not found"
+    docker compose version >/dev/null 2>&1 || die "the 'docker compose' plugin was not found"
+
+    local home="${COCKPIT_HOST_HOME:-$HOME}"
+    local projects="${COCKPIT_PROJECTS_DIR:-$(env_get "$ROOT/.env" COCKPIT_PROJECTS_DIR)}"
+    if [ -z "$projects" ]; then
+        projects="$home/projects"
+        if [ -t 0 ]; then
+            local answer
+            read -r -p "Projects folder [$projects]: " answer
+            answer="${answer/#\~/$home}"
+            [ -n "$answer" ] && projects="$answer"
+        fi
+    fi
+    case "$projects" in /*) ;; *) die "projects folder must be an absolute path: $projects" ;; esac
+    local gid; gid="$(stat -c '%g' /var/run/docker.sock)"
+
+    say "Folders under $home/.cockpit"
+    mkdir -p "$home/.cockpit/traefik" "$home/.cockpit/github" "$home/.cockpit/transcripts" "$projects" "$home/.claude" "$home/.ssh"
+    # A bind mount of a missing file becomes a DIRECTORY — make sure they exist.
+    [ -e "$home/.claude.json" ] || echo '{}' > "$home/.claude.json"
+    [ -e "$home/.gitconfig" ] || touch "$home/.gitconfig"
+    if [ ! -s "$home/.cockpit/hook_token" ]; then
+        say "Generating hook token"
+        random 64 > "$home/.cockpit/hook_token"
+        chmod 600 "$home/.cockpit/hook_token"
+    fi
+
+    [ -f "$ROOT/.env" ] || { say "Creating .env"; cp "$ROOT/.env.example" "$ROOT/.env"; }
+    env_default "$ROOT/.env" COCKPIT_HOST_HOME "$home"
+    env_default "$ROOT/.env" COCKPIT_PROJECTS_DIR "$projects"
+    env_default "$ROOT/.env" COCKPIT_HOST_PATH "$ROOT"
+    env_default "$ROOT/.env" DOCKER_GID "$gid"
+    env_default "$ROOT/.env" COCKPIT_UID "$(id -u)"
+    env_default "$ROOT/.env" COCKPIT_GID "$(id -g)"
+    env_default "$ROOT/.env" COCKPIT_HOOK_TOKEN "$(cat "$home/.cockpit/hook_token")"
+    env_default "$ROOT/.env" REVERB_APP_ID "$(random 8)"
+    env_default "$ROOT/.env" REVERB_APP_KEY "$(random 20)"
+    env_default "$ROOT/.env" REVERB_APP_SECRET "$(random 20)"
+
+    [ -f "$ROOT/infra/.env" ] || { say "Creating infra/.env"; cp "$ROOT/infra/.env.example" "$ROOT/infra/.env"; }
+    sed -i "s#^COCKPIT_HOST_HOME=/home/your-user\$#COCKPIT_HOST_HOME=$home#" "$ROOT/infra/.env"
+    env_default "$ROOT/infra/.env" COCKPIT_HOST_HOME "$home"
+
+    if [ "$(env_get "$ROOT/.env" DB_CONNECTION)" = "sqlite" ]; then
+        [ -f "$ROOT/database/database.sqlite" ] || touch "$ROOT/database/database.sqlite"
+    fi
+
+    say "Starting Traefik"
+    infra_up
+
+    say "Starting Cockpit"
+    "${APP_COMPOSE[@]}" up -d --build
+    "${APP_COMPOSE[@]}" exec -T app composer install --no-interaction
+    [ -n "$(env_get "$ROOT/.env" APP_KEY)" ] || artisan key:generate --force
+    artisan migrate --force
+    "${APP_COMPOSE[@]}" run --rm --no-deps node npm install
+    "${APP_COMPOSE[@]}" up -d node
+
+    # Existing containers from an older install (infra-mysql…) are
+    # registered as they are; then the defaults, skipping what exists.
+    artisan services:adopt
+    if [ "$minimal" = 0 ]; then
+        say "Default services: ${DEFAULT_SERVICES[*]}"
+        artisan services:install "${DEFAULT_SERVICES[@]}"
+    fi
+
+    say "Ready → http://cockpit.localhost (create your user at /register)"
+}
+
+case "${1:-}" in
+    install) shift; cmd_install "$@" ;;
+    infra)
+        case "${2:-}" in
+            up) infra_up ;;
+            down) "${INFRA_COMPOSE[@]}" down ;;
+            ps) "${INFRA_COMPOSE[@]}" ps ;;
+            *) die "usage: bin/cockpit infra up|down|ps" ;;
+        esac ;;
+    up) ensure_network; "${APP_COMPOSE[@]}" up -d ;;
+    down) "${APP_COMPOSE[@]}" down ;;
+    *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

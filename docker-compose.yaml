@@ -1,0 +1,176 @@
+# Cockpit itself. The shared infra (Traefik) lives in infra/docker-compose.yml
+# and the per-project services (databases, Redis, Mailpit…) are created from
+# the "Services" page — none of them are part of this file.
+#
+# Local tweaks go in docker-compose.override.yml (git-ignored).
+services:
+  app:
+    build:
+      context: .
+      args:
+        DOCKER_GID: ${DOCKER_GID:-989}
+        HOST_UID: ${COCKPIT_UID:-1000}
+        HOST_GID: ${COCKPIT_GID:-1000}
+    working_dir: /var/www
+    volumes:
+      - ./:/var/www
+      # Docker socket: Cockpit runs `docker compose` for each project and
+      # creates the service containers on the host's daemon.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Same absolute paths as the host, so projects.path needs no translation.
+      - ${COCKPIT_PROJECTS_DIR}:${COCKPIT_PROJECTS_DIR}
+      # Extra Traefik routes (isolated preview sessions) — see PreviewRouteService.
+      - ${COCKPIT_HOST_HOME}/.cockpit/traefik:${COCKPIT_HOST_HOME}/.cockpit/traefik
+      # GitHub token for the embedded editor — see GitHubEditorAuthService.
+      - ${COCKPIT_HOST_HOME}/.cockpit/github:${COCKPIT_HOST_HOME}/.cockpit/github
+      # Initial commits of new projects use your git identity.
+      - ${COCKPIT_HOST_HOME}/.gitconfig:${COCKPIT_HOST_HOME}/.gitconfig:ro
+    # Reverb (8080 inside). Browsers reach it through Traefik
+    # (cockpit-ws.localhost); this port is only for host-side tools.
+    ports:
+      - "127.0.0.1:8081:8080"
+    networks:
+      - default
+      - proxy
+    environment:
+      # .env's REVERB_PORT is the host-side port; inside the container Reverb
+      # listens on 8080.
+      REVERB_PORT: 8080
+      COCKPIT_AGENT_RUNNER_URL: http://agent-runner:8090
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.cockpit.rule=Host(`cockpit.localhost`)"
+      - "traefik.http.routers.cockpit.service=cockpit"
+      - "traefik.http.services.cockpit.loadbalancer.server.port=80"
+      - "traefik.http.routers.cockpit-ws.rule=Host(`cockpit-ws.localhost`)"
+      - "traefik.http.routers.cockpit-ws.service=cockpit-ws"
+      - "traefik.http.services.cockpit-ws.loadbalancer.server.port=8080"
+      - "traefik.docker.network=proxy"
+
+  node:
+    image: "node:22"
+    working_dir: /var/www
+    volumes:
+      - ./:/var/www
+    ports:
+      - "127.0.0.1:5175:5175"
+    command: ["npm", "run", "dev"]
+    restart: unless-stopped
+
+  agent-runner:
+    build:
+      context: ./agent-runner
+      args:
+        HOST_UID: ${COCKPIT_UID:-1000}
+        HOST_GID: ${COCKPIT_GID:-1000}
+    user: "${COCKPIT_UID:-1000}:${COCKPIT_GID:-1000}"
+    # GID of /var/run/docker.sock on the HOST (checked via `stat -c
+    # '%g'`) — this container runs as a raw uid:gid, not a named user
+    # from /etc/group, so socket access needs this supplementary group
+    # added explicitly (the app container's own Dockerfile instead
+    # bakes a same-GID group into the image at build time, since it
+    # runs as a named user — different mechanism, same goal).
+    group_add:
+      - "${DOCKER_GID:-989}"
+    environment:
+      HOME: ${COCKPIT_HOST_HOME}
+      # cockpit.localhost isn't reachable from in here (loopback, no
+      # Traefik) — Docker Compose's own service DNS reaches `app`
+      # directly. Inherited by every `claude` process this spawns, so
+      # scripts/cockpit-hook.php picks it up too. See that file.
+      COCKPIT_URL: http://app/api/agent-events
+    volumes:
+      - ./agent-runner:/app
+      - /app/node_modules # anonymous volume: shadows the bind mount above so the
+                            # image's own compiled node-pty wins, not whatever the
+                            # host has under agent-runner/node_modules (may be
+                            # compiled for a different environment)
+      - /var/run/docker.sock:/var/run/docker.sock # for `docker compose exec
+                            # app ...` — MCP backend-api's route:list/tinker
+                            # calls (src/mcp/backendApi.mjs), not the shell
+                            # feature anymore (that's plain bash now)
+      - ${COCKPIT_HOST_HOME}/.claude:${COCKPIT_HOST_HOME}/.claude
+      - ${COCKPIT_HOST_HOME}/.claude.json:${COCKPIT_HOST_HOME}/.claude.json
+      - ${COCKPIT_HOST_HOME}/.cockpit:${COCKPIT_HOST_HOME}/.cockpit
+      - ${COCKPIT_HOST_HOME}/.gitconfig:${COCKPIT_HOST_HOME}/.gitconfig # sem isso, git dentro
+                            # do Terminal puro/claude não tem user.name/email
+                            # nem nenhum outro alias/config global do host
+      - ${COCKPIT_HOST_HOME}/.ssh:${COCKPIT_HOST_HOME}/.ssh # chave + known_hosts do host —
+                            # sem isso, `git pull`/push por SSH nem teria a
+                            # chave nem confirmaria o host key do GitHub.
+                            # Mesma chave privada de verdade do host dentro
+                            # do container — mesmo nível de confiança que
+                            # já existe pra tudo aqui (docker.sock,
+                            # ~/.claude), não um risco novo
+      - ${COCKPIT_HOST_HOME}/.ssh:/home/node/.ssh # ssh IGNORA $HOME pros paths default
+                            # de identity file (~/.ssh/id_*) — usa o home
+                            # de verdade do /etc/passwd pro uid 1000, que
+                            # nessa imagem (node:22-bookworm) é /home/node,
+                            # não o home do host. git sozinho respeita $HOME
+                            # (por isso .gitconfig funcionou sem isso),
+                            # ssh não — confirmado com ssh -v
+      - ${COCKPIT_PROJECTS_DIR}:${COCKPIT_PROJECTS_DIR} # same absolute paths as the host,
+                                                     # so projects.path in the DB needs
+                                                     # no translation
+    ports:
+      - "127.0.0.1:8090:8090"
+    restart: unless-stopped
+
+  # Fase 7 — editor embutido (VS Code no navegador). Divergência
+  # deliberada do plano escrito: lá é um code-server POR projeto/
+  # instância (container + subdomínio dedicado cada um). Em vez disso,
+  # UM serviço compartilhado que abre QUALQUER pasta via `?folder=` na
+  # URL — mesmo padrão já usado em agent-runner (spawnShell recebe
+  # project_path como parâmetro, não um container por projeto). Evita
+  # N containers redundantes por N projetos/instâncias; trocar de
+  # projeto no editor é só trocar a query string, não subir/derrubar
+  # nada.
+  code-server:
+    image: codercom/code-server:latest
+    user: "${COCKPIT_UID:-1000}:${COCKPIT_GID:-1000}"
+    # Entrypoint embrulhado só pra exportar GITHUB_TOKEN do arquivo que
+    # Integrações → GitHub grava (ver GitHubEditorAuthService) — o
+    # code-server usa essa env como sessão do login "github" do VS Code
+    # (o OAuth normal não funciona fora do vscode.dev). Arquivo, não
+    # env no compose: o token muda pela UI, o app só reinicia o
+    # container. Sem arquivo, sobe igual antes, sem login.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        # volume nomeado nasce root (o dir não existe na imagem)
+        sudo chown "$$(id -u):$$(id -g)" /home/coder/.local /home/coder/.local/share /home/coder/.local/share/code-server
+        f=/home/coder/.cockpit-github/token
+        if [ -s "$$f" ]; then export GITHUB_TOKEN="$$(cat "$$f")"; fi
+        exec /usr/bin/entrypoint.sh --auth none --bind-addr 0.0.0.0:8080
+    volumes:
+      - ${COCKPIT_HOST_HOME}/.cockpit/github:/home/coder/.cockpit-github:ro
+      # Extensões (ex.: GitHub Pull Requests) e settings do editor —
+      # sem isso somem a cada recriação do container.
+      - codeserverdata:/home/coder/.local/share/code-server
+      - ${COCKPIT_PROJECTS_DIR}:${COCKPIT_PROJECTS_DIR} # mesmos paths absolutos do host
+      - ${COCKPIT_HOST_HOME}/.gitconfig:/home/coder/.gitconfig
+      - ${COCKPIT_HOST_HOME}/.ssh:/home/coder/.ssh # terminal integrado do VS Code
+                            # também usa git — /home/coder é o home de
+                            # verdade dessa imagem (uid 1000), mesma
+                            # ressalva do agent-runner sobre $HOME vs
+                            # /etc/passwd
+    ports:
+      - "127.0.0.1:8092:8080"
+    restart: unless-stopped
+    # --auth none: sem senha nenhuma. Aceitável aqui pelo mesmo motivo
+    # que agent-runner não pede token pra WS — ferramenta local
+    # single-user, porta só alcançável de quem já tem acesso à
+    # máquina. Sem isso, o cookie de sessão do code-server precisaria
+    # do mesmo tratamento SameSite=None que os previews
+    # dos projetos já precisaram — e ainda pediria senha toda vez
+    # dentro do iframe, ruim pra UX de algo que deveria abrir direto.
+
+volumes:
+  codeserverdata:
+
+networks:
+  proxy:
+    name: ${COCKPIT_INFRA_NETWORK:-proxy}
+    external: true

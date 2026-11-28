@@ -1,0 +1,124 @@
+<?php
+
+namespace App\Http\Requests;
+
+use App\Domain\Projects\Provisioning\ComposeStack;
+use App\Domain\Projects\Provisioning\TemplateCatalog;
+use App\Domain\Services\ServiceCatalog;
+use App\Models\Project;
+use App\Models\ProjectProvision;
+use App\Models\Service;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
+
+class StoreProvisionRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'source' => ['required', Rule::in(['template', 'github'])],
+            'template' => ['required_if:source,template', 'nullable', 'string', Rule::in(array_column(app(TemplateCatalog::class)->all(), 'slug'))],
+            // owner/repo ou URL — vira argumento do git: sem "-" na frente.
+            'repository' => ['required_if:source,github', 'nullable', 'string', 'max:255', 'not_regex:/^-/'],
+            'branch' => ['nullable', 'string', 'max:255', 'not_regex:/^-/'],
+            'name' => ['required', 'string', 'max:60'],
+            // Nome da pasta dentro de projects_dir (= slug/subdomínio).
+            'folder' => ['required', 'string', 'max:50', 'regex:/^[a-z0-9][a-z0-9_-]*$/'],
+            // id de um serviço de banco, ou sqlite / none (mantém o .env).
+            'database' => ['required', function ($attribute, $value, $fail) {
+                if (! in_array($value, ['sqlite', 'none'], true) && ! Service::whereIn('type', ServiceCatalog::ofCategory('database'))->whereKey($value)->exists()) {
+                    $fail('Banco inválido.');
+                }
+            }],
+            'redis' => ['nullable', Rule::exists('services', 'id')->whereIn('type', ServiceCatalog::ofCategory('cache'))],
+            'mail' => ['nullable', Rule::exists('services', 'id')->whereIn('type', ServiceCatalog::ofCategory('mail'))],
+            'migrate' => ['boolean'],
+            'github_create' => ['boolean'],
+            'github_owner' => ['nullable', 'string', 'max:100'],
+            'github_private' => ['boolean'],
+            // Projeto não-Laravel: compose escolhido + entrada + variáveis.
+            'compose_file' => ['nullable', 'string', 'max:120', 'regex:/^[\w.-]+\.ya?ml$/'],
+            'web_service' => ['required_with:compose_file', 'nullable', 'string', 'max:63', 'regex:'.ComposeStack::SERVICE_NAME],
+            'web_port' => ['required_with:compose_file', 'nullable', 'integer', 'between:1,65535'],
+            'env' => ['nullable', 'array'],
+            'env.*' => ['array'],
+            'env.*.*.key' => ['required', 'string', 'max:120', 'regex:/^[A-Za-z_][A-Za-z0-9_]*$/'],
+            'env.*.*.value' => ['nullable', 'string', 'max:2000'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'compose_file.regex' => 'Arquivo compose precisa estar na raiz do repositório (.yml/.yaml).',
+            'env.*.*.key.regex' => 'Nome de variável inválido.',
+            'folder.regex' => 'Use só minúsculas, números, - e _ (vira o subdomínio .localhost).',
+        ];
+    }
+
+    public function after(): array
+    {
+        return [function (Validator $validator) {
+            $folder = (string) $this->input('folder');
+            $slug = $this->slug();
+
+            if (file_exists($this->path())) {
+                $validator->errors()->add('folder', "Já existe {$this->path()}.");
+            }
+
+            if (Service::where('name', $slug)->exists()) {
+                $validator->errors()->add('folder', "\"{$slug}\" já é o nome de um serviço ({$slug}.localhost).");
+            }
+
+            if (Project::where('slug', $slug)->orWhere('path', $this->path())->exists()) {
+                $validator->errors()->add('folder', "Já tem um projeto \"{$slug}\" no Cockpit.");
+            }
+
+            if (ProjectProvision::whereIn('status', ['pending', 'running'])->where('path', $this->path())->exists()) {
+                $validator->errors()->add('folder', "{$folder} já está sendo criado.");
+            }
+        }];
+    }
+
+    /**
+     * env[serviço] = [{key, value}, …] → serviço → KEY → valor. Serviço
+     * com nome inválido é descartado (vira chave YAML no override).
+     *
+     * @return array<string, array<string, string>>
+     */
+    public function composeEnv(): array
+    {
+        $out = [];
+
+        foreach ((array) $this->input('env', []) as $service => $vars) {
+            if (! preg_match(ComposeStack::SERVICE_NAME, (string) $service)) {
+                continue;
+            }
+
+            foreach ((array) $vars as $var) {
+                if (! empty($var['key'])) {
+                    $out[$service][$var['key']] = (string) ($var['value'] ?? '');
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    public function slug(): string
+    {
+        return Str::slug((string) $this->input('folder'));
+    }
+
+    public function path(): string
+    {
+        return config('cockpit.projects_dir').'/'.$this->input('folder');
+    }
+}

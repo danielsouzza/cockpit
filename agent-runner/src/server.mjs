@@ -1,0 +1,183 @@
+import express from "express";
+import http from "node:http";
+import { WebSocketServer } from "ws";
+import { loadToken } from "./token.mjs";
+import {
+    spawnSession,
+    attachClient,
+    writeToSession,
+    resizeSession,
+    savePastedImage,
+    liveSessionIds,
+} from "./ptyRegistry.mjs";
+
+const PORT = process.env.COCKPIT_AGENT_RUNNER_PORT ?? 8090;
+const token = loadToken();
+const COCKPIT_URL = process.env.COCKPIT_URL ?? "http://app/api/agent-events";
+
+/** Best-effort: if Cockpit is down, it reconciles via GET /sessions later. */
+function reportExit(agentSessionId) {
+    const url = new URL(`/api/agent-sessions/${agentSessionId}/exited`, COCKPIT_URL);
+
+    fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) }).catch((err) =>
+        console.warn(`[exit ${agentSessionId}] could not notify Cockpit:`, err.message),
+    );
+}
+
+const app = express();
+// 15mb: default 100kb is plenty for spawn/resize bodies but a pasted
+// screenshot easily clears a couple MB once base64-inflated (~33%
+// bigger than the raw bytes).
+app.use(express.json({ limit: "15mb" }));
+
+app.get("/health", (req, res) => res.json({ ok: true }));
+
+// The browser page is served from cockpit.localhost (via the app
+// container/Traefik); this listens on localhost:8090 directly — a
+// different origin, so a plain fetch() (unlike the WebSocket, which
+// isn't subject to CORS) needs these headers or the browser blocks the
+// response outright. `*` is fine here: not open to the internet, just
+// the LAN/Docker bridge, same trust boundary as everything else this
+// exposes. Has to run before the auth check below — the browser's own
+// preflight OPTIONS request never carries the Authorization header, so
+// the auth middleware would reject every cross-origin POST before it
+// even got a chance to send the real request.
+app.use((req, res, next) => {
+    res.header("Access-Control-Allow-Origin", "*");
+    res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+
+    if (req.method === "OPTIONS") return res.sendStatus(204);
+
+    next();
+});
+
+app.use((req, res, next) => {
+    const header = req.header("authorization") ?? "";
+    const provided = header.startsWith("Bearer ") ? header.slice(7) : "";
+
+    if (provided !== token) {
+        return res.status(401).json({ message: "Invalid or missing token." });
+    }
+
+    next();
+});
+
+// Sessions with a live `claude` process — Cockpit's source of truth for
+// "is anything actually running" (see SessionLiveness).
+app.get("/sessions", (req, res) => res.json({ live: liveSessionIds() }));
+
+app.post("/sessions/:id/spawn", (req, res) => {
+    const { project_path, resume_session_id, permission_mode } = req.body ?? {};
+
+    if (!project_path) {
+        return res.status(422).json({ message: "project_path is required." });
+    }
+
+    try {
+        const result = spawnSession({
+            agentSessionId: req.params.id,
+            projectPath: project_path,
+            resumeSessionId: resume_session_id || undefined,
+            permissionMode: permission_mode || undefined,
+            onExit: reportExit,
+        });
+
+        res.json({ status: result.status, transcript_path: result.transcriptPath });
+    } catch (err) {
+        if (err.code === "PATH_BUSY") {
+            return res.status(409).json({ message: err.message });
+        }
+
+        console.error(`[spawn] session ${req.params.id} failed:`, err);
+        res.status(500).json({ message: err.message });
+    }
+});
+
+// Fase 4: work-item drag-drop sends the task's title/description as the
+// FIRST prompt automatically — Laravel has no other way to type into a
+// live pty (the browser owns the WS connection, this is server-to-server,
+// no browser involved yet when a card gets dropped). Reuses the exact
+// same writeToSession the browser's own keystrokes go through.
+app.post("/sessions/:id/input", (req, res) => {
+    const { data } = req.body ?? {};
+
+    if (typeof data !== "string") {
+        return res.status(422).json({ message: "data is required." });
+    }
+
+    writeToSession(req.params.id, data);
+    res.json({ ok: true });
+});
+
+app.post("/paste-image", (req, res) => {
+    const { project_path, data, mime } = req.body ?? {};
+
+    if (!project_path || !data) {
+        return res.status(422).json({ message: "project_path and data are required." });
+    }
+
+    try {
+        const filePath = savePastedImage(project_path, data, mime);
+        res.json({ path: filePath });
+    } catch (err) {
+        console.error("[paste-image] failed:", err);
+        res.status(500).json({ message: err.message });
+    }
+});
+
+const server = http.createServer(app);
+
+// Terminal I/O bypasses Laravel entirely — the browser connects straight
+// here. Auth is a `?token=` query param (browsers can't set custom
+// headers on the WebSocket handshake) checked against the same shared
+// secret used everywhere else in this system.
+const wss = new WebSocketServer({ noServer: true });
+
+server.on("upgrade", (req, socket, head) => {
+    const url = new URL(req.url, "http://localhost");
+
+    if (url.searchParams.get("token") !== token) {
+        socket.destroy();
+        return;
+    }
+
+    const sessionMatch = url.pathname.match(/^\/ws\/sessions\/(\d+)$/);
+    if (sessionMatch) {
+        wss.handleUpgrade(req, socket, head, (ws) => {
+            const agentSessionId = sessionMatch[1];
+
+            if (!attachClient(agentSessionId, ws)) {
+                ws.send(JSON.stringify({ type: "not_running" }));
+                ws.close();
+                return;
+            }
+
+            ws.on("message", (raw) => {
+                let msg;
+                try {
+                    msg = JSON.parse(raw);
+                } catch {
+                    return;
+                }
+
+                if (msg.type === "input") writeToSession(agentSessionId, msg.data);
+                if (msg.type === "resize") resizeSession(agentSessionId, msg.cols, msg.rows);
+            });
+        });
+        return;
+    }
+
+    socket.destroy();
+});
+
+// 0.0.0.0, not 127.0.0.1: the cockpit-app Docker container calls the
+// HTTP /spawn endpoint over the 'proxy' bridge network's gateway IP,
+// which is a different address than loopback from this process's point
+// of view (the browser, for the WebSocket, is on the host and reaches
+// this the same as any other localhost port). Every HTTP request still
+// needs the bearer token; every WS connection needs the token query
+// param — this isn't open to the internet, just the LAN/Docker bridge.
+server.listen(PORT, "0.0.0.0", () => {
+    console.log(`agent-runner listening on http://0.0.0.0:${PORT}`);
+});

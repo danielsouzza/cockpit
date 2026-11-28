@@ -1,0 +1,47 @@
+# Shared infra: just Traefik, routing every *.localhost to its project.
+# Databases, Redis, Mailpit… are created from Cockpit's "Services" page
+# (one container each on the same network), not here.
+#
+# Started by `bin/cockpit install` / `bin/cockpit infra up`.
+# Variables: infra/.env (see infra/.env.example).
+name: cockpit-infra
+
+services:
+  traefik:
+    image: traefik:v3.7
+    container_name: traefik
+    restart: unless-stopped
+    environment:
+      - DOCKER_API_VERSION=1.44
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--api.dashboard=true"
+      - "--api.insecure=true"
+      # Rotas extras escritas pelo Cockpit (sessões de preview isoladas,
+      # *.slug.localhost) — ver app/Domain/Projects/Services/PreviewRouteService.php
+      - "--providers.file.directory=/etc/traefik/dynamic"
+      - "--providers.file.watch=true"
+      # Plugin local (sem download): reescreve Set-Cookie pra SameSite=None;
+      # Secure — login funcionando no preview em iframe. Ver
+      # infra/traefik/plugins-local e infra/traefik/dynamic/cockpit-cookies.yml.
+      - "--experimental.localPlugins.samesitenone.moduleName=github.com/cockpit/samesitenone"
+      - "--entrypoints.web.http.middlewares=cockpit-cookies@file"
+      - "--log.level=INFO"
+    ports:
+      # Só localhost: o Cockpit não tem login, então nada disso pode
+      # ficar acessível pela rede.
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:${TRAEFIK_DASHBOARD_PORT:-8080}:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${COCKPIT_HOST_HOME:?set COCKPIT_HOST_HOME in infra/.env}/.cockpit/traefik:/etc/traefik/dynamic:ro
+      - ./traefik/plugins-local:/plugins-local:ro
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    name: ${COCKPIT_INFRA_NETWORK:-proxy}
+    external: true

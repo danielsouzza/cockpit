@@ -1,0 +1,154 @@
+import Spinner from '@/Components/Spinner';
+import Dialog from '@/Components/ui/Dialog';
+import { router } from '@inertiajs/react';
+import * as Popover from '@radix-ui/react-popover';
+import { useState } from 'react';
+
+const Icon = {
+    dots: <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>,
+    pencil: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>,
+    trash: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>,
+    stop: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M9 9h6v6H9z" /></svg>,
+};
+
+function MenuItem({ icon, label, danger, onClick }) {
+    return (
+        <button type="button" className={`menu-item menu-item-row${danger ? ' menu-item-danger' : ''}`} onClick={onClick}>
+            <span className="menu-item-icon">{icon}</span>
+            <span style={{ flex: 1 }}>{label}</span>
+        </button>
+    );
+}
+
+// Só o nome de exibição — pasta, subdomínio, containers e git não mudam.
+function RenameDialog({ project, onClose }) {
+    const [name, setName] = useState(project.name);
+    const [error, setError] = useState(null);
+    const [busy, setBusy] = useState(false);
+
+    const save = (e) => {
+        e.preventDefault();
+        if (!name.trim() || name.trim() === project.name) return onClose();
+        setBusy(true);
+        router.patch(route('projects.update', project.id), { name: name.trim() }, {
+            preserveScroll: true,
+            onSuccess: onClose,
+            onError: (errors) => setError(errors.name),
+            onFinish: () => setBusy(false),
+        });
+    };
+
+    return (
+        <Dialog title="Renomear espaço" onClose={onClose}>
+            <form onSubmit={save} className="stack">
+                <div className="field">
+                    <label>Nome</label>
+                    <input className="input" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.target.select()} />
+                    {error && <p className="form-error">{error}</p>}
+                    <p className="form-hint mono" style={{ margin: 0 }}>{project.path} · {project.slug}.localhost</p>
+                </div>
+                <div className="dialog-actions">
+                    <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Cancelar</button>
+                    <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? <Spinner /> : 'Salvar'}</button>
+                </div>
+            </form>
+        </Dialog>
+    );
+}
+
+// Só tira do Cockpit (linha no banco + hooks) — pasta, containers e git ficam.
+function RemoveDialog({ project, onClose }) {
+    const [error, setError] = useState(null);
+    const [busy, setBusy] = useState(false);
+
+    const remove = () => {
+        setBusy(true);
+        router.delete(route('projects.destroy', project.id), {
+            onError: (errors) => setError(errors.project),
+            onFinish: () => setBusy(false),
+        });
+    };
+
+    return (
+        <Dialog title={`Remover ${project.name}?`} onClose={onClose}>
+            <p className="dialog-body">Os arquivos não são apagados.</p>
+            {error && <p className="form-error">{error}</p>}
+            <div className="dialog-actions">
+                <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Cancelar</button>
+                <button type="button" className="btn btn-danger" onClick={remove} disabled={busy}>{busy ? <Spinner /> : 'Remover do Cockpit'}</button>
+            </div>
+        </Dialog>
+    );
+}
+
+// Frente (worktree): remove worktree + container. Com mudanças não
+// commitadas o backend recusa e oferece "mesmo assim".
+function EndInstanceDialog({ project, onClose }) {
+    const [error, setError] = useState(null);
+    const [needsConfirm, setNeedsConfirm] = useState(false);
+    const [busy, setBusy] = useState(false);
+
+    const attempt = (confirmed) => {
+        setBusy(true);
+        router.delete(route('instances.destroy', project.id), {
+            data: { confirmed },
+            onError: (errors) => { setError(errors.instance); setNeedsConfirm(true); },
+            onFinish: () => setBusy(false),
+        });
+    };
+
+    return (
+        <Dialog title="Encerrar frente?" onClose={onClose}>
+            <p className="dialog-body">Remove o worktree e o container. A branch continua no git.</p>
+            {error && <p className="form-error">{error}</p>}
+            <div className="dialog-actions">
+                <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Cancelar</button>
+                <button type="button" className="btn btn-danger" onClick={() => attempt(needsConfirm)} disabled={busy}>
+                    {busy ? <Spinner /> : needsConfirm ? 'Encerrar mesmo assim' : 'Encerrar frente'}
+                </button>
+            </div>
+        </Dialog>
+    );
+}
+
+/**
+ * "⋯" da barra do espaço — ações de vez em quando (renomear,
+ * remover/encerrar) num menu, em vez de botões soltos na barra.
+ */
+export default function ProjectActionsMenu({ project }) {
+    const [open, setOpen] = useState(false);
+    const [dialog, setDialog] = useState(null); // rename | remove | end
+
+    const run = (fn) => () => { setOpen(false); fn(); };
+
+    return (
+        <>
+            <Popover.Root open={open} onOpenChange={setOpen}>
+                <Popover.Trigger asChild>
+                    <button type="button" className="topbar-icon-btn" title="Mais ações" aria-label="Mais ações">
+                        {Icon.dots}
+                    </button>
+                </Popover.Trigger>
+                <Popover.Portal>
+                    <Popover.Content side="bottom" align="start" sideOffset={6} collisionPadding={12} className="flyout menu">
+                        <div className="menu-head">
+                            <div className="menu-head-text">
+                                <span className="menu-head-name">{project.name}</span>
+                                <span className="menu-head-sub mono">{project.slug}.localhost</span>
+                            </div>
+                        </div>
+                        {!project.is_worktree && <MenuItem icon={Icon.pencil} label="Renomear…" onClick={run(() => setDialog('rename'))} />}
+                        {!project.is_worktree && <div className="menu-sep" />}
+                        {project.is_worktree
+                            ? <MenuItem icon={Icon.stop} label="Encerrar frente…" danger onClick={run(() => setDialog('end'))} />
+                            : <MenuItem icon={Icon.trash} label="Remover espaço…" danger onClick={run(() => setDialog('remove'))} />}
+                    </Popover.Content>
+                </Popover.Portal>
+            </Popover.Root>
+
+            {dialog === 'rename' && <RenameDialog project={project} onClose={() => setDialog(null)} />}
+            {dialog === 'remove' && <RemoveDialog project={project} onClose={() => setDialog(null)} />}
+            {dialog === 'end' && <EndInstanceDialog project={project} onClose={() => setDialog(null)} />}
+        </>
+    );
+}

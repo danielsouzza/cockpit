@@ -1,0 +1,35 @@
+<?php
+
+namespace App\Domain\Agents\DTOs;
+
+/**
+ * Shape of a single hook event as posted by the Stop/SubagentStop hook script.
+ * See app/Domain/Agents/README.md for the wire contract.
+ */
+class AgentEventData
+{
+    /**
+     * @param  array<int, string>|null  $filesChanged
+     */
+    public function __construct(
+        public readonly string $projectPath,
+        public readonly string $sessionId,
+        public readonly string $status,
+        public readonly ?string $summary = null,
+        public readonly ?array $filesChanged = null,
+    ) {}
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    public static function fromArray(array $validated): self
+    {
+        return new self(
+            projectPath: $validated['project_path'],
+            sessionId: $validated['session_id'],
+            status: $validated['status'],
+            summary: $validated['summary'] ?? null,
+            filesChanged: $validated['files_changed'] ?? null,
+        );
+    }
+}

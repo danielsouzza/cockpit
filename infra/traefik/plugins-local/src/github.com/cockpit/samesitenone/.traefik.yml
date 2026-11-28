@@ -1,0 +1,5 @@
+displayName: Cockpit SameSite=None
+type: middleware
+import: github.com/cockpit/samesitenone
+summary: SameSite=None; Secure nos cookies e script de navegação no HTML carregado em iframe (preview do Cockpit).
+testData: {}

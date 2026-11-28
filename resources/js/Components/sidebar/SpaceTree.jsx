@@ -1,0 +1,94 @@
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
+import { Link } from '@inertiajs/react';
+import SpaceAvatar from './SpaceAvatar';
+import { STATUS_LABEL, activeCount, spaceStatus } from './spaces';
+
+function FolderRow({ folder, label, sub, current, onNavigate }) {
+    return (
+        <Link
+            href={route('projects.show', folder.id)}
+            onClick={onNavigate}
+            className="space-folder"
+            data-current={current ? '' : undefined}
+            title={`${label}${sub ? ` · ${sub}` : ''} — ${STATUS_LABEL[folder.status] ?? STATUS_LABEL.idle}`}
+        >
+            <span className="status-dot" data-status={folder.status} />
+            <span className="space-folder-label">{label}</span>
+            {sub && <span className="space-folder-sub">{sub}</span>}
+        </Link>
+    );
+}
+
+/**
+ * Árvore Espaço → pastas (principal + instâncias). Usada na lateral
+ * (fixa, estado aberto salvo) e no flyout do hover.
+ */
+function PinButton({ pinned, onClick }) {
+    return (
+        <button
+            type="button"
+            className="space-pin"
+            data-pinned={pinned ? '' : undefined}
+            onClick={(e) => {
+                e.stopPropagation();
+                onClick();
+            }}
+            title={pinned ? 'Desafixar da lateral' : 'Fixar na lateral'}
+            aria-pressed={pinned}
+        >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill={pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 17v5" />
+                <path d="M9 3h6l-1 6 4 4H6l4-4-1-6z" />
+            </svg>
+        </button>
+    );
+}
+
+export default function SpaceTree({ spaces, value, onValueChange, currentId, onNavigate, emptyHint = true, pinned, onTogglePin }) {
+    if (spaces.length === 0) {
+        return emptyHint ? <p className="space-empty">Nenhum espaço ainda.</p> : null;
+    }
+
+    return (
+        <Accordion type="multiple" variant="ghost" indicator="arrow" value={value} onValueChange={onValueChange} className="space-tree">
+            {spaces.map((space) => {
+                const status = spaceStatus(space);
+                const active = activeCount(space);
+                const instances = space.instances ?? [];
+                const containsCurrent = currentId != null && (space.id === currentId || instances.some((i) => i.id === currentId));
+
+                return (
+                    <AccordionItem key={space.id} value={String(space.id)}>
+                        <AccordionTrigger
+                            className={containsCurrent ? 'space-trigger is-current' : 'space-trigger'}
+                            actions={
+                                <>
+                                    {onTogglePin && <PinButton pinned={pinned?.includes(String(space.id))} onClick={() => onTogglePin(space.id)} />}
+                                    {active > 0 && <span className="space-count" title={`${active} com agente ativo`}>{active}</span>}
+                                    <span className="status-dot" data-status={status} title={STATUS_LABEL[status]} />
+                                </>
+                            }
+                        >
+                            <SpaceAvatar name={space.name} size={18} />
+                            <span className="space-name">{space.name}</span>
+                        </AccordionTrigger>
+                        <AccordionContent>
+                            <div className="space-folders">
+                                <FolderRow folder={space} label="principal" sub={space.branch} current={space.id === currentId} onNavigate={onNavigate} />
+                                {instances.map((instance) => (
+                                    <FolderRow
+                                        key={instance.id}
+                                        folder={instance}
+                                        label={instance.branch || instance.name}
+                                        current={instance.id === currentId}
+                                        onNavigate={onNavigate}
+                                    />
+                                ))}
+                            </div>
+                        </AccordionContent>
+                    </AccordionItem>
+                );
+            })}
+        </Accordion>
+    );
+}

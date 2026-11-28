@@ -1,0 +1,40 @@
+<?php
+
+namespace App\Http\Requests\Api;
+
+use App\Models\AgentSession;
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+class StoreAgentEventRequest extends FormRequest
+{
+    /**
+     * Authorization is handled by the cockpit.hook middleware (shared secret),
+     * not per-user — any request that reaches here already passed the token check.
+     */
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @return array<string, ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        return [
+            'project_path' => ['required', 'string'],
+            'session_id' => ['required', 'string'],
+            'status' => ['required', Rule::in([
+                AgentSession::STATUS_RUNNING,
+                AgentSession::STATUS_AWAITING_REVIEW,
+                AgentSession::STATUS_NEEDS_INPUT,
+                AgentSession::STATUS_IDLE,
+            ])],
+            'summary' => ['nullable', 'string'],
+            'files_changed' => ['nullable', 'array'],
+            'files_changed.*' => ['string'],
+        ];
+    }
+}
