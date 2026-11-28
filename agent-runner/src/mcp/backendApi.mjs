@@ -43,7 +43,7 @@ async function routeList() {
  * "App\Http\Controllers\FooController@bar" -> file path relative to the
  * container's /var/www, guessed from the namespace (every project here
  * follows the standard Laravel App\ -> app/ mapping — same assumption
- * ProjectDiscoveryService/WorktreeInstanceService already make about
+ * WorktreeInstanceService already makes about
  * project layout).
  */
 function controllerFilePath(action) {

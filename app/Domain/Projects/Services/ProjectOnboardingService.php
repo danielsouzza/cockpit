@@ -3,40 +3,21 @@
 namespace App\Domain\Projects\Services;
 
 use App\Events\ProjectDiscovered;
-use App\Models\DiscoveredProject;
 use App\Models\Project;
 use RuntimeException;
 use stdClass;
 
 /**
- * Turns a candidate (see ProjectDiscoveryService) into a real Cockpit
- * project — the one deliberate exception to "Cockpit never writes to a
- * project": explicit, click-triggered, same carve-out already used for
- * worktree instances. Writes Cockpit's status hooks into
- * .claude/settings.json.
+ * Registers projects in Cockpit and writes its status hooks into
+ * .claude/settings.json — the one deliberate exception to "Cockpit
+ * never writes to a project", same carve-out used for worktree
+ * instances.
  */
 class ProjectOnboardingService
 {
-    public function onboard(DiscoveredProject $candidate): Project
-    {
-        $this->installHooks($candidate->path);
-
-        $project = Project::create([
-            'name' => $candidate->name,
-            'slug' => $candidate->slug,
-            'path' => $candidate->path,
-        ]);
-
-        $candidate->delete();
-
-        ProjectDiscovered::broadcastFor($project);
-
-        return $project;
-    }
-
     /**
-     * Same as onboard(), for a folder Cockpit itself just created
-     * (template / clone — see ProjectProvisioner), no candidate row.
+     * Registers a folder Cockpit itself just created (template / clone —
+     * see ProjectProvisioner) as a project.
      */
     public function register(string $name, string $slug, string $path, ?int $vitePort = null): Project
     {
@@ -49,22 +30,16 @@ class ProjectOnboardingService
             'vite_port' => $vitePort,
         ]);
 
-        DiscoveredProject::query()->where('path', $path)->delete();
-
         ProjectDiscovered::broadcastFor($project);
 
         return $project;
     }
 
     /**
-     * Reverse of onboard(): unregisters the project from Cockpit. Never
+     * Reverse of register(): unregisters the project from Cockpit. Never
      * touches the project's files beyond undoing installHooks() — no
      * folder, container or git state is removed. Agent sessions and
      * work boards go with the row (cascadeOnDelete).
-     *
-     * The candidate is re-created already dismissed: otherwise the next
-     * discovery pass (container still running) would offer it right
-     * back as "Novo projeto encontrado".
      */
     public function offboard(Project $project): void
     {
@@ -77,11 +52,6 @@ class ProjectOnboardingService
         }
 
         $this->removeHooks($project->path);
-
-        DiscoveredProject::query()->updateOrCreate(
-            ['path' => $project->path],
-            ['slug' => $project->slug, 'name' => $project->name, 'dismissed_at' => now()],
-        );
 
         $project->delete();
     }

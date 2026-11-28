@@ -107,14 +107,12 @@ function SpaceItem({ space }) {
     );
 }
 
-export default function Dashboard({ candidates: initialCandidates, claudeLogin }) {
-    // Árvore de espaços = prop compartilhada `spaces` (a mesma da lateral).
+export default function Dashboard({ claudeLogin }) {
+    // Árvore de espaços = prop compartilhada `spaces` (a mesma do topo).
     const { spaces } = usePage().props;
     const [projects, setProjects] = useState(spaces);
     useEffect(() => setProjects(spaces), [spaces]);
-    const [candidates, setCandidates] = useState(initialCandidates);
     const [refreshing, setRefreshing] = useState(false);
-    const [pendingCandidateId, setPendingCandidateId] = useState(null);
 
     useEffect(() => {
         const channel = window.Echo.channel('projects');
@@ -131,48 +129,21 @@ export default function Dashboard({ candidates: initialCandidates, claudeLogin }
                     : [...current, event.project],
             );
         };
-        const onCandidate = (event) => {
-            setCandidates((current) =>
-                current.some((candidate) => candidate.id === event.candidate.id)
-                    ? current
-                    : [...current, event.candidate],
-            );
-        };
 
         channel.listen('.agent-session.updated', onUpdated);
         channel.listen('.project.discovered', onDiscovered);
-        channel.listen('.project.candidate.found', onCandidate);
 
         return () => {
-            // Não leaveChannel: a sidebar (layout) escuta o mesmo canal.
+            // Não leaveChannel: o layout escuta o mesmo canal.
             channel.stopListening('.agent-session.updated', onUpdated);
             channel.stopListening('.project.discovered', onDiscovered);
-            channel.stopListening('.project.candidate.found', onCandidate);
         };
     }, []);
-
-    function confirmCandidate(candidate) {
-        setPendingCandidateId(candidate.id);
-        router.post(route('discovered-projects.confirm', candidate.id), {}, {
-            onSuccess: () => setCandidates((current) => current.filter((c) => c.id !== candidate.id)),
-            onFinish: () => setPendingCandidateId(null),
-        });
-    }
-
-    function dismissCandidate(candidate) {
-        setPendingCandidateId(candidate.id);
-        router.post(route('discovered-projects.dismiss', candidate.id), {}, {
-            preserveScroll: true,
-            onSuccess: () => setCandidates((current) => current.filter((c) => c.id !== candidate.id)),
-            onFinish: () => setPendingCandidateId(null),
-        });
-    }
 
     function refresh() {
         setRefreshing(true);
         router.reload({
-            only: ['spaces', 'candidates'],
-            onSuccess: (page) => setCandidates(page.props.candidates),
+            only: ['spaces'],
             onFinish: () => setRefreshing(false),
         });
     }
@@ -197,7 +168,7 @@ export default function Dashboard({ candidates: initialCandidates, claudeLogin }
                         <h1 className="page-title">Espaços</h1>
                         <p className="page-subtitle">
                             {projects.length} {projects.length === 1 ? 'espaço' : 'espaços'} · {frontsTotal}{' '}
-                            {frontsTotal === 1 ? 'frente de trabalho' : 'frentes de trabalho'} — detectados pelos containers em execução ou criados aqui.
+                            {frontsTotal === 1 ? 'frente de trabalho' : 'frentes de trabalho'}
                         </p>
                     </div>
                     <div className="page-actions">
@@ -221,38 +192,6 @@ export default function Dashboard({ candidates: initialCandidates, claudeLogin }
                     </div>
                 )}
 
-                {candidates.length > 0 && (
-                    <section style={{ marginBottom: '24px' }}>
-                        <h6 className="section-label">
-                            Encontrados no disco <span className="count">{candidates.length}</span>
-                        </h6>
-                        <div className="panel">
-                            {candidates.map((candidate) => {
-                                const busy = pendingCandidateId === candidate.id;
-
-                                return (
-                                    <div key={candidate.id} className="candidate-row">
-                                        <span className="status-dot" data-status="awaiting_review" />
-                                        <div style={{ flex: 1, minWidth: 0 }}>
-                                            <p style={{ margin: 0, fontSize: '14px' }}>
-                                                Novo espaço encontrado: <strong style={{ fontWeight: 500 }}>{candidate.name}</strong>
-                                            </p>
-                                            <p className="muted mono truncate-1" style={{ margin: 0, fontSize: '12px' }}>{candidate.path}</p>
-                                        </div>
-                                        <div className="row" style={{ flex: 'none' }}>
-                                            <button type="button" className="btn btn-secondary" onClick={() => dismissCandidate(candidate)} disabled={busy}>
-                                                Ignorar
-                                            </button>
-                                            <button type="button" className="btn btn-primary" onClick={() => confirmCandidate(candidate)} disabled={busy}>
-                                                {busy ? <Spinner /> : 'Adicionar'}
-                                            </button>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </section>
-                )}
 
                 {projects.length === 0 ? (
                     <div className="empty">

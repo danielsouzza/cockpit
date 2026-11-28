@@ -12,10 +12,9 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Pushed to the dashboard when `projects:discover` finds a project it
- * didn't know about yet — purely informational, same "poucos segundos"
- * spirit as AgentSessionUpdated: you shouldn't need to refresh the page
- * to see a newly-discovered project show up.
+ * Pushed to the dashboard when a new project is registered (see
+ * ProjectOnboardingService::register) — same "poucos segundos" spirit
+ * as AgentSessionUpdated: no page refresh needed to see it show up.
  */
 class ProjectDiscovered implements ShouldBroadcastNow
 {

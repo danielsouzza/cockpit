@@ -25,7 +25,7 @@ without translation.
 app/Domain/
   Agents/        terminal sessions, hook ingestion (status badges)
   Integrations/  ClickUp boards, GitHub client (clone, PRs, editor login)
-  Projects/      discovery, onboarding, worktrees, docker, previews
+  Projects/      onboarding, worktrees, docker, previews
     Provisioning/  "new project" pipeline (templates, clone, compose)
   Services/      service catalog, containers, databases, adoption
 ```

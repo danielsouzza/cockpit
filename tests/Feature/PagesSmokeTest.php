@@ -14,7 +14,6 @@ it('renderiza o dashboard com a árvore compartilhada', function () {
 
     $this->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('Dashboard')
-        ->has('candidates')
         ->missing('projects')
         ->has('spaces', 1));
 });

@@ -74,8 +74,7 @@ try {
         // NOT slug — used to be basename($cwd), which silently diverges
         // from the DB's real slug whenever a project's folder name
         // isn't identical to it (e.g. "my_app" folder vs "my-app" slug,
-        // taken from Traefik's Host() rule during onboarding — see
-        // ProjectDiscoveryService::extractSlug). 404 was swallowed by
+        // taken from Traefik's Host() rule). 404 was swallowed by
         // this script's own always-exit-0 policy, so status just
         // silently stopped updating with no trace anywhere. path is the
         // one identifier every code path already treats as canonical.

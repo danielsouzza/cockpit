@@ -123,7 +123,7 @@ change in `.env`:
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `COCKPIT_PROJECTS_DIR` | `~/projects` | Where projects are created and discovered |
+| `COCKPIT_PROJECTS_DIR` | `~/projects` | Where projects are created |
 | `COCKPIT_INFRA_NETWORK` | `proxy` | Docker network shared by Traefik, projects and services |
 | `DB_CONNECTION` | `sqlite` | Cockpit's own database. Point it at a service if you prefer |
 | `COCKPIT_CODE_SERVER_URL` | `http://localhost:8092` | Embedded editor |

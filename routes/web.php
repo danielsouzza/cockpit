@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\ClaudeLoginController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\DiscoveredProjectController;
 use App\Http\Controllers\IntegrationController;
 use App\Http\Controllers\NewProjectController;
 use App\Http\Controllers\ProjectController;
@@ -47,9 +46,6 @@ Route::post('/agent-sessions/{agentSession}/approve', [SessionController::class,
 
 Route::post('/projects/{project}/instances', [ProjectInstanceController::class, 'store'])->name('instances.store');
 Route::delete('/projects/{instance}/instances', [ProjectInstanceController::class, 'destroy'])->name('instances.destroy');
-
-Route::post('/discovered-projects/{discoveredProject}/confirm', [DiscoveredProjectController::class, 'confirm'])->name('discovered-projects.confirm');
-Route::post('/discovered-projects/{discoveredProject}/dismiss', [DiscoveredProjectController::class, 'dismiss'])->name('discovered-projects.dismiss');
 
 Route::post('/projects/{project}/docker/start', [ProjectDockerController::class, 'start'])->name('projects.docker.start');
 Route::post('/projects/{project}/docker/stop', [ProjectDockerController::class, 'stop'])->name('projects.docker.stop');

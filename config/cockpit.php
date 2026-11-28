@@ -81,7 +81,7 @@ return [
     | project's .claude/settings.json ("php {host_path}/scripts/
     | cockpit-hook.php"). Also just a host path, not base_path() (always
     | /var/www inside any container) — see
-    | ProjectDiscoveryService/ProjectOnboardingService.
+    | ProjectOnboardingService.
     |
     */
     'host_path' => env('COCKPIT_HOST_PATH', $projectsDir.'/cockpit'),
