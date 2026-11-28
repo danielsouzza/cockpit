@@ -19,6 +19,7 @@ export default function CommandPalette({ spaces, open, onClose }) {
         ]);
         const pages = [
             { key: 'dash', label: 'Espaços', sub: 'todos os espaços', href: route('dashboard') },
+            { key: 'ws', label: 'Workspace', sub: 'vários terminais lado a lado', href: route('workspace') },
             { key: 'new', label: 'Novo espaço', sub: 'template ou clone do GitHub', href: route('projects.new') },
             { key: 'int', label: 'Integrações', sub: 'GitHub, quadros de tarefa', href: route('integrations.index') },
         ];

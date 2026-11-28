@@ -14,6 +14,7 @@ use App\Http\Controllers\PullRequestController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\WorkItemController;
+use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
 // Sem login: o Cockpit roda só na máquina do usuário e as portas
@@ -23,6 +24,9 @@ Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 Route::post('/claude/login', [ClaudeLoginController::class, 'store'])->name('claude.login');
 Route::get('/claude/login', [ClaudeLoginController::class, 'status'])->name('claude.login.status');
 Route::delete('/claude/login', [ClaudeLoginController::class, 'destroy'])->name('claude.login.stop');
+
+Route::get('/workspace', [WorkspaceController::class, 'index'])->name('workspace');
+Route::put('/workspace', [WorkspaceController::class, 'update'])->name('workspace.update');
 
 // Antes de /projects/{project} — senão "new" casaria como {project}.
 Route::get('/projects/new', [NewProjectController::class, 'create'])->name('projects.new');

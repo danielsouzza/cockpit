@@ -20,6 +20,14 @@ const ICONS = {
             <path d="M4 16.5L12 21l8-4.5" />
         </svg>
     ),
+    workspace: (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+            <rect x="3" y="4" width="8" height="7" rx="1.5" />
+            <rect x="13" y="4" width="8" height="7" rx="1.5" />
+            <rect x="3" y="13" width="8" height="7" rx="1.5" />
+            <rect x="13" y="13" width="8" height="7" rx="1.5" />
+        </svg>
+    ),
     services: (
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
             <ellipse cx="12" cy="6" rx="7" ry="3" />
@@ -40,6 +48,7 @@ function AppMenu({ path, totalActive }) {
     const onSpaces = path === '/' || path === '' || path.startsWith('/projects') || path.startsWith('/provisions');
     const items = [
         { label: 'Espaços', icon: ICONS.spaces, href: route('dashboard'), active: onSpaces, badge: totalActive },
+        { label: 'Workspace', icon: ICONS.workspace, href: route('workspace'), active: path === '/workspace' },
         { label: 'Serviços', icon: ICONS.services, href: route('services.index'), active: path === '/services' },
         { label: 'Integrações', icon: ICONS.integrations, href: route('integrations.index'), active: path === '/integrations' },
     ];

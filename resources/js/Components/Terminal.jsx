@@ -42,6 +42,8 @@ export default function Terminal({ wsUrl, agentRunnerHttpUrl, hookToken, project
         const ws = new WebSocket(wsUrl);
 
         const sendResize = () => {
+            // Escondido (display: none) — não encolhe o pty pra zero.
+            if (!containerRef.current?.clientWidth || !containerRef.current?.clientHeight) return;
             fitAddon.fit();
             if (ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
@@ -250,9 +252,20 @@ export default function Terminal({ wsUrl, agentRunnerHttpUrl, hookToken, project
         const resizeObserver = new ResizeObserver(sendResize);
         resizeObserver.observe(containerRef.current);
 
+        // O pty tem um tamanho só, e o mesmo terminal pode estar aberto
+        // em mais de uma tela (página do espaço + Workspace). Quem ganha
+        // foco ou volta a ficar visível reafirma o próprio tamanho.
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') sendResize();
+        };
+        term.textarea?.addEventListener('focus', sendResize);
+        document.addEventListener('visibilitychange', onVisible);
+
         return () => {
             containerRef.current?.removeEventListener('paste', onPaste, true);
             resizeObserver.disconnect();
+            term.textarea?.removeEventListener('focus', sendResize);
+            document.removeEventListener('visibilitychange', onVisible);
             selectionDisposable.dispose();
             containerRef.current?.removeEventListener('mousedown', onMouseDown, true);
             window.removeEventListener('mouseup', onMouseUp, true);
