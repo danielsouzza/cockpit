@@ -9,6 +9,9 @@ import {
     resizeSession,
     savePastedImage,
     liveSessionIds,
+    killSession,
+    claudeLoggedIn,
+    onboardingDir,
 } from "./ptyRegistry.mjs";
 
 const PORT = process.env.COCKPIT_AGENT_RUNNER_PORT ?? 8090;
@@ -17,6 +20,8 @@ const COCKPIT_URL = process.env.COCKPIT_URL ?? "http://app/api/agent-events";
 
 /** Best-effort: if Cockpit is down, it reconciles via GET /sessions later. */
 function reportExit(agentSessionId) {
+    if (!/^\d+$/.test(agentSessionId)) return; // terminal de login, não é sessão do Cockpit
+
     const url = new URL(`/api/agent-sessions/${agentSessionId}/exited`, COCKPIT_URL);
 
     fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) }).catch((err) =>
@@ -66,6 +71,25 @@ app.use((req, res, next) => {
 // Sessions with a live `claude` process — Cockpit's source of truth for
 // "is anything actually running" (see SessionLiveness).
 app.get("/sessions", (req, res) => res.json({ live: liveSessionIds() }));
+
+// Primeiro acesso: terminal com `claude` numa pasta neutra só pra logar.
+// WS em /ws/sessions/login, igual a uma sessão normal.
+app.get("/claude/status", (req, res) => res.json({ logged_in: claudeLoggedIn() }));
+
+app.post("/claude/login", (req, res) => {
+    try {
+        spawnSession({ agentSessionId: "login", projectPath: onboardingDir() });
+        res.json({ ok: true });
+    } catch (err) {
+        console.error("[login] spawn failed:", err);
+        res.status(500).json({ message: err.message });
+    }
+});
+
+app.post("/claude/login/stop", (req, res) => {
+    killSession("login");
+    res.json({ ok: true });
+});
 
 app.post("/sessions/:id/spawn", (req, res) => {
     const { project_path, resume_session_id, permission_mode } = req.body ?? {};
@@ -142,7 +166,7 @@ server.on("upgrade", (req, socket, head) => {
         return;
     }
 
-    const sessionMatch = url.pathname.match(/^\/ws\/sessions\/(\d+)$/);
+    const sessionMatch = url.pathname.match(/^\/ws\/sessions\/(\d+|login)$/);
     if (sessionMatch) {
         wss.handleUpgrade(req, socket, head, (ws) => {
             const agentSessionId = sessionMatch[1];

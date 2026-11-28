@@ -1,3 +1,4 @@
+import ClaudeLoginPanel from '@/Components/ClaudeLoginPanel';
 import Spinner from '@/Components/Spinner';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
 import { applySessionUpdate, folders as foldersOf, spaceStatus, STATUS_LABEL } from '@/Components/sidebar/spaces';
@@ -106,7 +107,7 @@ function SpaceItem({ space }) {
     );
 }
 
-export default function Dashboard({ candidates: initialCandidates }) {
+export default function Dashboard({ candidates: initialCandidates, claudeLogin }) {
     // Árvore de espaços = prop compartilhada `spaces` (a mesma da lateral).
     const { spaces } = usePage().props;
     const [projects, setProjects] = useState(spaces);
@@ -206,6 +207,8 @@ export default function Dashboard({ candidates: initialCandidates }) {
                         <Link href={route('projects.new')} className="btn btn-primary">+ Novo espaço</Link>
                     </div>
                 </header>
+
+                {claudeLogin && <ClaudeLoginPanel wsUrl={claudeLogin.wsUrl} />}
 
                 {folders.length > 0 && (
                     <div className="stat-strip">

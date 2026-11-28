@@ -70,6 +70,34 @@ export function liveSessionIds() {
     return [...sessions.keys()];
 }
 
+export function killSession(agentSessionId) {
+    sessions.get(String(agentSessionId))?.pty.kill();
+}
+
+/**
+ * `claude` grava a credencial OAuth em ~/.claude/.credentials.json (Linux)
+ * assim que o login termina. ANTHROPIC_API_KEY também vale.
+ */
+export function claudeLoggedIn() {
+    if (process.env.ANTHROPIC_API_KEY) return true;
+
+    try {
+        return fs.statSync(path.join(os.homedir(), ".claude", ".credentials.json")).size > 0;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Pasta neutra pro primeiro `claude` (tema, login, confiar na pasta) —
+ * fora de qualquer projeto, sem hooks do Cockpit.
+ */
+export function onboardingDir() {
+    const dir = path.join(os.homedir(), ".cockpit", "onboarding");
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+}
+
 /**
  * onExit: called once the `claude` process is gone, however it died —
  * lets the caller tell Cockpit so the status doesn't stay stuck on

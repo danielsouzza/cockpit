@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ClaudeLoginController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DiscoveredProjectController;
 use App\Http\Controllers\IntegrationController;
@@ -19,6 +20,10 @@ use Illuminate\Support\Facades\Route;
 // Sem login: o Cockpit roda só na máquina do usuário e as portas
 // escutam apenas em 127.0.0.1 (ver docker-compose.yaml).
 Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+
+Route::post('/claude/login', [ClaudeLoginController::class, 'store'])->name('claude.login');
+Route::get('/claude/login', [ClaudeLoginController::class, 'status'])->name('claude.login.status');
+Route::delete('/claude/login', [ClaudeLoginController::class, 'destroy'])->name('claude.login.stop');
 
 // Antes de /projects/{project} — senão "new" casaria como {project}.
 Route::get('/projects/new', [NewProjectController::class, 'create'])->name('projects.new');
