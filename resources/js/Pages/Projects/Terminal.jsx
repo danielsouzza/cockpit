@@ -1,6 +1,5 @@
 import Spinner from '@/Components/Spinner';
 import TerminalView from '@/Components/Terminal';
-import { STATUS_LABEL } from '@/Components/sidebar/spaces';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import Dialog from '@/Components/ui/Dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -932,10 +931,6 @@ export default function Terminal({
         });
     };
 
-    const approve = () => {
-        router.post(route('sessions.approve', agentSession.id));
-    };
-
     const toggleDocker = () => {
         setDockerBusy(true);
         const routeName = dockerRunning ? 'projects.docker.stop' : 'projects.docker.start';
@@ -946,7 +941,6 @@ export default function Terminal({
         });
     };
 
-    const canReview = agentSession?.status === 'awaiting_review' || agentSession?.status === 'needs_input';
     const wsUrl = agentSession ? `${agentRunnerWsUrl}/ws/sessions/${agentSession.id}?token=${hookToken}` : null;
     const notConnected = terminalState === 'not_running' || terminalState === 'exited';
 
@@ -1030,17 +1024,12 @@ export default function Terminal({
                                 {agentSession && (
                                     <>
                                         <div className="term-head">
-                                            <span className="status-dot" data-status={agentSession.status} />
                                             <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 500 }}>claude</span>
-                                            <span className="status-label" data-status={agentSession.status}>{STATUS_LABEL[agentSession.status] ?? STATUS_LABEL.idle}</span>
                                             <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                 {notConnected && (
                                                     <button type="button" className="btn btn-secondary btn-sm" onClick={startTerminal} disabled={startingTerminal}>
                                                         {startingTerminal ? <Spinner /> : 'Reconectar'}
                                                     </button>
-                                                )}
-                                                {canReview && (
-                                                    <button type="button" className="btn btn-primary btn-sm" onClick={approve}>Aprovar</button>
                                                 )}
                                             </div>
                                         </div>

@@ -155,11 +155,4 @@ class SessionController extends Controller
 
         return back();
     }
-
-    public function approve(AgentSession $agentSession): RedirectResponse
-    {
-        $this->dispatcher->approve($agentSession);
-
-        return back();
-    }
 }

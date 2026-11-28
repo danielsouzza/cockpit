@@ -5,7 +5,6 @@ namespace App\Domain\Agents\Services;
 use App\Domain\Projects\Services\ProjectOnboardingService;
 use App\Events\AgentSessionUpdated;
 use App\Models\AgentSession;
-use App\Models\WorkItem;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -97,50 +96,5 @@ class DispatchSessionService
         }
 
         return $agentSession;
-    }
-
-    /**
-     * "Aprovar" — closes the review. Independent of whatever the
-     * terminal process is doing; just bookkeeping on the dashboard side.
-     */
-    public function approve(AgentSession $agentSession): AgentSession
-    {
-        $agentSession->update(['status' => AgentSession::STATUS_IDLE]);
-
-        $this->moveLinkedWorkItemToDone($agentSession);
-
-        AgentSessionUpdated::broadcastFor($agentSession->fresh('project'));
-
-        return $agentSession;
-    }
-
-    /**
-     * Fase 4: se essa pasta tem uma tarefa iniciada (clicou "Iniciar" —
-     * ver WorkItemController), aprovar no Cockpit também marca como
-     * concluída na origem (ClickUp, etc.). A mais recente iniciada, se
-     * houver mais de uma — "um terminal por pasta" já limita bastante
-     * quantas fazem sentido ao mesmo tempo. Falha da API externa não
-     * pode travar a aprovação em si — só loga.
-     */
-    private function moveLinkedWorkItemToDone(AgentSession $agentSession): void
-    {
-        $workItem = WorkItem::whereHas('board', fn ($q) => $q->where('project_id', $agentSession->project_id))
-            ->where('started', true)
-            ->latest('updated_at')
-            ->first();
-
-        if (! $workItem) {
-            return;
-        }
-
-        try {
-            $workItem->load('board.integration');
-            $workItem->board->integration->driver()->moveToDone($workItem);
-        } catch (Throwable $e) {
-            Log::warning('Falha movendo work item pra concluído na origem.', [
-                'work_item_id' => $workItem->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
     }
 }
