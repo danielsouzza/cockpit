@@ -29,6 +29,30 @@ class ProjectDockerService
     }
 
     /**
+     * Pastas com algum container de compose rodando — uma chamada só pra
+     * lista inteira de projetos (status "Parado" na sidebar).
+     *
+     * @return array<string, true>
+     */
+    public function runningPaths(): array
+    {
+        try {
+            $result = Process::timeout(5)->run(SafeSubprocessEnv::wrap([
+                'docker', 'ps', '--filter', 'label=com.docker.compose.project.working_dir',
+                '--format', '{{.Label "com.docker.compose.project.working_dir"}}',
+            ]));
+        } catch (\Throwable) {
+            return [];
+        }
+
+        if (! $result->successful()) {
+            return [];
+        }
+
+        return array_fill_keys(array_map(fn ($p) => rtrim($p, '/'), array_filter(explode("\n", trim($result->output())))), true);
+    }
+
+    /**
      * `docker compose ps -a` cru. Compose antigo devolve um array JSON;
      * o novo, um objeto por linha.
      *

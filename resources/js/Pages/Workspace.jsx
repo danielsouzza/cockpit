@@ -1,7 +1,7 @@
 import Spinner from '@/Components/Spinner';
 import TerminalView from '@/Components/Terminal';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
-import { STATUS_LABEL, applySessionUpdate, spaceStatus } from '@/Components/sidebar/spaces';
+import { applySessionUpdate, folderStatus, spaceStatus, statusText } from '@/Components/sidebar/spaces';
 import { COLS, DEFAULT_SIZE, MIN_H, MIN_W, ROWS, isValidPlacement, layout } from '@/Components/workspace/gridLayout';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, usePage } from '@inertiajs/react';
@@ -45,9 +45,9 @@ function Rail({ spaces, openIds, onAdd, onDragStart, onDragEnd }) {
                     onDragStart({ kind: 'project', id: folder.id });
                 }}
                 onDragEnd={onDragEnd}
-                title={`${label}${sub ? ` · ${sub}` : ''} — ${STATUS_LABEL[folder.status] ?? STATUS_LABEL.idle}`}
+                title={`${label}${sub ? ` · ${sub}` : ''} — ${statusText(folder)}`}
             >
-                <span className="status-dot" data-status={folder.status} />
+                <span className="status-dot" data-status={folderStatus(folder)} />
                 <span className="space-folder-label">{label}</span>
                 {sub && <span className="space-folder-sub">{sub}</span>}
                 {!added && (
@@ -128,9 +128,9 @@ function Pane({ pane, cell, hidden, zoomed, resizing, dragging, focused, nodeRef
                 }}
                 title={zoomed ? 'Duplo clique ou Esc pra voltar' : 'Arraste pra mover · duplo clique pra ampliar'}
             >
-                <span className="status-dot" data-status={status} title={STATUS_LABEL[status]} />
+                <span className="status-dot" data-status={status} title={statusText({ status, activity: agentSession?.activity })} />
                 <span className="ws-pane-name">{project.name}</span>
-                <span className="ws-pane-sub">{project.label === 'principal' ? project.branch : project.label}</span>
+                <span className="ws-pane-sub">{status === 'running' && agentSession?.activity ? agentSession.activity : project.label === 'principal' ? project.branch : project.label}</span>
                 <div className="ws-pane-actions">
                     {agentSession && notConnected && (
                         <button type="button" className="btn btn-secondary btn-xs" onClick={start} disabled={starting}>
@@ -341,7 +341,7 @@ export default function Workspace({ panes: serverPanes, agentRunnerWsUrl, hookTo
             setPanes((current) =>
                 current.map((p) =>
                     p.project.id === event.project_id
-                        ? { ...p, agentSession: { id: event.agent_session.id, status: event.agent_session.status } }
+                        ? { ...p, agentSession: { id: event.agent_session.id, status: event.agent_session.status, activity: event.agent_session.activity } }
                         : p,
                 ),
             );

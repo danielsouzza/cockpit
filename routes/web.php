@@ -46,6 +46,7 @@ Route::post('/projects/{project}/branch', [SessionController::class, 'switchBran
 Route::get('/projects/{project}/pull-request', [PullRequestController::class, 'show'])->name('projects.pull-request.show');
 Route::post('/projects/{project}/pull-request', [PullRequestController::class, 'store'])->name('projects.pull-request.store');
 Route::post('/projects/{project}/sessions', [SessionController::class, 'start'])->name('sessions.start');
+Route::post('/projects/{project}/seen', [SessionController::class, 'seen'])->name('projects.seen');
 
 Route::post('/projects/{project}/instances', [ProjectInstanceController::class, 'store'])->name('instances.store');
 Route::delete('/projects/{instance}/instances', [ProjectInstanceController::class, 'destroy'])->name('instances.destroy');

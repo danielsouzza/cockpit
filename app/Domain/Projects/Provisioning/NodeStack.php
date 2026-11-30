@@ -159,6 +159,37 @@ class NodeStack
     }
 
     /**
+     * Template stack `node`: `npx <create-*> <pasta> <flags>` e `npm
+     * install` num container descartável — o lockfile já entra no
+     * commit inicial e a 1ª subida usa `npm ci`.
+     *
+     * @param  array<int, string>  $create  ex.: ['create-vue@latest', '--typescript']
+     */
+    public function scaffold(ProvisionRun $run, array $create, string $path): void
+    {
+        if ($create === []) {
+            throw new RuntimeException('Template sem "create" no template.json.');
+        }
+
+        $parent = dirname($path);
+        $name = basename($path);
+        $user = (fileowner($parent) ?: 1000).':'.(filegroup($parent) ?: 1000);
+
+        $run->run([
+            'docker', 'run', '--rm', '-u', $user,
+            '-e', 'HOME=/tmp', '-e', 'npm_config_cache=/tmp/.npm', '-e', 'npm_config_update_notifier=false',
+            '-v', "{$parent}:/work", '-w', '/work',
+            'node:'.self::DEFAULT_NODE.'-bookworm',
+            // "$@" = <create-*> <pasta> <flags>; $2 = pasta.
+            'sh', '-c', 'npx --yes "$@" && cd "$2" && npm install --no-audit --no-fund', 'sh', $create[0], $name, ...array_slice($create, 1),
+        ], timeout: 900);
+
+        if (! is_file("{$path}/package.json")) {
+            throw new RuntimeException("{$create[0]} terminou mas {$path} não tem package.json.");
+        }
+    }
+
+    /**
      * @param  array{kind: string, node?: ?int, install?: string, command?: string, port: int}  $preset
      * @param  array<string, string>  $env  pode ter {host}
      */

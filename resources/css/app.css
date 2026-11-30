@@ -860,3 +860,9 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
   padding: 6px 12px; border-radius: 999px; font-size: 12px; white-space: nowrap;
   background: color-mix(in srgb, #e08a8a 18%, var(--color-surface)); border: 1px solid color-mix(in srgb, #e08a8a 50%, transparent);
 }
+
+/* — projeto parado (containers desligados) e atividade ao vivo do agente — */
+.status-dot[data-status="stopped"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--color-neutral-600); }
+.status-label[data-status="stopped"] { color: var(--color-neutral-500); }
+.status-label { min-width: 0; max-width: 260px; }
+.space-folder-activity { color: #8fdcb0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

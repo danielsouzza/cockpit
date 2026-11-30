@@ -1,7 +1,7 @@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import { Link } from '@inertiajs/react';
 import SpaceAvatar from './SpaceAvatar';
-import { STATUS_LABEL, activeCount, spaceStatus } from './spaces';
+import { activeCount, folderStatus, spaceLead, spaceStatus, statusText } from './spaces';
 
 function FolderRow({ folder, label, sub, current, onNavigate }) {
     return (
@@ -10,11 +10,13 @@ function FolderRow({ folder, label, sub, current, onNavigate }) {
             onClick={onNavigate}
             className="space-folder"
             data-current={current ? '' : undefined}
-            title={`${label}${sub ? ` · ${sub}` : ''} — ${STATUS_LABEL[folder.status] ?? STATUS_LABEL.idle}`}
+            title={`${label}${sub ? ` · ${sub}` : ''} — ${statusText(folder)}`}
         >
-            <span className="status-dot" data-status={folder.status} />
+            <span className="status-dot" data-status={folderStatus(folder)} />
             <span className="space-folder-label">{label}</span>
-            {sub && <span className="space-folder-sub">{sub}</span>}
+            {folderStatus(folder) === 'running' && folder.activity
+                ? <span className="space-folder-sub space-folder-activity">{folder.activity}</span>
+                : sub && <span className="space-folder-sub">{sub}</span>}
         </Link>
     );
 }
@@ -65,7 +67,7 @@ export default function SpaceTree({ spaces, value, onValueChange, currentId, onN
                                 <>
                                     {onTogglePin && <PinButton pinned={pinned?.includes(String(space.id))} onClick={() => onTogglePin(space.id)} />}
                                     {active > 0 && <span className="space-count" title={`${active} com agente ativo`}>{active}</span>}
-                                    <span className="status-dot" data-status={status} title={STATUS_LABEL[status]} />
+                                    <span className="status-dot" data-status={status} title={statusText(spaceLead(space))} />
                                 </>
                             }
                         >

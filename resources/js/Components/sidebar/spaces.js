@@ -6,22 +6,38 @@ import { useCallback, useEffect, useState } from 'react';
 export const STATUS_LABEL = {
     running: 'Em execução',
     needs_input: 'Com dúvida',
-    awaiting_review: 'Aguardando revisão',
+    awaiting_review: 'Terminou',
     idle: 'Ocioso',
+    stopped: 'Parado',
 };
 
 // Status "do espaço" = o mais urgente entre principal + instâncias.
-const PRIORITY = { needs_input: 3, running: 2, awaiting_review: 1, idle: 0 };
+const PRIORITY = { needs_input: 3, running: 2, awaiting_review: 1, idle: 0, stopped: -1 };
+
+// Status exibido da pasta: o do agente; ocioso com containers desligados = parado.
+export function folderStatus(folder) {
+    const status = folder?.status ?? 'idle';
+    return status === 'idle' && folder?.online === false ? 'stopped' : status;
+}
+
+// Texto do status: rodando mostra o que o Claude está fazendo agora.
+export function statusText(folder) {
+    const status = folderStatus(folder);
+    return status === 'running' && folder?.activity ? folder.activity : STATUS_LABEL[status] ?? STATUS_LABEL.idle;
+}
 
 export function folders(space) {
     return [space, ...(space.instances ?? [])];
 }
 
 export function spaceStatus(space) {
-    return folders(space).reduce(
-        (best, f) => ((PRIORITY[f.status] ?? 0) > (PRIORITY[best] ?? 0) ? f.status : best),
-        'idle',
-    );
+    return folders(space).map(folderStatus).reduce((best, s) => ((PRIORITY[s] ?? 0) > (PRIORITY[best] ?? 0) ? s : best));
+}
+
+// Pasta que define o status do espaço (pra mostrar a atividade dela).
+export function spaceLead(space) {
+    const status = spaceStatus(space);
+    return folders(space).find((f) => folderStatus(f) === status) ?? space;
 }
 
 export function activeCount(space) {
@@ -31,7 +47,7 @@ export function activeCount(space) {
 export function applySessionUpdate(spaces, projectId, agentSession) {
     const patch = (f) =>
         f.id === projectId
-            ? { ...f, status: agentSession.status, summary: agentSession.summary ?? f.summary, updated_at: agentSession.finished_at ?? agentSession.started_at ?? f.updated_at }
+            ? { ...f, status: agentSession.status, activity: agentSession.activity ?? null, summary: agentSession.summary ?? f.summary, updated_at: agentSession.finished_at ?? agentSession.started_at ?? f.updated_at }
             : f;
 
     return spaces.map((s) => ({ ...patch(s), instances: (s.instances ?? []).map(patch) }));

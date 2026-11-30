@@ -17,6 +17,7 @@ class AgentEventData
         public readonly string $status,
         public readonly ?string $summary = null,
         public readonly ?array $filesChanged = null,
+        public readonly ?string $activity = null,
     ) {}
 
     /**
@@ -30,6 +31,7 @@ class AgentEventData
             status: $validated['status'],
             summary: $validated['summary'] ?? null,
             filesChanged: $validated['files_changed'] ?? null,
+            activity: $validated['activity'] ?? null,
         );
     }
 }

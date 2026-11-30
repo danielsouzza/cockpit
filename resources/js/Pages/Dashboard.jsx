@@ -1,14 +1,14 @@
 import ClaudeLoginPanel from '@/Components/ClaudeLoginPanel';
 import Spinner from '@/Components/Spinner';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
-import { applySessionUpdate, folders as foldersOf, spaceStatus, STATUS_LABEL } from '@/Components/sidebar/spaces';
+import { applySessionUpdate, folderStatus, folders as foldersOf, spaceLead, spaceStatus, statusText, STATUS_LABEL } from '@/Components/sidebar/spaces';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 // Contadores do topo.
-const STAT_STATUSES = ['running', 'idle'];
+const STAT_STATUSES = ['running', 'idle', 'stopped'];
 
 function statusLabel(status) {
     return STATUS_LABEL[status] ?? STATUS_LABEL.idle;
@@ -33,11 +33,11 @@ function latestUpdate(space) {
         .pop();
 }
 
-function StatusLabel({ status }) {
+function StatusLabel({ status, text }) {
     return (
-        <span className="status-label" data-status={status}>
+        <span className="status-label" data-status={status} title={text ?? statusLabel(status)}>
             <span className="status-dot" data-status={status} />
-            {statusLabel(status)}
+            <span className="truncate-1">{text ?? statusLabel(status)}</span>
         </span>
     );
 }
@@ -45,13 +45,13 @@ function StatusLabel({ status }) {
 function FrontRow({ folder, main = false }) {
     return (
         <Link href={route('projects.show', folder.id)} className="front-row">
-            <span className="status-dot" data-status={folder.status} title={statusLabel(folder.status)} />
+            <span className="status-dot" data-status={folderStatus(folder)} title={statusText(folder)} />
             <span className="front-name">
                 <strong className="truncate-1">{main ? 'Principal' : folder.name}</strong>
                 {folder.branch && <span className="front-branch mono truncate-1">{folder.branch}</span>}
             </span>
             <span className="front-side">
-                <StatusLabel status={folder.status} />
+                <StatusLabel status={folderStatus(folder)} text={statusText(folder)} />
                 <span className="front-time">{timeAgo(folder.updated_at) ?? ''}</span>
             </span>
         </Link>
@@ -62,7 +62,7 @@ function SpaceItem({ space }) {
     const status = spaceStatus(space);
     const fronts = space.instances?.length ?? 0;
     const updated = timeAgo(latestUpdate(space));
-    const active = foldersOf(space).filter((f) => f.status && f.status !== 'idle').length;
+    const active = foldersOf(space).filter((f) => ['running', 'needs_input'].includes(f.status)).length;
 
     return (
         <AccordionItem value={String(space.id)}>
@@ -91,7 +91,7 @@ function SpaceItem({ space }) {
                     </span>
                     <span className="dash-space-status">
                         {active > 1 && <span className="tag tag-neutral">{active} ativas</span>}
-                        <StatusLabel status={status} />
+                        <StatusLabel status={status} text={statusText(spaceLead(space))} />
                     </span>
                 </span>
             </AccordionTrigger>
@@ -150,7 +150,7 @@ export default function Dashboard({ claudeLogin }) {
 
     // Contagem por status somando todas as pastas (principal + frentes).
     const folders = projects.flatMap(foldersOf);
-    const counts = folders.reduce((acc, f) => ({ ...acc, [f.status ?? 'idle']: (acc[f.status ?? 'idle'] ?? 0) + 1 }), {});
+    const counts = folders.reduce((acc, f) => ({ ...acc, [folderStatus(f)]: (acc[folderStatus(f)] ?? 0) + 1 }), {});
     const frontsTotal = folders.length - projects.length;
 
     // Abre de cara os espaços com algo acontecendo; ociosos ficam fechados.

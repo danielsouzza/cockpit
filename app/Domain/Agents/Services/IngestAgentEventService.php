@@ -38,6 +38,13 @@ class IngestAgentEventService
         // (one file at a time) throughout a turn, so each event only
         // knows about the file it just saw — union with whatever the
         // session has already touched, don't lose earlier ones.
+        // Atividade só existe rodando; fora disso some.
+        if ($event->status !== AgentSession::STATUS_RUNNING) {
+            $agentSession->activity = null;
+        } elseif ($event->activity !== null) {
+            $agentSession->activity = $event->activity;
+        }
+
         if ($event->filesChanged !== null) {
             $agentSession->files_changed = array_values(array_unique([
                 ...($agentSession->files_changed ?? []),

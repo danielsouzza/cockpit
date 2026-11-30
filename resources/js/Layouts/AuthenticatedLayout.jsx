@@ -4,7 +4,7 @@ import Logo from '@/Components/ui/Logo';
 import CommandPalette from '@/Components/sidebar/CommandPalette';
 import { SpacesPopover } from '@/Components/sidebar/SpacesPopover';
 import * as Popover from '@radix-ui/react-popover';
-import { STATUS_LABEL, activeCount, currentProjectId, findFolder, spaceStatus, usePinnedSpaces } from '@/Components/sidebar/spaces';
+import { activeCount, currentProjectId, findFolder, folderStatus, spaceLead, spaceStatus, statusText, usePinnedSpaces } from '@/Components/sidebar/spaces';
 import { Link, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
@@ -95,11 +95,11 @@ function PinnedSpaces({ spaces, currentSpaceId }) {
                         href={route('projects.show', space.id)}
                         className="topbar-pin"
                         data-current={String(space.id) === currentSpaceId ? '' : undefined}
-                        title={`${space.name} — ${STATUS_LABEL[status]}`}
+                        title={`${space.name} — ${statusText(spaceLead(space))}`}
                     >
                         <SpaceAvatar name={space.name} size={16} />
                         <span className="topbar-pin-name">{space.name}</span>
-                        {status !== 'idle' && <span className="status-dot" data-status={status} />}
+                        {status !== 'idle' && status !== 'stopped' && <span className="status-dot" data-status={status} />}
                     </Link>
                 );
             })}
@@ -168,7 +168,7 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
                         <>
                             <span className="crumb-sep">/</span>
                             <span className="crumb-leaf">
-                                <span className="status-dot" data-status={here.folder.status} />
+                                <span className="status-dot" data-status={folderStatus(here.folder)} title={statusText(here.folder)} />
                                 {here.folder.id === here.space.id ? 'principal' : here.folder.branch || here.folder.name}
                             </span>
                         </>

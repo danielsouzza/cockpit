@@ -59,7 +59,11 @@ class ProjectProvisioner
                 $template = $this->templates->find($provision->template);
                 $run->step("Criando a partir do template {$template['name']}");
                 $createdDir = true;
-                $this->laravel->scaffold($run, $template['package'], $path);
+                if ($template['stack'] === 'node') {
+                    $this->node->scaffold($run, $template['create'], $path);
+                } else {
+                    $this->laravel->scaffold($run, $template['package'], $path);
+                }
                 $frontend = $template['frontend'];
             } else {
                 $run->step("Clonando {$provision->repository}");
@@ -147,11 +151,16 @@ class ProjectProvisioner
 
                     $run->step('Conferindo pelo Traefik');
                     $this->laravel->healthCheck($run, $provision->slug, attempts: 40);
-                } elseif ($node = $provision->option('node')) {
+                } elseif ($node = $provision->option('node') ?? ($provision->source === 'template' ? NodeStack::detect($path) : null)) {
                     // Front/Node sem compose de dev: imagem do Node rodando o
                     // dev server do projeto (ou nginx pra HTML puro).
                     $run->step('Docker (compose local do Node)');
                     $this->node->setup($run, $this->compose, $path, $provision->slug, $node, $node['env'] ?? []);
+
+                    if ($provision->source === 'template') {
+                        $run->step('Git (commit inicial)');
+                        $this->initialCommit($run, $path, $provision->template);
+                    }
 
                     $hasContainers = true;
                     $this->compose->up($run, $path);

@@ -7,9 +7,10 @@
  * One script, every hook type, dispatched by `hook_event_name` in the
  * stdin payload (Claude Code sends this on every hook, regardless of type):
  *
- *   UserPromptSubmit -> "running"          (turn started)
+ *   UserPromptSubmit -> "running"          (turn started), activity "Pensando…"
  *   PreToolUse        -> "needs_input" for AskUserQuestion (Claude is
- *                        asking you something; other tools don't post)
+ *                        asking you something); any other tool: "running"
+ *                        + activity ("Editando App.vue", "Rodando: npm test")
  *   PostToolUse       -> "running"          (a tool finished: back to work
  *                        after a permission/question), plus the file a
  *                        Write/Edit/MultiEdit/NotebookEdit just touched
@@ -39,6 +40,22 @@
 define('COCKPIT_URL', getenv('COCKPIT_URL') ?: 'http://cockpit.localhost/api/agent-events');
 define('TOKEN_FILE', getenv('COCKPIT_HOOK_TOKEN_FILE') ?: rtrim((string) getenv('HOME'), '/').'/.cockpit/hook_token');
 const FILE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
+
+// Imagem do agent-runner sem php-mbstring até ser reconstruída — sem
+// isso o hook morria calado em todo UserPromptSubmit.
+if (! function_exists('mb_substr')) {
+    function mb_substr(string $s, int $start, ?int $length = null): string
+    {
+        preg_match_all('/./us', $s, $m);
+
+        return implode('', array_slice($m[0], $start, $length));
+    }
+
+    function mb_strlen(string $s): int
+    {
+        return (int) preg_match_all('/./us', $s);
+    }
+}
 
 try {
     $raw = stream_get_contents(STDIN) ?: '';
@@ -94,16 +111,44 @@ function buildRunningEvent(array $payload): array
     return [
         'status' => 'running',
         'summary' => $prompt !== '' ? mb_substr($prompt, 0, 500) : null,
+        'activity' => 'Pensando…',
     ];
 }
 
-function buildPreToolUseEvent(array $payload): ?array
+function buildPreToolUseEvent(array $payload): array
 {
-    if (($payload['tool_name'] ?? null) !== 'AskUserQuestion') {
-        return null;
+    $tool = (string) ($payload['tool_name'] ?? '');
+
+    if ($tool === 'AskUserQuestion') {
+        return ['status' => 'needs_input'];
     }
 
-    return ['status' => 'needs_input'];
+    return ['status' => 'running', 'activity' => describeTool($tool, (array) ($payload['tool_input'] ?? []))];
+}
+
+/** Linha curta do que a ferramenta vai fazer — o "status" ao vivo. */
+function describeTool(string $tool, array $input): string
+{
+    $file = fn () => basename((string) ($input['file_path'] ?? $input['notebook_path'] ?? $input['path'] ?? ''));
+    $short = fn (string $text, int $max = 60) => mb_strlen($text) > $max ? mb_substr($text, 0, $max - 1).'…' : $text;
+
+    $text = match ($tool) {
+        'Read' => 'Lendo '.$file(),
+        'Edit', 'MultiEdit', 'NotebookEdit' => 'Editando '.$file(),
+        'Write' => 'Escrevendo '.$file(),
+        'Bash' => 'Rodando: '.$short(trim(strtok((string) ($input['command'] ?? ''), "\n"))),
+        'Grep' => 'Buscando "'.$short((string) ($input['pattern'] ?? ''), 40).'"',
+        'Glob' => 'Procurando arquivos',
+        'WebFetch' => 'Lendo '.(parse_url((string) ($input['url'] ?? ''), PHP_URL_HOST) ?: 'página'),
+        'WebSearch' => 'Pesquisando "'.$short((string) ($input['query'] ?? ''), 40).'"',
+        'Task', 'Agent' => 'Subagente: '.$short((string) ($input['description'] ?? 'trabalhando'), 50),
+        'TodoWrite' => 'Organizando tarefas',
+        default => str_starts_with($tool, 'mcp__')
+            ? implode(': ', array_slice(explode('__', $tool), 1, 2))
+            : $tool,
+    };
+
+    return mb_substr(trim($text) ?: $tool, 0, 200);
 }
 
 /**
@@ -113,7 +158,7 @@ function buildPreToolUseEvent(array $payload): ?array
  */
 function buildPostToolUseEvent(array $payload): array
 {
-    $event = ['status' => 'running'];
+    $event = ['status' => 'running', 'activity' => 'Pensando…'];
 
     if (in_array($payload['tool_name'] ?? null, FILE_TOOLS, true)) {
         $input = $payload['tool_input'] ?? [];

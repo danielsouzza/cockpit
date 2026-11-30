@@ -12,7 +12,7 @@ use RuntimeException;
 class TemplateCatalog
 {
     /**
-     * @return array<int, array{slug: string, name: string, description: string, tags: array<int, string>, stack: string, package: string, frontend: bool}>
+     * @return array<int, array{slug: string, name: string, description: string, tags: array<int, string>, stack: string, package: string, frontend: bool, create: array<int, string>}>
      */
     public function all(): array
     {
@@ -39,6 +39,8 @@ class TemplateCatalog
                 'stack' => $data['stack'],
                 'package' => $data['package'] ?? '',
                 'frontend' => (bool) ($data['frontend'] ?? true),
+                // stack node: pacote create-* + flags (sem prompts).
+                'create' => array_values(array_map('strval', (array) ($data['create'] ?? []))),
             ];
         }
 

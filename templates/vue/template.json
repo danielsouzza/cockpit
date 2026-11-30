@@ -1,0 +1,7 @@
+{
+  "name": "Vue",
+  "description": "Vue 3 + Vite, TypeScript, Vue Router e Pinia — create-vue oficial, sem backend.",
+  "tags": ["Vue", "Vite", "TypeScript"],
+  "stack": "node",
+  "create": ["create-vue@latest", "--typescript", "--router", "--pinia", "--eslint", "--prettier"]
+}

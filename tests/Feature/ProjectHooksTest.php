@@ -20,7 +20,7 @@ it('adds hooks keeping empty objects and user settings', function () {
     expect($json)->toContain('"env": {}')
         ->and(json_decode($json, true)['permissions']['allow'])->toBe(['Bash'])
         ->and(array_keys(json_decode($json, true)['hooks']))->toEqualCanonicalizing(['UserPromptSubmit', 'SessionEnd', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop'])
-        ->and(json_decode($json, true)['hooks']['PreToolUse'][0]['matcher'])->toBe('AskUserQuestion');
+        ->and(json_decode($json, true)['hooks']['PreToolUse'][0]['matcher'])->toBe('');
 });
 
 it('does not rewrite the file when hooks are already there', function () {
@@ -38,4 +38,14 @@ it('refuses to overwrite invalid json', function () {
 
     expect(fn () => app(ProjectOnboardingService::class)->installHooks($this->dir))->toThrow(RuntimeException::class);
     expect(file_get_contents($this->file))->toBe('{"env": {},}');
+});
+
+it('atualiza o matcher antigo do PreToolUse pra todas as ferramentas', function () {
+    $hook = ['type' => 'command', 'command' => 'php /x/scripts/cockpit-hook.php'];
+    file_put_contents($this->file, json_encode(['hooks' => ['PreToolUse' => [['matcher' => 'AskUserQuestion', 'hooks' => [$hook]]]]]));
+
+    app(ProjectOnboardingService::class)->installHooks($this->dir);
+
+    $pre = json_decode(file_get_contents($this->file), true)['hooks']['PreToolUse'];
+    expect($pre)->toHaveCount(1)->and($pre[0]['matcher'])->toBe('');
 });

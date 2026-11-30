@@ -33,6 +33,7 @@ class StoreAgentEventRequest extends FormRequest
                 AgentSession::STATUS_IDLE,
             ])],
             'summary' => ['nullable', 'string'],
+            'activity' => ['nullable', 'string', 'max:200'],
             'files_changed' => ['nullable', 'array'],
             'files_changed.*' => ['string'],
         ];

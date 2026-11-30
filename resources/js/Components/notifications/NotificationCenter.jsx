@@ -2,12 +2,13 @@ import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
 import { STATUS_LABEL, applySessionUpdate, findFolder } from '@/Components/sidebar/spaces';
 import * as Popover from '@radix-ui/react-popover';
 import { router } from '@inertiajs/react';
+import { getJson, xsrfHeader } from '@/lib/http';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { clearNotifications, markAllRead, markRead, pushNotification, useNotifications } from './store';
 
 // Status que merecem aviso: agente terminou (revisar) ou parou pedindo algo.
 const NOTIFY = {
-    awaiting_review: 'terminou — aguardando revisão',
+    awaiting_review: 'terminou',
     needs_input: 'está com dúvida',
 };
 
@@ -67,6 +68,11 @@ export function useAgentFeed(initialSpaces, currentId) {
                 summary: event.agent_session?.summary ?? null,
                 read: watching,
             });
+
+            // Terminou com você olhando: já foi visto, volta pra ocioso.
+            if (watching && status === 'awaiting_review') {
+                getJson(route('projects.seen', event.project_id), { method: 'POST', headers: xsrfHeader() }).catch(() => {});
+            }
 
             // Toast sim em toda aba; notificação do sistema só da aba que gravou.
             if (watching) return;

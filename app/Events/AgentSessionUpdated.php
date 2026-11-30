@@ -78,6 +78,7 @@ class AgentSessionUpdated implements ShouldBroadcastNow
                 'id' => $this->agentSession->id,
                 'status' => $this->agentSession->status,
                 'summary' => $this->agentSession->summary,
+                'activity' => $this->agentSession->activity,
                 'files_changed' => $this->agentSession->files_changed,
                 'started_at' => $this->agentSession->started_at,
                 'finished_at' => $this->agentSession->finished_at,

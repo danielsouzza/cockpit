@@ -140,13 +140,12 @@ class ProjectOnboardingService
         $settings->hooks ??= new stdClass;
         $changed = false;
 
-        // Evento => matcher (null = evento sem matcher). PreToolUse só
-        // pro AskUserQuestion: o resto não muda status e não vale um
-        // processo php por chamada de ferramenta.
+        // Evento => matcher (null = evento sem matcher). PreToolUse em
+        // toda ferramenta: alimenta a atividade ao vivo ("Editando x").
         $events = [
             'UserPromptSubmit' => null,
             'SessionEnd' => null,
-            'PreToolUse' => 'AskUserQuestion',
+            'PreToolUse' => '',
             'PostToolUse' => '',
             'Notification' => '',
             'Stop' => '',
@@ -156,6 +155,14 @@ class ProjectOnboardingService
             $entries = $settings->hooks->{$event} ?? [];
 
             if ($this->hasHook($entries)) {
+                // Matcher antigo (ex.: PreToolUse só AskUserQuestion) → atual.
+                foreach ($entries as $entry) {
+                    if ($matcher !== null && ($entry->matcher ?? null) !== $matcher && $this->hasHook([$entry])) {
+                        $entry->matcher = $matcher;
+                        $changed = true;
+                    }
+                }
+
                 continue;
             }
 

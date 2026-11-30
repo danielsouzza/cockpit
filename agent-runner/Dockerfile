@@ -20,6 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     php-cli \
     php-curl \
+    php-mbstring \
     sox \
     libsox-fmt-pulse \
     && rm -rf /var/lib/apt/lists/*

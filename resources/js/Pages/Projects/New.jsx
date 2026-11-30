@@ -668,7 +668,7 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
                         </AccordionItem>
                     )}
 
-                    {!genericCompose && !byClaude && (
+                    {!genericCompose && !byClaude && !(data.source === 'template' && template?.stack === 'node') && (
                     <AccordionItem value="banco">
                         <AccordionTrigger>
                             <SectionTitle

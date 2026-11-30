@@ -33,6 +33,7 @@ class AgentSession extends Model
         'prompt',
         'status',
         'summary',
+        'activity',
         'files_changed',
         'started_at',
         'finished_at',

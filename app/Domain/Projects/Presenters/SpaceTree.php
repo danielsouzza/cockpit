@@ -3,6 +3,7 @@
 namespace App\Domain\Projects\Presenters;
 
 use App\Domain\Agents\Services\SessionLiveness;
+use App\Domain\Projects\Services\ProjectDockerService;
 use App\Models\Project;
 use Illuminate\Support\Collection;
 
@@ -15,7 +16,10 @@ use Illuminate\Support\Collection;
  */
 class SpaceTree
 {
-    public function __construct(private SessionLiveness $liveness) {}
+    /** @var array<string, true>|null */
+    private ?array $running = null;
+
+    public function __construct(private SessionLiveness $liveness, private ProjectDockerService $docker) {}
 
     /**
      * @return Collection<int, array<string, mixed>>
@@ -25,6 +29,7 @@ class SpaceTree
         // Antes de ler os status: derruba pra ocioso o que não tem mais
         // processo vivo no agent-runner.
         $this->liveness->reconcile();
+        $this->running = null;
 
         return Project::query()
             ->whereNull('parent_project_id')
@@ -47,6 +52,9 @@ class SpaceTree
             'is_worktree' => $project->is_worktree,
             'status' => $project->latestSession?->status ?? 'idle',
             'summary' => $project->latestSession?->summary,
+            'activity' => $project->latestSession?->activity,
+            // Containers de pé? false = "Parado" quando o agente está ocioso.
+            'online' => isset(($this->running ??= $this->docker->runningPaths())[rtrim($project->path, '/')]),
             'updated_at' => $project->latestSession?->updated_at,
             'instances' => $project->relationLoaded('instances')
                 ? $project->instances->sortBy('name')->values()->map(fn (Project $instance) => $this->present($instance))

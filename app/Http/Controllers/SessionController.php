@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Projects\Services\ProjectDockerService;
 use App\Domain\Projects\Services\WorktreeInstanceService;
+use App\Events\AgentSessionUpdated;
 use App\Http\Requests\StoreSessionRequest;
 use App\Models\AgentSession;
 use App\Models\Integration;
@@ -35,7 +36,7 @@ class SessionController extends Controller
 
     public function show(Project $project): Response
     {
-        $agentSession = $project->agentSessions()->latest('id')->first();
+        $agentSession = $this->markSeen($project);
 
         return Inertia::render('Projects/Terminal', [
             'project' => fn () => [
@@ -140,6 +141,30 @@ class SessionController extends Controller
      * `agent-runner` decide `--resume` sozinho a partir do
      * `claude_session_id` já salvo.
      */
+    /** Terminou com você olhando: já foi visto, volta pra ocioso. */
+    public function seen(Project $project): JsonResponse
+    {
+        $this->markSeen($project);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * "Aguardando revisão" = terminou e você ainda não viu. Abrir o
+     * espaço conta como ver.
+     */
+    private function markSeen(Project $project): ?AgentSession
+    {
+        $session = $project->agentSessions()->latest('id')->first();
+
+        if ($session?->status === AgentSession::STATUS_AWAITING_REVIEW) {
+            $session->update(['status' => AgentSession::STATUS_IDLE]);
+            AgentSessionUpdated::broadcastFor($session->setRelation('project', $project));
+        }
+
+        return $session;
+    }
+
     public function start(StoreSessionRequest $request, Project $project): RedirectResponse
     {
         $agentSession = $project->agentSessions()->latest('id')->first();
