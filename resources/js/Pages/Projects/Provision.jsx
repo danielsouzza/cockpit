@@ -132,7 +132,7 @@ export default function Provision({ provision: initial }) {
                             <span className={meta.tag}>{meta.label}</span>
                         </div>
                         <p className="page-subtitle mono">
-                            {provision.source === 'template' ? `template ${provision.template}` : provision.repository} → {provision.path}
+                            {provision.source === 'template' ? `template ${provision.template}` : provision.source === 'ai' ? 'com IA' : provision.repository} → {provision.path}
                         </p>
                     </div>
                     <div className="segmented">

@@ -24,7 +24,11 @@ class StoreProvisionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'source' => ['required', Rule::in(['template', 'github'])],
+            'source' => ['required', Rule::in(['template', 'github', 'ai'])],
+            // "Com IA": o que criar + serviços do Cockpit escolhidos (vazio = Claude decide).
+            'prompt' => ['required_if:source,ai', 'nullable', 'string', 'max:4000'],
+            'ai_services' => ['nullable', 'array'],
+            'ai_services.*' => ['integer', Rule::exists('services', 'id')],
             'template' => ['required_if:source,template', 'nullable', 'string', Rule::in(array_column(app(TemplateCatalog::class)->all(), 'slug'))],
             // owner/repo ou URL — vira argumento do git: sem "-" na frente.
             'repository' => ['required_if:source,github', 'nullable', 'string', 'max:255', 'not_regex:/^-/'],
@@ -33,7 +37,7 @@ class StoreProvisionRequest extends FormRequest
             // Nome da pasta dentro de projects_dir (= slug/subdomínio).
             'folder' => ['required', 'string', 'max:50', 'regex:/^[a-z0-9][a-z0-9_-]*$/'],
             // id de um serviço de banco, ou sqlite / none (mantém o .env).
-            'database' => ['required', function ($attribute, $value, $fail) {
+            'database' => ['required_unless:source,ai', 'nullable', function ($attribute, $value, $fail) {
                 if (! in_array($value, ['sqlite', 'none'], true) && ! Service::whereIn('type', ServiceCatalog::ofCategory('database'))->whereKey($value)->exists()) {
                     $fail('Banco inválido.');
                 }
@@ -67,6 +71,7 @@ class StoreProvisionRequest extends FormRequest
     {
         return [
             'node_command.required_if' => 'Informe o comando que sobe o projeto.',
+            'prompt.required_if' => 'Descreva o projeto que o Claude vai criar.',
             'compose_file.regex' => 'Arquivo compose precisa estar na raiz do repositório (.yml/.yaml).',
             'env.*.*.key.regex' => 'Nome de variável inválido.',
             'folder.regex' => 'Use só minúsculas, números, - e _ (vira o subdomínio .localhost).',

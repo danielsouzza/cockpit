@@ -55,6 +55,13 @@ class ProjectProvisioner
         try {
             $this->guardPath($path);
 
+            if ($provision->source === 'ai') {
+                $createdDir = true;
+                $this->createWithAi($run, $provision, $path);
+
+                return;
+            }
+
             if ($provision->source === 'template') {
                 $template = $this->templates->find($provision->template);
                 $run->step("Criando a partir do template {$template['name']}");
@@ -208,6 +215,35 @@ class ProjectProvisioner
             $run->flush();
             $provision->update(['status' => 'failed', 'error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * "Com IA": pasta vazia + git, registra e entrega pro Claude criar o
+     * projeto no terminal (SetupSession::create). O resto acontece lá.
+     */
+    private function createWithAi(ProvisionRun $run, ProjectProvision $provision, string $path): void
+    {
+        $run->step('Pasta e git');
+        File::ensureDirectoryExists($path);
+        $run->run(['git', '-C', $path, 'init', '-b', 'main'], env: $this->gitEnv());
+        LocalFiles::exclude($path, [...LocalFiles::IGNORES, '.env']);
+
+        $run->step('Registrando no Cockpit');
+        $project = $this->onboarding->register($provision->name, $provision->slug, $path);
+
+        $run->step('Abrindo o Claude pra criar o projeto');
+        $services = Service::whereIn('id', (array) $provision->option('services', []))->get()->all();
+        foreach ($services as $service) {
+            $this->services->link($project, $service);
+        }
+        $github = $provision->option('github.create')
+            ? ['owner' => $provision->option('github.owner'), 'private' => (bool) $provision->option('github.private', true)]
+            : null;
+        $this->setup->create($project, (string) $provision->option('prompt'), $services, $github);
+
+        $run->info("\n✓ Pronto — o Claude está criando o projeto no terminal do espaço.");
+        $run->flush();
+        $provision->update(['status' => 'succeeded', 'step' => 'Pronto', 'project_id' => $project->id]);
     }
 
     private function guardPath(string $path): void

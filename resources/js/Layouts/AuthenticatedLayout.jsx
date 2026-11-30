@@ -183,8 +183,8 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
                         <kbd className="kbd">Ctrl K</kbd>
                     </button>
                     {totalActive > 0 && (
-                        <span className="topbar-live" title="Agentes ativos agora">
-                            <span className="status-dot" data-status="running" /> {totalActive} ativo{totalActive > 1 ? 's' : ''}
+                        <span className="topbar-live" title="Agentes em execução agora">
+                            <span className="status-dot" data-status="running" /> {totalActive} em execução
                         </span>
                     )}
                     <NotificationBell />

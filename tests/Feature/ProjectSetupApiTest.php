@@ -98,3 +98,16 @@ it('sessão já viva recebe o prompt digitado', function () {
 
     Http::assertSent(fn ($request) => str_ends_with($request->url(), '/input') && str_contains($request['data'], 'MCP cockpit'));
 });
+
+it('prompt de criação leva descrição, serviços escolhidos e GitHub', function () {
+    $pg = Service::create(['type' => 'postgres', 'name' => 'postgres', 'version' => '16', 'container' => 'cockpit-postgres', 'credentials' => ['password' => 'p']]);
+
+    $session = app(SetupSession::class)->create($this->project, "Loja em Angular\ncom FastAPI", [$pg], ['owner' => 'acme', 'private' => true]);
+
+    expect($session->permission_mode)->toBe('acceptEdits');
+    Http::assertSent(fn ($request) => str_ends_with($request->url(), '/spawn')
+        && str_contains($request['initial_prompt'], '«Loja em Angular com FastAPI»')
+        && str_contains($request['initial_prompt'], 'postgres (PostgreSQL)')
+        && str_contains($request['initial_prompt'], 'gh repo create acme/rota --private --source . --push')
+        && ! str_contains($request['initial_prompt'], "\n"));
+});

@@ -10,7 +10,7 @@
  *   UserPromptSubmit -> "running"          (turn started), activity "Pensando…"
  *   PreToolUse        -> "needs_input" for AskUserQuestion (Claude is
  *                        asking you something); any other tool: "running"
- *                        + activity ("Editando App.vue", "Rodando: npm test")
+ *                        + activity ("Editando", "Rodando comando")
  *   PostToolUse       -> "running"          (a tool finished: back to work
  *                        after a permission/question), plus the file a
  *                        Write/Edit/MultiEdit/NotebookEdit just touched
@@ -123,32 +123,22 @@ function buildPreToolUseEvent(array $payload): array
         return ['status' => 'needs_input'];
     }
 
-    return ['status' => 'running', 'activity' => describeTool($tool, (array) ($payload['tool_input'] ?? []))];
+    return ['status' => 'running', 'activity' => describeTool($tool)];
 }
 
-/** Linha curta do que a ferramenta vai fazer — o "status" ao vivo. */
-function describeTool(string $tool, array $input): string
+/** Estado curto do que o Claude está fazendo — sem detalhe (comando, arquivo). */
+function describeTool(string $tool): string
 {
-    $file = fn () => basename((string) ($input['file_path'] ?? $input['notebook_path'] ?? $input['path'] ?? ''));
-    $short = fn (string $text, int $max = 60) => mb_strlen($text) > $max ? mb_substr($text, 0, $max - 1).'…' : $text;
-
-    $text = match ($tool) {
-        'Read' => 'Lendo '.$file(),
-        'Edit', 'MultiEdit', 'NotebookEdit' => 'Editando '.$file(),
-        'Write' => 'Escrevendo '.$file(),
-        'Bash' => 'Rodando: '.$short(trim(strtok((string) ($input['command'] ?? ''), "\n"))),
-        'Grep' => 'Buscando "'.$short((string) ($input['pattern'] ?? ''), 40).'"',
-        'Glob' => 'Procurando arquivos',
-        'WebFetch' => 'Lendo '.(parse_url((string) ($input['url'] ?? ''), PHP_URL_HOST) ?: 'página'),
-        'WebSearch' => 'Pesquisando "'.$short((string) ($input['query'] ?? ''), 40).'"',
-        'Task', 'Agent' => 'Subagente: '.$short((string) ($input['description'] ?? 'trabalhando'), 50),
-        'TodoWrite' => 'Organizando tarefas',
-        default => str_starts_with($tool, 'mcp__')
-            ? implode(': ', array_slice(explode('__', $tool), 1, 2))
-            : $tool,
+    return match ($tool) {
+        'Read', 'Glob' => 'Lendo o código',
+        'Grep' => 'Buscando no código',
+        'Edit', 'MultiEdit', 'NotebookEdit', 'Write' => 'Editando',
+        'Bash' => 'Rodando comando',
+        'WebFetch', 'WebSearch' => 'Pesquisando',
+        'Task', 'Agent' => 'Com subagente',
+        'TodoWrite' => 'Planejando',
+        default => str_starts_with($tool, 'mcp__') ? 'Usando '.explode('__', $tool)[1] : 'Trabalhando',
     };
-
-    return mb_substr(trim($text) ?: $tool, 0, 200);
 }
 
 /**

@@ -54,6 +54,8 @@ class ProjectSetupController extends Controller
             'web' => ['required', 'string', 'max:63', 'regex:'.ComposeStack::SERVICE_NAME],
             'port' => ['required', 'integer', 'between:1,65535'],
             'env' => ['nullable', 'array'],
+            'connect' => ['nullable', 'array'],
+            'connect.*' => ['string', 'max:63', 'regex:'.ComposeStack::SERVICE_NAME],
         ]);
 
         $env = [];
@@ -63,7 +65,7 @@ class ProjectSetupController extends Controller
             }
         }
 
-        return $this->respond($request, fn ($project) => ['output' => $this->tools->configureCompose($project, $data['file'], $data['web'], (int) $data['port'], $env)]);
+        return $this->respond($request, fn ($project) => ['output' => $this->tools->configureCompose($project, $data['file'], $data['web'], (int) $data['port'], $env, $data['connect'] ?? [])]);
     }
 
     public function env(Request $request): JsonResponse

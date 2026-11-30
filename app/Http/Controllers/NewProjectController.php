@@ -51,7 +51,9 @@ class NewProjectController extends Controller
             'slug' => $request->slug(),
             'path' => $request->path(),
             'options' => [
-                'database' => $data['database'],
+                'database' => $data['database'] ?? 'none',
+                'prompt' => $data['source'] === 'ai' ? $data['prompt'] : null,
+                'services' => $data['source'] === 'ai' ? array_map('intval', $data['ai_services'] ?? []) : [],
                 'redis' => $data['redis'] ?? null,
                 'mail' => $data['mail'] ?? null,
                 'migrate' => $request->boolean('migrate', true),
@@ -67,7 +69,7 @@ class NewProjectController extends Controller
                 // Front/Node sem compose de dev (ver NodeStack).
                 'node' => $request->nodePreset(),
                 'github' => [
-                    'create' => $data['source'] === 'template' && $request->boolean('github_create'),
+                    'create' => in_array($data['source'], ['template', 'ai'], true) && $request->boolean('github_create'),
                     'owner' => $data['github_owner'] ?? null,
                     'private' => $request->boolean('github_private', true),
                 ],
@@ -166,7 +168,7 @@ class NewProjectController extends Controller
             'step' => $provision->step,
             'error' => $provision->error,
             'project_id' => $provision->project_id,
-            'claude' => (bool) $provision->option('claude'),
+            'claude' => $provision->source === 'ai' || (bool) $provision->option('claude'),
             'url' => "http://{$provision->slug}.localhost",
             'log' => substr($log, max(0, $offset)),
             'log_length' => strlen($log),

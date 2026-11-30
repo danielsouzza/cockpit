@@ -107,3 +107,10 @@ it('gera override: tira portas do host, Traefik na entrada, variáveis escapadas
         ->not->toContain('postgres:')
         ->toEndWith("networks:\n  proxy:\n    external: true\n");
 });
+
+it('liga serviços extras na rede da infra sem Traefik', function () {
+    $yaml = ComposeStack::override(ticketzServices(), 'frontend', 80, 'loja', [], 'proxy', ['backend']);
+
+    expect($yaml)->toContain("  backend:\n    ports: !reset []\n    networks:\n      - ticketz\n      - proxy\n")
+        ->and(substr_count($yaml, 'traefik.enable=true'))->toBe(1);
+});

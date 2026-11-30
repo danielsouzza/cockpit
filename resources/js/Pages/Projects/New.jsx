@@ -55,8 +55,9 @@ function FieldError({ message }) {
 
 function SourceTabs({ value, onChange }) {
     const tabs = [
-        { value: 'template', label: 'A partir de template' },
         { value: 'github', label: 'Clonar do GitHub' },
+        { value: 'ai', label: 'Com IA' },
+        { value: 'template', label: 'A partir de template' },
     ];
 
     return (
@@ -428,6 +429,30 @@ function ComposeSection({ inspect, data, setData, errors, host }) {
     );
 }
 
+// "Com IA": serviços do Cockpit que o Claude deve usar (nenhum = ele decide).
+function AiServices({ services, value, onChange }) {
+    const all = [...(services.database ?? []), ...(services.cache ?? []), ...(services.mail ?? [])];
+    const toggle = (id) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id]);
+
+    return (
+        <div className="field">
+            <label>Serviços</label>
+            <div className="row" style={{ gap: '14px', flexWrap: 'wrap' }}>
+                {all.map((s) => (
+                    <label key={s.id} className="check">
+                        <input type="checkbox" checked={value.includes(s.id)} onChange={() => toggle(s.id)} />
+                        {s.name} <span className="muted">({s.label})</span>
+                    </label>
+                ))}
+            </div>
+            <p className="form-hint" style={{ margin: '6px 0 0' }}>
+                {value.length ? `${value.length} escolhido${value.length > 1 ? 's' : ''}` : 'Nenhum marcado: o Claude decide'}
+                {' · '}<Link href={route('services.index')}>Instalar serviços</Link>
+            </p>
+        </div>
+    );
+}
+
 function SectionTitle({ step, title, summary }) {
     return (
         <>
@@ -454,7 +479,7 @@ function ServiceSelect({ label, options = [], value, onChange, error }) {
 export default function New({ templates, projectsDir, githubConnected, recent, services = {} }) {
     const databases = databaseOptions(services);
     const { data, setData, post, processing, errors } = useForm({
-        source: 'template',
+        source: 'github',
         template: templates[0]?.slug ?? '',
         repository: '',
         branch: '',
@@ -478,6 +503,8 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
         node_command: '',
         node_port: '',
         claude: true,
+        prompt: '',
+        ai_services: [],
     });
     const [folderTouched, setFolderTouched] = useState(false);
     const [inspect, setInspect] = useState({ loading: false, error: null, data: null });
@@ -559,7 +586,7 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
     // automática usa o detectado e os serviços padrão, o Claude ajusta.
     const byClaude = data.source === 'github' && data.claude;
     const canSubmit = data.name.trim() && data.folder.trim()
-        && (data.source === 'template' ? data.template : data.repository.trim() && !inspect.loading)
+        && (data.source === 'ai' ? data.prompt.trim() : data.source === 'template' ? data.template : data.repository.trim() && !inspect.loading)
         && (byClaude || !genericCompose || (data.runtime === 'node'
             ? data.node_port && (data.node_kind === 'static' || data.node_command.trim())
             : !data.compose_file || (data.web_service && data.web_port)));
@@ -570,7 +597,9 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
             : data.compose_file ? `${data.compose_file} · ${data.web_service || '…'}:${data.web_port || '…'}`
                 : inspect.data ? 'sem compose' : null;
 
-    const originSummary = data.source === 'template'
+    const originSummary = data.source === 'ai'
+        ? (data.prompt.trim() ? data.prompt.trim().slice(0, 60) : 'descreva o projeto')
+        : data.source === 'template'
         ? template?.name
         : data.repository.trim() ? `${data.repository}${data.branch ? ` @ ${data.branch}` : ''}` : 'escolha um repositório';
     const githubSummary = data.github_create
@@ -599,7 +628,20 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
                         </AccordionTrigger>
                         <AccordionContent>
                             <SourceTabs value={data.source} onChange={(source) => setData('source', source)} />
-                            {data.source === 'template' ? (
+                            {data.source === 'ai' ? (
+                                <div className="stack" style={{ gap: '14px' }}>
+                                    <div className="field">
+                                        <label>O que criar</label>
+                                        <textarea
+                                            className="input" rows={5} value={data.prompt}
+                                            onChange={(e) => setData('prompt', e.target.value)}
+                                            placeholder="Ex.: loja com Angular no front, API em FastAPI e Postgres; login e catálogo de produtos"
+                                        />
+                                        <FieldError message={errors.prompt} />
+                                    </div>
+                                    <AiServices services={services} value={data.ai_services} onChange={(v) => setData('ai_services', v)} />
+                                </div>
+                            ) : data.source === 'template' ? (
                                 <>
                                     <TemplatePicker templates={templates} value={data.template} onChange={(slug) => setData('template', slug)} />
                                     <FieldError message={errors.template} />
@@ -668,7 +710,7 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
                         </AccordionItem>
                     )}
 
-                    {!genericCompose && !byClaude && !(data.source === 'template' && template?.stack === 'node') && (
+                    {!genericCompose && !byClaude && data.source !== 'ai' && !(data.source === 'template' && template?.stack === 'node') && (
                     <AccordionItem value="banco">
                         <AccordionTrigger>
                             <SectionTitle
@@ -716,10 +758,10 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
                     </AccordionItem>
                     )}
 
-                    {data.source === 'template' && (
+                    {(data.source === 'template' || data.source === 'ai') && (
                         <AccordionItem value="github">
                             <AccordionTrigger>
-                                <SectionTitle step={4} title="Repositório no GitHub" summary={githubConnected ? githubSummary : 'GitHub não conectado'} />
+                                <SectionTitle step={data.source === 'ai' || (data.source === 'template' && template?.stack === 'node') ? 3 : 4} title="Repositório no GitHub" summary={githubConnected ? githubSummary : 'GitHub não conectado'} />
                             </AccordionTrigger>
                             <AccordionContent>
                                 <div className="stack">
@@ -770,7 +812,7 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
                     )}
                     <Link href={route('dashboard')} className="btn btn-secondary">Cancelar</Link>
                     <button type="submit" className="btn btn-primary" disabled={processing || !canSubmit}>
-                        {processing ? <Spinner /> : data.source === 'template' ? 'Criar espaço' : 'Clonar e configurar'}
+                        {processing ? <Spinner /> : data.source === 'github' ? 'Clonar e configurar' : data.source === 'ai' ? 'Criar com IA' : 'Criar espaço'}
                     </button>
                 </div>
 

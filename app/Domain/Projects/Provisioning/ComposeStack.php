@@ -256,7 +256,10 @@ class ComposeStack
     /**
      * @param  array<string, array<string, string>>  $env  serviço → KEY → valor (pode ter {host})
      */
-    public function setup(ProvisionRun $run, string $path, string $slug, string $file, string $web, int $port, array $env, bool $replace = false): void
+    /**
+     * @param  array<int, string>  $connect  outros serviços que entram na rede da infra (API/worker que usam banco/redis do Cockpit)
+     */
+    public function setup(ProvisionRun $run, string $path, string $slug, string $file, string $web, int $port, array $env, bool $replace = false, array $connect = []): void
     {
         if (! is_file("{$path}/{$file}")) {
             throw new RuntimeException("{$file} não existe no repositório.");
@@ -277,7 +280,13 @@ class ComposeStack
         $host = "{$slug}.localhost";
         $env = array_map(fn ($vars) => array_map(fn ($v) => str_replace(self::HOST, $host, (string) $v), $vars), $env);
 
-        file_put_contents("{$path}/".self::OVERRIDE, self::override($services, $web, $port, $slug, $env, config('cockpit.infra.network')));
+        foreach ($connect as $name) {
+            if (! isset($services[$name])) {
+                throw new RuntimeException("Serviço {$name} não existe em {$file}.");
+            }
+        }
+
+        file_put_contents("{$path}/".self::OVERRIDE, self::override($services, $web, $port, $slug, $env, config('cockpit.infra.network'), $connect));
 
         // Sempre explícito: sem COMPOSE_FILE o compose escolhe sozinho
         // (compose.yaml antes de docker-compose.yml, compose.override.yml
@@ -304,10 +313,11 @@ class ComposeStack
 
     /**
      * @param  array<string, array<string, string>>  $env
+     * @param  array<int, string>  $connect
      */
-    public static function override(array $services, string $web, int $port, string $slug, array $env, string $network): string
+    public static function override(array $services, string $web, int $port, string $slug, array $env, string $network, array $connect = []): string
     {
-        $names = array_values(array_unique([$web, ...array_keys(array_filter($services, fn ($s) => ! empty($s['ports']))), ...array_keys($env)]));
+        $names = array_values(array_unique([$web, ...array_keys(array_filter($services, fn ($s) => ! empty($s['ports']))), ...array_keys($env), ...$connect]));
         $y = "# Gerado pelo Cockpit — local (.git/info/exclude), nunca commitado.\nservices:\n";
 
         foreach ($names as $name) {
@@ -323,6 +333,9 @@ class ComposeStack
 
             if ($name === $web) {
                 $y .= self::traefikYaml($services[$web], $slug, $port, $network);
+            } elseif (in_array($name, $connect, true)) {
+                $networks = array_values(array_unique([...array_keys($services[$name]['networks'] ?? ['default' => null]), $network]));
+                $y .= "    networks:\n".implode('', array_map(fn ($n) => "      - {$n}\n", $networks));
             }
 
             if (! empty($env[$name])) {

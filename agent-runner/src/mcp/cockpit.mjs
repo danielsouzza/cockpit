@@ -97,6 +97,10 @@ server.registerTool(
             web: z.string().describe("Serviço que o browser acessa"),
             port: z.number().int().describe("Porta em que esse serviço escuta DENTRO do container"),
             env: z.record(z.record(z.string())).optional().describe("{ serviço: { VAR: valor } }; {host} vira <slug>.localhost"),
+            connect: z
+                .array(z.string())
+                .optional()
+                .describe("Outros serviços (API, worker) que precisam alcançar banco/redis do Cockpit — entram na rede da infra"),
         },
     },
     (args) => call("POST", "compose", args),

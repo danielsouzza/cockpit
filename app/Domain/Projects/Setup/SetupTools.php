@@ -90,11 +90,14 @@ class SetupTools
         return $run->output();
     }
 
-    /** @param  array<string, array<string, string>>  $env */
-    public function configureCompose(Project $project, string $file, string $web, int $port, array $env): string
+    /**
+     * @param  array<string, array<string, string>>  $env
+     * @param  array<int, string>  $connect
+     */
+    public function configureCompose(Project $project, string $file, string $web, int $port, array $env, array $connect = []): string
     {
         $run = new ProvisionRun;
-        $this->compose->setup($run, $project->path, $project->slug, $file, $web, $port, $env, replace: true);
+        $this->compose->setup($run, $project->path, $project->slug, $file, $web, $port, $env, replace: true, connect: $connect);
 
         return $run->output();
     }
