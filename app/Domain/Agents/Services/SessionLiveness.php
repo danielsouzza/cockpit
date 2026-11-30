@@ -59,6 +59,11 @@ class SessionLiveness
             ]));
     }
 
+    public function isLive(AgentSession $agentSession): bool
+    {
+        return in_array((string) $agentSession->id, $this->liveIds() ?? [], true);
+    }
+
     /**
      * null = não deu pra saber (resposta inesperada) — não mexe em nada.
      * Runner fora do ar = nenhum `claude` rodando, então lista vazia.

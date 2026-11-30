@@ -7,6 +7,7 @@ use App\Events\AgentSessionUpdated;
 use App\Models\AgentSession;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use Throwable;
 
 /**
@@ -33,7 +34,24 @@ class DispatchSessionService
      */
     public function spawn(AgentSession $agentSession, ?string $initialPrompt = null): AgentSession
     {
+        $this->ensureSpawned($agentSession, $initialPrompt);
+
+        return $agentSession;
+    }
+
+    /**
+     * Same as spawn(), but tells the caller what agent-runner did:
+     * "spawned" (fresh process), "already_running", or null when it
+     * couldn't be reached / refused.
+     *
+     * $trustFolder: pre-accept Claude Code's "trust this folder?" dialog.
+     * Only for spawns nobody is watching (the voice assistant) — typed
+     * input would otherwise land in that dialog and exit `claude`.
+     */
+    public function ensureSpawned(AgentSession $agentSession, ?string $initialPrompt = null, bool $trustFolder = false): ?string
+    {
         $agentSession->load('project');
+        $status = null;
         $token = config('cockpit.hook_token');
 
         // Sem hook = sem status no Cockpit. Garante antes de subir o
@@ -53,6 +71,7 @@ class DispatchSessionService
                     'resume_session_id' => $agentSession->claude_session_id,
                     'permission_mode' => $agentSession->permission_mode,
                     'initial_prompt' => $initialPrompt,
+                    'trust_folder' => $trustFolder,
                 ]);
 
             $data = $response->successful() ? $response->json() : null;
@@ -66,6 +85,8 @@ class DispatchSessionService
                 $agentSession->update(['transcript_path' => $data['transcript_path']]);
             }
 
+            $status = $data['status'] ?? null;
+
             if (! $response->successful()) {
                 Log::warning('agent-runner refused to spawn.', ['status' => $response->status(), 'body' => $response->body()]);
             }
@@ -75,7 +96,56 @@ class DispatchSessionService
 
         AgentSessionUpdated::broadcastFor($agentSession->fresh('project'));
 
-        return $agentSession;
+        return $status;
+    }
+
+    /**
+     * Makes sure the session's terminal is up, then types $text into it
+     * and submits — used by the voice assistant, both to talk to its own
+     * session and to hand instructions to a project. A fresh process
+     * gets the same pause spawnWithPrompt() uses.
+     */
+    public function deliver(AgentSession $agentSession, string $text): bool
+    {
+        $status = $this->ensureSpawned($agentSession, trustFolder: true);
+
+        if ($status === null) {
+            return false;
+        }
+
+        if ($status === 'spawned') {
+            Sleep::for(2)->seconds();
+        }
+
+        return $this->type($agentSession, $text);
+    }
+
+    /**
+     * Text and Enter go as two writes: `claude` treats a burst of input
+     * as a paste, and a newline inside a paste is a line break, not
+     * "send".
+     */
+    public function type(AgentSession $agentSession, string $text): bool
+    {
+        try {
+            $this->input($agentSession, $text);
+            Sleep::for(150)->milliseconds();
+            $this->input($agentSession, "\r");
+
+            return true;
+        } catch (Throwable $e) {
+            Log::error('Failed to type into terminal.', ['agent_session_id' => $agentSession->id, 'error' => $e->getMessage()]);
+
+            return false;
+        }
+    }
+
+    private function input(AgentSession $agentSession, string $data): void
+    {
+        Http::withToken(config('cockpit.hook_token'))
+            ->timeout(10)
+            ->post(config('cockpit.agent_runner_url')."/sessions/{$agentSession->id}/input", ['data' => $data])
+            ->throw();
     }
 
     /**
