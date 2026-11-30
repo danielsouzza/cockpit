@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,11 +14,17 @@ class Project extends Model
 {
     use HasFactory;
 
+    public const KIND_PROJECT = 'project';
+
+    /** The voice assistant's own folder — see JarvisWorkspace. */
+    public const KIND_ASSISTANT = 'assistant';
+
     protected $fillable = [
         'team_id',
         'parent_project_id',
         'name',
         'slug',
+        'kind',
         'path',
         'branch',
         'is_worktree',
@@ -27,6 +34,21 @@ class Project extends Model
     protected $casts = [
         'is_worktree' => 'boolean',
     ];
+
+    /**
+     * Everything except the assistant. Not a global scope on purpose:
+     * hooks, spawns and relations (agentSession->project) must still
+     * find the assistant's row — only lists hide it.
+     */
+    public function scopeUserProjects(Builder $query): Builder
+    {
+        return $query->where('kind', '!=', self::KIND_ASSISTANT);
+    }
+
+    public function isAssistant(): bool
+    {
+        return $this->kind === self::KIND_ASSISTANT;
+    }
 
     public function parent(): BelongsTo
     {

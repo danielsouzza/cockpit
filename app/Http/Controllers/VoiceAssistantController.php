@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\ElevenLabsSpeech;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Browser side of the voice assistant (resources/js/jarvis): boot its
+ * terminal, hand it what the user said, and turn its replies into audio.
+ */
+class VoiceAssistantController extends Controller
+{
+    public function __construct(
+        private readonly AssistantWorkspace $assistant,
+        private readonly DispatchSessionService $dispatcher,
+    ) {}
+
+    /**
+     * Makes sure the assistant's terminal is running; returns where the
+     * dock connects to watch it.
+     */
+    public function start(): JsonResponse
+    {
+        try {
+            $session = $this->assistant->session();
+        } catch (Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 500);
+        }
+
+        // Folder Cockpit itself created — no reason to ask about trusting it.
+        $status = $this->dispatcher->ensureSpawned($session, trustFolder: true);
+
+        if ($status === null) {
+            return response()->json(['message' => 'agent-runner fora do ar — não deu pra abrir o assistente.'], 502);
+        }
+
+        return response()->json([
+            'agent_session_id' => $session->id,
+            'ws_url' => config('cockpit.agent_runner_ws_url')."/ws/sessions/{$session->id}?token=".config('cockpit.hook_token'),
+            'spawned' => $status === 'spawned',
+        ]);
+    }
+
+    public function message(Request $request): JsonResponse
+    {
+        $text = $this->text($request, 5000);
+
+        if ($text === null) {
+            return response()->json(['message' => 'Texto vazio.'], 422);
+        }
+
+        if (! $this->assistant->send($text)) {
+            return response()->json(['message' => 'Não consegui falar com o assistente (agent-runner fora do ar?).'], 502);
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * MP3 from ElevenLabs, or 204 so the browser speaks it itself.
+     */
+    public function speech(Request $request, ElevenLabsSpeech $speech): Response|JsonResponse
+    {
+        $text = $this->text($request, 2000);
+
+        if ($text === null) {
+            return response()->json(['message' => 'Texto vazio.'], 422);
+        }
+
+        if (! $speech->configured()) {
+            return response()->noContent();
+        }
+
+        try {
+            $audio = $speech->synthesize($text);
+        } catch (Throwable $e) {
+            Log::warning('ElevenLabs synthesis failed, falling back to browser voice.', ['error' => $e->getMessage()]);
+
+            return response()->noContent();
+        }
+
+        return response($audio, 200, ['Content-Type' => 'audio/mpeg', 'Cache-Control' => 'no-store']);
+    }
+
+    /**
+     * Called with fetch(), so a bad request answers JSON instead of the
+     * web routes' redirect-back-with-errors.
+     */
+    private function text(Request $request, int $max): ?string
+    {
+        $text = $request->input('text');
+
+        return is_string($text) && trim($text) !== '' ? mb_substr(trim($text), 0, $max) : null;
+    }
+}

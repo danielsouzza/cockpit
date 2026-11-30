@@ -1,0 +1,251 @@
+<?php
+
+use App\Domain\Agents\Services\SessionLiveness;
+use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Projects\Presenters\SpaceTree;
+use App\Events\AgentSessionUpdated;
+use App\Jobs\NotifyAssistant;
+use App\Models\AgentSession;
+use App\Models\Integration;
+use App\Models\Project;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
+
+beforeEach(function () {
+    $this->dir = sys_get_temp_dir().'/cockpit-assistant-'.uniqid();
+    config([
+        'cockpit.hook_token' => 'secret',
+        'cockpit.agent_runner_url' => 'http://runner',
+        'cockpit.assistant.dir' => $this->dir,
+        'cockpit.assistant.name' => 'Jarvis',
+    ]);
+    Sleep::fake();
+
+    $this->project = Project::create(['name' => 'Navegante', 'slug' => 'navegante', 'path' => '/tmp/navegante']);
+    $this->api = fn () => $this->withToken('secret');
+});
+
+afterEach(fn () => File::deleteDirectory($this->dir));
+
+describe('workspace', function () {
+    it('monta a pasta do assistente: persona, MCP, permissões e hooks', function () {
+        $project = app(AssistantWorkspace::class)->ensure();
+
+        $settings = json_decode(file_get_contents($this->dir.'/.claude/settings.json'), true);
+        $mcp = json_decode(file_get_contents($this->dir.'/.mcp.json'), true);
+
+        expect($project->kind)->toBe(Project::KIND_ASSISTANT)
+            ->and($project->path)->toBe($this->dir)
+            ->and(file_get_contents($this->dir.'/CLAUDE.md'))->toContain('Você é Jarvis')
+            ->and($mcp['mcpServers']['projects']['args'])->toBe(['/app/src/mcp/projects.mjs'])
+            ->and($settings['permissions']['allow'])->toBe(['mcp__projects'])
+            ->and($settings['permissions']['deny'])->toContain('Bash', 'Edit', 'Write', 'mcp__cockpit')
+            // Negar Read também impediria o Claude Code de carregar o CLAUDE.md (persona).
+            ->and($settings['permissions']['deny'])->not->toContain('Read')
+            ->and($settings['enableAllProjectMcpServers'])->toBeTrue()
+            ->and(array_keys($settings['hooks']))->toContain('Stop', 'UserPromptSubmit');
+    });
+
+    it('é idempotente e não apaga a persona editada', function () {
+        app(AssistantWorkspace::class)->ensure();
+        file_put_contents($this->dir.'/CLAUDE.md', 'minha persona');
+        $settings = file_get_contents($this->dir.'/.claude/settings.json');
+
+        app(AssistantWorkspace::class)->ensure();
+
+        expect(Project::where('kind', Project::KIND_ASSISTANT)->count())->toBe(1)
+            ->and(file_get_contents($this->dir.'/CLAUDE.md'))->toBe('minha persona')
+            ->and(file_get_contents($this->dir.'/.claude/settings.json'))->toBe($settings);
+    });
+
+    it('fica fora das listas de projetos', function () {
+        Http::fake(['runner/sessions' => Http::response(['live' => []])]);
+        app(AssistantWorkspace::class)->ensure();
+
+        expect(app(SpaceTree::class)->all()->pluck('name')->all())->toBe(['Navegante']);
+    });
+});
+
+describe('api do MCP', function () {
+    it('exige o token', function () {
+        $this->getJson('/api/assistant/projects')->assertUnauthorized();
+    });
+
+    it('lista os projetos sem o assistente', function () {
+        Http::fake(['runner/sessions' => Http::response(['live' => []])]);
+        app(AssistantWorkspace::class)->ensure();
+        AgentSession::create(['project_id' => $this->project->id, 'status' => 'awaiting_review', 'summary' => 'corrige o login']);
+
+        ($this->api)()->getJson('/api/assistant/projects')
+            ->assertOk()
+            ->assertJsonCount(1, 'projects')
+            ->assertJsonPath('projects.0.name', 'Navegante')
+            ->assertJsonPath('projects.0.status', 'awaiting_review')
+            ->assertJsonPath('projects.0.last_prompt', 'corrige o login');
+    });
+
+    it('mostra a última resposta, mas não o próprio assistente', function () {
+        AgentSession::create(['project_id' => $this->project->id, 'status' => 'awaiting_review', 'last_message' => 'Pronto, corrigi.']);
+        $assistant = app(AssistantWorkspace::class)->ensure();
+
+        ($this->api)()->getJson("/api/assistant/projects/{$this->project->id}")->assertJsonPath('last_message', 'Pronto, corrigi.');
+        ($this->api)()->getJson("/api/assistant/projects/{$assistant->id}")->assertNotFound();
+    });
+
+    it('abre o terminal, digita a instrução, envia e marca a sessão', function () {
+        Http::fake([
+            'runner/sessions/*/spawn' => Http::response(['status' => 'spawned', 'transcript_path' => '/log']),
+            'runner/sessions/*/input' => Http::response(['ok' => true]),
+        ]);
+
+        ($this->api)()->postJson("/api/assistant/projects/{$this->project->id}/instructions", ['text' => 'roda os testes'])
+            ->assertOk()
+            ->assertJson(['ok' => true, 'queued' => false]);
+
+        $inputs = collect(Http::recorded())
+            ->map(fn ($pair) => $pair[0])
+            ->filter(fn (Request $r) => str_ends_with($r->url(), '/input'))
+            ->map(fn (Request $r) => $r['data'])
+            ->values()
+            ->all();
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/spawn') && $r['trust_folder'] === true);
+        expect($inputs)->toBe(['roda os testes', "\r"])
+            ->and($this->project->agentSessions()->first()->dispatched_by_assistant)->toBeTrue();
+        Sleep::assertSlept(fn ($duration) => $duration->totalSeconds === 2.0);
+    });
+
+    it('avisa quando o projeto estava ocupado', function () {
+        Http::fake(['runner/*' => Http::response(['status' => 'already_running', 'ok' => true])]);
+        AgentSession::create(['project_id' => $this->project->id, 'status' => 'running']);
+
+        ($this->api)()->postJson("/api/assistant/projects/{$this->project->id}/instructions", ['text' => 'e o README'])
+            ->assertJson(['queued' => true]);
+    });
+
+    it('agent-runner fora do ar vira 502', function () {
+        Http::fake(['runner/*' => Http::response('', 500)]);
+
+        ($this->api)()->postJson("/api/assistant/projects/{$this->project->id}/instructions", ['text' => 'x'])->assertStatus(502);
+    });
+});
+
+describe('retorno pro assistente', function () {
+    beforeEach(function () {
+        Queue::fake();
+        $this->session = AgentSession::create(['project_id' => $this->project->id, 'claude_session_id' => 'abc', 'status' => 'running']);
+        $this->event = fn (array $data) => ($this->api)()->postJson('/api/agent-events', [
+            'project_path' => '/tmp/navegante',
+            'session_id' => 'abc',
+            ...$data,
+        ]);
+    });
+
+    it('guarda a última resposta do turno', function () {
+        ($this->event)(['status' => 'awaiting_review', 'last_message' => 'Corrigi o login.'])->assertCreated();
+
+        expect($this->session->fresh()->last_message)->toBe('Corrigi o login.');
+    });
+
+    it('avisa uma vez quando termina o que o assistente mandou', function () {
+        $this->session->update(['dispatched_by_assistant' => true]);
+
+        ($this->event)(['status' => 'awaiting_review', 'last_message' => 'Feito.']);
+        ($this->event)(['status' => 'awaiting_review']);
+
+        Queue::assertPushed(NotifyAssistant::class, 1);
+        expect($this->session->fresh()->dispatched_by_assistant)->toBeFalse();
+    });
+
+    it('não avisa turno que o assistente não mandou', function () {
+        ($this->event)(['status' => 'awaiting_review']);
+
+        Queue::assertNotPushed(NotifyAssistant::class);
+    });
+
+    it('avisa quando começa a esperar o usuário, sem repetir', function () {
+        ($this->event)(['status' => 'needs_input']);
+        ($this->event)(['status' => 'needs_input']);
+
+        Queue::assertPushed(NotifyAssistant::class, fn ($job) => $job->status === 'needs_input');
+        Queue::assertPushed(NotifyAssistant::class, 1);
+    });
+
+    it('o aviso conta o projeto e o essencial da resposta', function () {
+        $this->session->update(['last_message' => "Corrigi o login.\n\nTestes passando."]);
+
+        expect(NotifyAssistant::message($this->session->fresh('project'), 'awaiting_review'))
+            ->toStartWith('[Cockpit] O projeto Navegante terminou')
+            ->toContain('«Corrigi o login. Testes passando.»')
+            ->and(NotifyAssistant::message($this->session->fresh('project'), 'needs_input'))
+            ->toContain('esperando o usuário');
+    });
+
+    it('só digita no assistente se ele estiver rodando', function () {
+        $assistant = app(AssistantWorkspace::class)->session();
+        $live = [];
+        Http::fake([
+            'runner/sessions' => function () use (&$live) {
+                return Http::response(['live' => $live]);
+            },
+            'runner/*' => Http::response(['status' => 'already_running']),
+        ]);
+        $notify = fn () => (new NotifyAssistant($this->session->id, 'needs_input'))->handle(app(AssistantWorkspace::class), app(SessionLiveness::class));
+
+        $notify();
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/input'));
+
+        $live = [(string) $assistant->id];
+        $notify();
+        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input" && str_starts_with($r['data'], '[Cockpit]'));
+    });
+
+    it('só o assistente leva a última resposta no broadcast', function () {
+        $assistant = app(AssistantWorkspace::class)->session();
+
+        expect((new AgentSessionUpdated($assistant, 'Mandei pro Navegante.'))->broadcastWith())
+            ->toMatchArray(['is_assistant' => true, 'last_message' => 'Mandei pro Navegante.'])
+            ->and((new AgentSessionUpdated($this->session, 'segredo'))->broadcastWith())
+            ->toMatchArray(['is_assistant' => false, 'last_message' => null]);
+    });
+});
+
+describe('voz', function () {
+    it('sem ElevenLabs, o navegador fala (204)', function () {
+        $this->postJson('/assistant/speech', ['text' => 'Olá'])->assertNoContent();
+    });
+
+    it('com ElevenLabs, devolve o mp3', function () {
+        Integration::create(['driver' => 'elevenlabs', 'name' => 'ElevenLabs', 'credentials' => 'sk_test']);
+        Http::fake(['api.elevenlabs.io/*' => Http::response('MP3DATA', 200, ['Content-Type' => 'audio/mpeg'])]);
+
+        $this->post('/assistant/speech', ['text' => 'Olá'])
+            ->assertOk()
+            ->assertHeader('Content-Type', 'audio/mpeg');
+
+        Http::assertSent(fn (Request $r) => $r->hasHeader('xi-api-key', 'sk_test') && $r['text'] === 'Olá' && str_contains($r->url(), '/text-to-speech/'));
+    });
+
+    it('ElevenLabs falhando cai pra voz do navegador', function () {
+        Integration::create(['driver' => 'elevenlabs', 'name' => 'ElevenLabs', 'credentials' => 'sk_test']);
+        Http::fake(['api.elevenlabs.io/*' => Http::response('quota', 429)]);
+
+        $this->postJson('/assistant/speech', ['text' => 'Olá'])->assertNoContent();
+    });
+
+    it('exige texto', function () {
+        $this->postJson('/assistant/speech', [])->assertUnprocessable();
+    });
+
+    it('a fala do usuário vai pro terminal do assistente', function () {
+        Http::fake(['runner/*' => Http::response(['status' => 'already_running', 'ok' => true])]);
+
+        $this->postJson('/assistant/message', ['text' => ' no Navegante, roda os testes '])->assertOk();
+
+        $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
+        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input" && $r['data'] === 'no Navegante, roda os testes');
+    });
+});

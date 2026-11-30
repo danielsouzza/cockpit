@@ -23,6 +23,9 @@ services:
       - ${COCKPIT_HOST_HOME}/.cockpit/traefik:${COCKPIT_HOST_HOME}/.cockpit/traefik
       # GitHub token for the embedded editor — see GitHubEditorAuthService.
       - ${COCKPIT_HOST_HOME}/.cockpit/github:${COCKPIT_HOST_HOME}/.cockpit/github
+      # Voice assistant's own folder — see AssistantWorkspace. agent-runner
+      # sees it through its ~/.cockpit mount.
+      - ${COCKPIT_HOST_HOME}/.cockpit/jarvis:${COCKPIT_HOST_HOME}/.cockpit/jarvis
       # Initial commits of new projects use your git identity.
       - ${COCKPIT_HOST_HOME}/.gitconfig:${COCKPIT_HOST_HOME}/.gitconfig:ro
     # Reverb (8080 inside). Browsers reach it through Traefik

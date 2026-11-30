@@ -91,7 +91,7 @@ class ServiceAdoption
         $byContainer = Service::all()->keyBy('container');
         $linked = 0;
 
-        foreach (Project::all() as $project) {
+        foreach (Project::query()->userProjects()->get() as $project) {
             $env = self::parseEnv((string) @file_get_contents("{$project->path}/.env"));
 
             foreach (['DB_HOST', 'REDIS_HOST', 'MAIL_HOST'] as $key) {

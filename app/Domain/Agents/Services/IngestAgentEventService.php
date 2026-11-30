@@ -4,6 +4,7 @@ namespace App\Domain\Agents\Services;
 
 use App\Domain\Agents\DTOs\AgentEventData;
 use App\Events\AgentSessionUpdated;
+use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
 use App\Models\Project;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -28,10 +29,12 @@ class IngestAgentEventService
         $isFinished = in_array($event->status, [AgentSession::STATUS_AWAITING_REVIEW, AgentSession::STATUS_NEEDS_INPUT, AgentSession::STATUS_IDLE], true);
 
         $agentSession = $this->resolveSession($project, $event->sessionId);
+        $previousStatus = $agentSession->status;
 
         $agentSession->fill(array_filter([
             'status' => $event->status,
             'summary' => $event->summary,
+            'last_message' => $event->lastMessage,
         ], fn ($value) => $value !== null));
 
         // Merged, not overwritten: PostToolUse fires once per tool call
@@ -60,9 +63,37 @@ class IngestAgentEventService
 
         $agentSession->setRelation('project', $project);
 
-        AgentSessionUpdated::broadcastFor($agentSession);
+        AgentSessionUpdated::broadcastFor($agentSession, $event->lastMessage);
+
+        $this->reportToAssistant($agentSession, $previousStatus);
 
         return $agentSession;
+    }
+
+    /**
+     * Tells the voice assistant about a project it should speak up for:
+     * a turn it dispatched just finished (once), or any project started
+     * waiting on the user. Queued — the hook that got us here must
+     * answer fast, and typing into the assistant may mean waiting on it.
+     */
+    private function reportToAssistant(AgentSession $agentSession, ?string $previousStatus): void
+    {
+        if ($agentSession->project->isAssistant()) {
+            return;
+        }
+
+        $finishedDispatched = $agentSession->status === AgentSession::STATUS_AWAITING_REVIEW && $agentSession->dispatched_by_assistant;
+        $startedWaiting = $agentSession->status === AgentSession::STATUS_NEEDS_INPUT && $previousStatus !== AgentSession::STATUS_NEEDS_INPUT;
+
+        if (! $finishedDispatched && ! $startedWaiting) {
+            return;
+        }
+
+        if ($finishedDispatched) {
+            $agentSession->update(['dispatched_by_assistant' => false]);
+        }
+
+        NotifyAssistant::dispatch($agentSession->id, $agentSession->status);
     }
 
     /**

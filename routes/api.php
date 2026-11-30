@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AgentEventController;
 use App\Http\Controllers\Api\AgentSessionExitController;
+use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\ProjectSetupController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,4 +26,9 @@ Route::middleware('cockpit.hook')->group(function () {
         Route::post('/exec', 'exec');
         Route::get('/check', 'check');
     });
+
+    // Voice assistant's MCP `projects` (agent-runner/src/mcp/projects.mjs).
+    Route::get('/assistant/projects', [AssistantController::class, 'index']);
+    Route::get('/assistant/projects/{project}', [AssistantController::class, 'show']);
+    Route::post('/assistant/projects/{project}/instructions', [AssistantController::class, 'instruct']);
 });

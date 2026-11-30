@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Assistant\ElevenLabsSpeech;
 use App\Domain\Integrations\Services\GitHubEditorAuthService;
 use App\Models\Integration;
 use Illuminate\Http\JsonResponse;
@@ -21,9 +22,13 @@ class IntegrationController extends Controller
     private const AVAILABLE_DRIVERS = [
         'clickup' => 'ClickUp',
         'github' => 'GitHub',
+        'elevenlabs' => 'ElevenLabs',
     ];
 
-    public function __construct(private readonly GitHubEditorAuthService $github) {}
+    public function __construct(
+        private readonly GitHubEditorAuthService $github,
+        private readonly ElevenLabsSpeech $elevenLabs,
+    ) {}
 
     public function index(): Response
     {
@@ -59,9 +64,11 @@ class IntegrationController extends Controller
         // usado depois pra filtrar "só minhas tarefas" (ou, no GitHub,
         // só mostra com qual conta o editor tá logado).
         try {
-            $userId = $integration->driver === 'github'
-                ? $this->github->login($data['token'])
-                : $integration->driver()->currentUserId();
+            $userId = match ($integration->driver) {
+                'github' => $this->github->login($data['token']),
+                'elevenlabs' => $this->elevenLabs->currentUserId($data['token']),
+                default => $integration->driver()->currentUserId(),
+            };
 
             $integration->update(['external_user_id' => $userId]);
         } catch (\Throwable $e) {

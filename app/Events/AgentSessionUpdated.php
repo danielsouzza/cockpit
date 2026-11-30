@@ -22,7 +22,12 @@ class AgentSessionUpdated implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
-    public function __construct(public AgentSession $agentSession) {}
+    /**
+     * $lastMessage: the turn's final message, only when this event comes
+     * from the Stop hook that carried it. Broadcast for the assistant's
+     * own session only — it's what the browser speaks.
+     */
+    public function __construct(public AgentSession $agentSession, public ?string $lastMessage = null) {}
 
     /**
      * Broadcast without letting a Reverb hiccup take down the caller.
@@ -33,10 +38,10 @@ class AgentSessionUpdated implements ShouldBroadcastNow
      * this runs; a missed push just means the UI catches up on next
      * reload instead of instantly.
      */
-    public static function broadcastFor(AgentSession $agentSession): void
+    public static function broadcastFor(AgentSession $agentSession, ?string $lastMessage = null): void
     {
         try {
-            broadcast(new self($agentSession));
+            broadcast(new self($agentSession, $lastMessage));
         } catch (Throwable $e) {
             Log::warning('AgentSessionUpdated broadcast failed, continuing without it.', [
                 'agent_session_id' => $agentSession->id,
@@ -66,8 +71,11 @@ class AgentSessionUpdated implements ShouldBroadcastNow
     public function broadcastWith(): array
     {
         $this->agentSession->loadMissing('project.parent');
+        $isAssistant = $this->agentSession->project->isAssistant();
 
         return [
+            'is_assistant' => $isAssistant,
+            'last_message' => $isAssistant ? $this->lastMessage : null,
             'project_id' => $this->agentSession->project_id,
             'project_slug' => $this->agentSession->project->slug,
             'project_name' => $this->agentSession->project->name,
