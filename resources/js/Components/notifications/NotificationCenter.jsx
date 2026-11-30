@@ -151,7 +151,7 @@ export function NotificationBell() {
 
                     {permission === 'default' && (
                         <button type="button" className="notif-permission" onClick={askPermission}>
-                            Ativar avisos do navegador — saber quando um agente termina mesmo com a aba em segundo plano
+                            Ativar avisos do navegador
                         </button>
                     )}
 
