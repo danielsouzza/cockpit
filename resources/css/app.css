@@ -929,3 +929,16 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .voice-tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; color: var(--color-neutral-400); background: color-mix(in srgb, var(--color-text) 6%, transparent); white-space: nowrap; }
 .voice-play { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: none; background: color-mix(in srgb, var(--color-text) 6%, transparent); color: var(--color-text); cursor: pointer; }
 .voice-play:hover { background: var(--color-accent); color: #fff; }
+
+/* — Configurações: contas do Claude — */
+.account-list { display: flex; flex-direction: column; border: 1px solid var(--color-divider); border-radius: var(--radius-md); }
+.account-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--color-divider); }
+.account-row:last-child { border-bottom: none; }
+.account-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.account-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.account-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 160px; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--color-divider); background: transparent; color: var(--color-neutral-400); font: inherit; font-size: 12px; cursor: pointer; }
+.account-chip:hover { color: var(--color-text); border-color: color-mix(in srgb, var(--color-text) 20%, transparent); }
+/* — aviso de conta do Claude no limite (trocou / sem conta livre) — */
+.status-dot[data-status="account_switched"] { background: var(--color-accent); }
+.status-dot[data-status="account_limited"] { background: #e0a86a; }
+.toast[data-status="account_limited"] { border-left-color: #e0a86a; }

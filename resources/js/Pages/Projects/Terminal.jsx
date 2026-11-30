@@ -8,6 +8,7 @@ import { branchOptions, localName as toLocal } from '@/Components/workspace/bran
 import ContainerLogs from '@/Components/workspace/ContainerLogs';
 import EnvironmentPanel from '@/Components/workspace/EnvironmentPanel';
 import FrontPicker from '@/Components/workspace/FrontPicker';
+import AccountPicker from '@/Components/workspace/AccountPicker';
 import ProjectActionsMenu from '@/Components/workspace/ProjectActionsMenu';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { getJson, xsrfHeader } from '@/lib/http';
@@ -841,8 +842,12 @@ export default function Terminal({
     integrations,
     workBoards,
     codeServerUrl,
+    claudeAccounts = [],
+    claudeAccount,
 }) {
     const [agentSession, setAgentSession] = useState(initialAgentSession);
+    // Troca de conta sobe outro `claude` na mesma sessão: remonta o terminal.
+    const [reconnect, setReconnect] = useState(0);
     const [terminalState, setTerminalState] = useState('connecting'); // connecting | not_running | exited
     const [newInstanceOpen, setNewInstanceOpen] = useState(false);
     const [pullRequestOpen, setPullRequestOpen] = useState(false);
@@ -950,12 +955,17 @@ export default function Terminal({
         document.addEventListener('mouseup', onUp);
     };
 
+    // Conecta só depois que o servidor subiu o `claude`: conectar antes
+    // dava "sem processo" e exigia um segundo clique em Reconectar.
     const startTerminal = () => {
-        setTerminalState('connecting');
         setStartingTerminal(true);
         router.post(route('sessions.start', project.id), {}, {
             preserveScroll: true,
-            onFinish: () => setStartingTerminal(false),
+            onFinish: () => {
+                setStartingTerminal(false);
+                setTerminalState('connecting');
+                setReconnect((n) => n + 1);
+            },
         });
     };
 
@@ -1069,6 +1079,12 @@ export default function Terminal({
                                         <div className="term-head">
                                             <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 500 }}>claude</span>
                                             <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                {claudeAccount && claudeAccounts.length > 1 && (
+                                                    <AccountPicker
+                                                        project={project} accounts={claudeAccounts} current={claudeAccount}
+                                                        onSwitched={() => { setTerminalState('connecting'); setReconnect((n) => n + 1); }}
+                                                    />
+                                                )}
                                                 {notConnected && (
                                                     <button type="button" className="btn btn-secondary btn-sm" onClick={startTerminal} disabled={startingTerminal}>
                                                         {startingTerminal ? <Spinner /> : 'Reconectar'}
@@ -1080,7 +1096,7 @@ export default function Terminal({
                                         <div className="term-body">
                                             {wsUrl && !notConnected && (
                                                 <TerminalView
-                                                    key={`${agentSession.id}-${wsUrl}`}
+                                                    key={`${agentSession.id}-${wsUrl}-${reconnect}`}
                                                     wsUrl={wsUrl}
                                                     agentRunnerHttpUrl={agentRunnerHttpUrl}
                                                     hookToken={hookToken}

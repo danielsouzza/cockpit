@@ -1,6 +1,7 @@
 import Spinner from '@/Components/Spinner';
+import Terminal from '@/Components/Terminal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { getJson } from '@/lib/http';
+import { getJson, xsrfHeader } from '@/lib/http';
 import { speak, stopSpeaking } from '@/jarvis/speak';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
@@ -71,6 +72,161 @@ function useBrowserVoices() {
     }, []);
 
     return voices;
+}
+
+// Contas do Claude Code: várias logadas, uma principal; login num terminal aqui mesmo.
+function ClaudeAccountsSection() {
+    const [accounts, setAccounts] = useState(null);
+    const [auto, setAuto] = useState(false);
+    const [error, setError] = useState(null);
+    const [login, setLogin] = useState(null); // { accountId, wsUrl }
+    const [newName, setNewName] = useState('');
+    const [busy, setBusy] = useState(null);
+    const [confirmRemove, setConfirmRemove] = useState(null);
+
+    const call = (url, method = 'POST', body) => getJson(url, {
+        method,
+        headers: { ...xsrfHeader(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+
+    const load = () => getJson(route('claude-accounts.index'))
+        .then((res) => { setAccounts(res.accounts); setAuto(res.auto_switch); return res.accounts; })
+        .catch((e) => setError(e.message));
+
+    useEffect(() => { load(); }, []);
+
+    // Login aberto: confere a cada 3s se aquela conta já entrou.
+    useEffect(() => {
+        if (!login) return undefined;
+        const timer = setInterval(() => {
+            load().then((list) => {
+                if (list?.find((a) => a.id === login.accountId)?.logged_in) closeLogin();
+            });
+        }, 3000);
+        return () => clearInterval(timer);
+    }, [login]);
+
+    const act = async (key, fn) => {
+        setBusy(key);
+        setError(null);
+        try {
+            await fn();
+        } catch (e) {
+            setError(e.message);
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    const openLogin = (account) => act(`login-${account.id}`, async () => {
+        const res = await call(route('claude-accounts.login', account.id));
+        setLogin({ accountId: account.id, wsUrl: res.ws_url });
+    });
+
+    const closeLogin = () => {
+        if (login) call(route('claude-accounts.login.stop', login.accountId)).catch(() => {});
+        setLogin(null);
+        load();
+    };
+
+    const add = (e) => {
+        e.preventDefault();
+        act('add', async () => {
+            const res = await call(route('claude-accounts.store'), 'POST', { name: newName.trim() });
+            setNewName('');
+            await load();
+            setLogin({ accountId: res.account_id, wsUrl: res.ws_url });
+        });
+    };
+
+    const makePrimary = (account) => act(`primary-${account.id}`, async () => setAccounts((await call(route('claude-accounts.primary', account.id))).accounts));
+    const remove = (account) => act(`remove-${account.id}`, async () => {
+        setAccounts((await call(route('claude-accounts.destroy', account.id), 'DELETE')).accounts);
+        setConfirmRemove(null);
+    });
+
+    const loginAccount = login && accounts?.find((a) => a.id === login.accountId);
+
+    const toggleAuto = (enabled) => act('auto', async () => {
+        setAuto(enabled);
+        const res = await call(route('claude-accounts.auto'), 'PUT', { enabled });
+        setAuto(res.auto_switch);
+    });
+
+    const hour = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+    return (
+        <section className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div>
+                <h2 className="card-title" style={{ margin: 0 }}>Contas do Claude</h2>
+                <p className="muted" style={{ margin: '4px 0 0', fontSize: '13px' }}>A principal é usada pelo assistente e pelos projetos sem conta própria.</p>
+            </div>
+
+            {accounts === null ? (
+                <div className="row muted" style={{ gap: '8px', fontSize: '13px' }}><Spinner /> Carregando contas…</div>
+            ) : (
+                <div className="account-list">
+                    {accounts.map((a) => (
+                        <div key={a.id} className="account-row">
+                            <span className="status-dot" data-status={a.logged_in ? 'idle' : 'stopped'} title={a.logged_in ? 'Logada' : 'Sem login'} />
+                            <span className="account-info">
+                                <span className="row" style={{ gap: '8px' }}>
+                                    <strong>{a.name}</strong>
+                                    {a.is_primary && <span className="tag tag-accent">Principal</span>}
+                                    {a.limited_until && <span className="tag tag-neutral" title="Bateu no limite de uso">No limite até {hour(a.limited_until)}</span>}
+                                </span>
+                                <span className="muted truncate-1" style={{ fontSize: '12px' }}>
+                                    {a.logged_in === null ? 'agent-runner fora do ar' : a.logged_in ? [a.email, a.organization].filter(Boolean).join(' · ') || 'Logada' : 'Sem login'}
+                                </span>
+                            </span>
+                            <span className="account-actions">
+                                {!a.logged_in && (
+                                    <button type="button" className="btn btn-primary btn-sm" disabled={busy === `login-${a.id}`} onClick={() => openLogin(a)}>Entrar</button>
+                                )}
+                                {!a.is_primary && a.logged_in && (
+                                    <button type="button" className="btn btn-secondary btn-sm" disabled={busy === `primary-${a.id}`} onClick={() => makePrimary(a)}>Tornar principal</button>
+                                )}
+                                {!a.is_primary && !a.is_default && (confirmRemove === a.id ? (
+                                    <button type="button" className="btn btn-ghost-danger btn-sm" disabled={busy === `remove-${a.id}`} onClick={() => remove(a)}>Confirmar remoção</button>
+                                ) : (
+                                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmRemove(a.id)}>Remover</button>
+                                ))}
+                            </span>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {login && (
+                <div className="panel">
+                    <div className="panel-body row" style={{ justifyContent: 'space-between' }}>
+                        <span>Entrando em <strong>{loginAccount?.name ?? 'conta'}</strong>: digite <code>/login</code> se não pedir sozinho.</span>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={closeLogin}>Fechar</button>
+                    </div>
+                    <div style={{ height: '380px', overflow: 'hidden' }}>
+                        <Terminal key={login.wsUrl} wsUrl={login.wsUrl} onExit={closeLogin} onNotRunning={closeLogin} />
+                    </div>
+                </div>
+            )}
+
+            <label className="check">
+                <input type="checkbox" checked={auto} disabled={busy === 'auto'} onChange={(e) => toggleAuto(e.target.checked)} />
+                Trocar de conta automaticamente quando um projeto bater no limite
+            </label>
+
+            <form onSubmit={add} className="row" style={{ gap: '8px' }}>
+                <input
+                    id="claude-account-name" className="input" maxLength={40} placeholder="Nome da conta (ex.: Empresa)"
+                    value={newName} onChange={(e) => setNewName(e.target.value)} style={{ flex: 1, minWidth: 0 }}
+                />
+                <button type="submit" className="btn btn-secondary" disabled={!newName.trim() || busy === 'add'}>
+                    {busy === 'add' ? <Spinner /> : 'Adicionar conta'}
+                </button>
+            </form>
+            {error && <p className="form-error" style={{ margin: 0 }}>{error}</p>}
+        </section>
+    );
 }
 
 function AssistantSection() {
@@ -201,6 +357,7 @@ export default function Settings({ voice, providers }) {
                     </div>
                 </header>
                 <div className="stack" style={{ gap: '16px' }}>
+                    <ClaudeAccountsSection />
                     <AssistantSection />
                     <VoiceSection voice={voice} providers={providers} />
                 </div>

@@ -10,6 +10,8 @@ import { clearNotifications, markAllRead, markRead, pushNotification, useNotific
 const NOTIFY = {
     awaiting_review: 'terminou',
     needs_input: 'está com dúvida',
+    account_switched: 'trocou de conta do Claude',
+    account_limited: 'bateu no limite da conta do Claude',
 };
 
 function timeAgo(iso) {
@@ -96,8 +98,30 @@ export function useAgentFeed(initialSpaces, currentId) {
             }
         };
 
+        // Conta do Claude no limite: trocou sozinha (ou não tinha outra livre).
+        const onLimited = (event) => {
+            const found = findFolder(spacesRef.current, event.project_id);
+            const at = event.resets_at ? new Date(event.resets_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
+            const status = event.to ? 'account_switched' : 'account_limited';
+            const n = pushNotification({
+                key: `${event.project_id}:${status}:${event.resets_at}`,
+                projectId: event.project_id,
+                spaceName: found?.space.name ?? event.project_name,
+                where: found && found.folder.id !== found.space.id ? found.folder.branch || found.folder.name : 'principal',
+                status,
+                summary: event.to ? `${event.from} no limite → ${event.to}` : `${event.from}${at ? ` · libera às ${at}` : ''}`,
+                read: false,
+            });
+            setToasts((t) => [n, ...t].slice(0, 4));
+            window.setTimeout(() => dismissToast(n.id), 12000);
+        };
+
         channel.listen('.agent-session.updated', onUpdated);
-        return () => channel.stopListening('.agent-session.updated', onUpdated);
+        channel.listen('.claude-account.limited', onLimited);
+        return () => {
+            channel.stopListening('.agent-session.updated', onUpdated);
+            channel.stopListening('.claude-account.limited', onLimited);
+        };
     }, [dismissToast]);
 
     return { spaces, toasts, dismissToast };
@@ -166,7 +190,7 @@ export function NotificationBell() {
                                     <SpaceAvatar name={n.spaceName} size={22} />
                                     <span className="notif-text">
                                         <span className="notif-title">{n.spaceName} <span className="toast-where">· {n.where}</span></span>
-                                        <span className="notif-body">{STATUS_LABEL[n.status]}{n.summary ? ` — ${n.summary}` : ''}</span>
+                                        <span className="notif-body">{STATUS_LABEL[n.status] ?? NOTIFY[n.status]}{n.summary ? ` — ${n.summary}` : ''}</span>
                                     </span>
                                     <span className="notif-time">{timeAgo(n.at)}</span>
                                 </button>

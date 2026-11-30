@@ -1,0 +1,97 @@
+/**
+ * Contas do Claude: cada conta extra é uma pasta de configuração própria
+ * (`CLAUDE_CONFIG_DIR=~/.cockpit/accounts/<slug>`), com login
+ * (.credentials.json) e .claude.json só dela. A conta "default" é a
+ * ~/.claude de sempre — sem variável nenhuma, igual ao Claude do host.
+ *
+ * O que não é da conta fica compartilhado por symlink com ~/.claude:
+ * as conversas (projects/ — trocar de conta e dar --resume continua a
+ * mesma conversa), settings, CLAUDE.md global, comandos, agentes,
+ * skills e plugins.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const HOME_CLAUDE = path.join(os.homedir(), ".claude");
+const ACCOUNTS_DIR = path.join(os.homedir(), ".cockpit", "accounts");
+const SHARED = ["projects", "settings.json", "CLAUDE.md", "commands", "agents", "skills", "plugins"];
+
+export const DEFAULT_ACCOUNT = "default";
+
+function validSlug(slug) {
+    return typeof slug === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(slug);
+}
+
+/** Pasta de config da conta, ou null pra default (~/.claude). */
+export function accountConfigDir(slug) {
+    if (!slug || slug === DEFAULT_ACCOUNT) return null;
+    if (!validSlug(slug)) throw new Error(`Conta inválida: ${slug}`);
+    return path.join(ACCOUNTS_DIR, slug);
+}
+
+/** Cria a pasta da conta e liga o que é compartilhado. Idempotente. */
+export function ensureAccountDir(slug) {
+    const dir = accountConfigDir(slug);
+    if (!dir) return null;
+
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(path.join(HOME_CLAUDE, "projects"), { recursive: true });
+
+    for (const name of SHARED) {
+        const target = path.join(HOME_CLAUDE, name);
+        const link = path.join(dir, name);
+        if (!fs.existsSync(target)) continue;
+
+        try {
+            const stat = fs.lstatSync(link);
+            if (stat.isSymbolicLink()) continue;
+            // Algo real no lugar (ex.: projects/ criado pelo claude antes do
+            // link): só troca se estiver vazio, nunca apaga conteúdo.
+            if (stat.isDirectory() && fs.readdirSync(link).length === 0) fs.rmdirSync(link);
+            else continue;
+        } catch {
+            // não existe: cria o link abaixo
+        }
+
+        fs.symlinkSync(target, link);
+    }
+
+    return dir;
+}
+
+/** Logado? + quem (e-mail/organização) — lido dos arquivos da conta. */
+export function accountStatus(slug) {
+    const dir = accountConfigDir(slug);
+    const credentials = path.join(dir ?? HOME_CLAUDE, ".credentials.json");
+    // A default guarda .claude.json na home; as outras, dentro da pasta.
+    const config = dir ? path.join(dir, ".claude.json") : path.join(os.homedir(), ".claude.json");
+
+    let loggedIn = false;
+    try {
+        loggedIn = fs.statSync(credentials).size > 0;
+    } catch {
+        loggedIn = false;
+    }
+
+    let account = null;
+    try {
+        account = JSON.parse(fs.readFileSync(config, "utf8")).oauthAccount ?? null;
+    } catch {
+        account = null;
+    }
+
+    return {
+        logged_in: loggedIn,
+        email: account?.emailAddress ?? null,
+        organization: account?.organizationName ?? null,
+    };
+}
+
+/** Apaga a pasta de uma conta extra (só dentro de ~/.cockpit/accounts). */
+export function removeAccountDir(slug) {
+    const dir = accountConfigDir(slug);
+    if (!dir || path.dirname(dir) !== ACCOUNTS_DIR) return;
+    // Symlinks são removidos como links: o conteúdo compartilhado fica.
+    fs.rmSync(dir, { recursive: true, force: true });
+}

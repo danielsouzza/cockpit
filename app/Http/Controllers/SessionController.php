@@ -8,6 +8,7 @@ use App\Domain\Projects\Services\WorktreeInstanceService;
 use App\Events\AgentSessionUpdated;
 use App\Http\Requests\StoreSessionRequest;
 use App\Models\AgentSession;
+use App\Models\ClaudeAccount;
 use App\Models\Integration;
 use App\Models\Project;
 use Illuminate\Http\JsonResponse;
@@ -58,6 +59,13 @@ class SessionController extends Controller
             // branch switcher (instances have the latter too).
             'baseBranches' => fn () => $this->worktrees->baseBranches($project),
             'permissionModes' => AgentSession::PERMISSION_MODES,
+            // Conta do Claude: lista curta (sem consultar login) + a do projeto.
+            'claudeAccounts' => fn () => ClaudeAccount::query()->orderByDesc('is_primary')->orderBy('name')->get(['id', 'name', 'is_primary']),
+            'claudeAccount' => fn () => [
+                'fixed_id' => $project->claude_account_id,
+                'effective_id' => $project->claudeAccount()->id,
+                'session_id' => $project->agentSessions()->latest('id')->value('claude_account_id'),
+            ],
             'agentRunnerWsUrl' => config('cockpit.agent_runner_ws_url'),
             'hookToken' => config('cockpit.hook_token'),
             'codeServerUrl' => config('cockpit.code_server_url'),

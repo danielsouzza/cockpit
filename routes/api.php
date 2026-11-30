@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AgentEventController;
 use App\Http\Controllers\Api\AgentSessionExitController;
+use App\Http\Controllers\Api\AgentSessionLimitController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\ProjectSetupController;
 use Illuminate\Support\Facades\Route;
@@ -9,6 +10,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('cockpit.hook')->group(function () {
     Route::post('/agent-events', [AgentEventController::class, 'store']);
     Route::post('/agent-sessions/{agentSession}/exited', AgentSessionExitController::class);
+    Route::post('/agent-sessions/{agentSession}/limit', AgentSessionLimitController::class);
 
     // MCP `cockpit` (agent-runner/src/mcp/cockpit.mjs): projeto pelo `path`.
     Route::prefix('setup')->controller(ProjectSetupController::class)->group(function () {

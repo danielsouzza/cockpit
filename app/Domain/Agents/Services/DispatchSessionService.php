@@ -27,14 +27,15 @@ class DispatchSessionService
      * decides whether this is a fresh spawn, a "already running, no-op"
      * (opening the WS is enough), or a `--resume` respawn after the
      * process died — see PtyRegistry.spawn() in agent-runner.
-     */
-    /**
+     *
      * $initialPrompt: vira o 1º prompt do `claude` (argumento da CLI). Se
      * o processo já estava vivo, é digitado no terminal dele.
+     * $restart: encerra o `claude` vivo desta sessão e sobe de novo com
+     * --resume — é como a conta do Claude do projeto é trocada.
      */
-    public function spawn(AgentSession $agentSession, ?string $initialPrompt = null): AgentSession
+    public function spawn(AgentSession $agentSession, ?string $initialPrompt = null, bool $restart = false): AgentSession
     {
-        $this->ensureSpawned($agentSession, $initialPrompt);
+        $this->ensureSpawned($agentSession, $initialPrompt, restart: $restart);
 
         return $agentSession;
     }
@@ -48,9 +49,10 @@ class DispatchSessionService
      * Only for spawns nobody is watching (the voice assistant) — typed
      * input would otherwise land in that dialog and exit `claude`.
      */
-    public function ensureSpawned(AgentSession $agentSession, ?string $initialPrompt = null, bool $trustFolder = false): ?string
+    public function ensureSpawned(AgentSession $agentSession, ?string $initialPrompt = null, bool $trustFolder = false, bool $restart = false): ?string
     {
         $agentSession->load('project');
+        $account = $agentSession->project->claudeAccount();
         $status = null;
         $token = config('cockpit.hook_token');
 
@@ -65,20 +67,27 @@ class DispatchSessionService
 
         try {
             $response = Http::withToken($token)
-                ->timeout(10)
+                ->timeout(20) // troca de conta espera o `claude` antigo sair
                 ->post(config('cockpit.agent_runner_url')."/sessions/{$agentSession->id}/spawn", [
                     'project_path' => $agentSession->project->path,
                     'resume_session_id' => $agentSession->claude_session_id,
                     'permission_mode' => $agentSession->permission_mode,
                     'initial_prompt' => $initialPrompt,
                     'trust_folder' => $trustFolder,
+                    // Conta do Claude do projeto (fixa ou a principal).
+                    'account' => $account->slug,
+                    'restart' => $restart,
                 ]);
 
             $data = $response->successful() ? $response->json() : null;
 
+            if ($response->successful()) {
+                $agentSession->update(['claude_account_id' => $account->id]);
+            }
+
+            // Já vivo: digita (texto e Enter separados — junto vira colagem).
             if ($initialPrompt && ($data['status'] ?? null) === 'already_running') {
-                Http::withToken($token)->timeout(10)
-                    ->post(config('cockpit.agent_runner_url')."/sessions/{$agentSession->id}/input", ['data' => $initialPrompt."\r"]);
+                $this->type($agentSession, $initialPrompt);
             }
 
             if ($data && ($data['transcript_path'] ?? null)) {

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ClaudeAccountController;
 use App\Http\Controllers\ClaudeLoginController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\IntegrationController;
@@ -82,6 +83,15 @@ Route::get('/settings', [SettingsController::class, 'index'])->name('settings.in
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');
 Route::put('/settings/assistant', [SettingsController::class, 'updateAssistant'])->name('settings.assistant.update');
 Route::get('/settings/voices', [SettingsController::class, 'voices'])->name('settings.voices');
+
+Route::get('/settings/claude-accounts', [ClaudeAccountController::class, 'index'])->name('claude-accounts.index');
+Route::post('/settings/claude-accounts', [ClaudeAccountController::class, 'store'])->name('claude-accounts.store');
+Route::put('/settings/claude-accounts/auto', [ClaudeAccountController::class, 'auto'])->name('claude-accounts.auto');
+Route::post('/settings/claude-accounts/{account}/login', [ClaudeAccountController::class, 'login'])->name('claude-accounts.login');
+Route::post('/settings/claude-accounts/{account}/login/stop', [ClaudeAccountController::class, 'stopLogin'])->name('claude-accounts.login.stop');
+Route::post('/settings/claude-accounts/{account}/primary', [ClaudeAccountController::class, 'primary'])->name('claude-accounts.primary');
+Route::delete('/settings/claude-accounts/{account}', [ClaudeAccountController::class, 'destroy'])->name('claude-accounts.destroy');
+Route::put('/projects/{project}/claude-account', [ClaudeAccountController::class, 'assign'])->name('projects.claude-account');
 
 Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');
 Route::post('/integrations', [IntegrationController::class, 'store'])->name('integrations.store');

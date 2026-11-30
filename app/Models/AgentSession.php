@@ -34,6 +34,7 @@ class AgentSession extends Model
         'status',
         'summary',
         'activity',
+        'claude_account_id',
         'last_message',
         'dispatched_by_assistant',
         'files_changed',

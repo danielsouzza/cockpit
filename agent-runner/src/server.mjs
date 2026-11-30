@@ -2,6 +2,7 @@ import express from "express";
 import http from "node:http";
 import { WebSocketServer } from "ws";
 import { loadToken } from "./token.mjs";
+import { accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
 import {
     spawnSession,
     attachClient,
@@ -10,6 +11,7 @@ import {
     savePastedImage,
     liveSessionIds,
     killSession,
+    stopSessionAndWait,
     claudeLoggedIn,
     onboardingDir,
 } from "./ptyRegistry.mjs";
@@ -27,6 +29,19 @@ function reportExit(agentSessionId) {
     fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) }).catch((err) =>
         console.warn(`[exit ${agentSessionId}] could not notify Cockpit:`, err.message),
     );
+}
+
+/** Conta bateu no limite: o Cockpit marca e, se ligado, troca a conta do projeto. */
+function reportLimit(agentSessionId, message) {
+    if (!/^\d+$/.test(agentSessionId)) return;
+
+    const url = new URL(`/api/agent-sessions/${agentSessionId}/limit`, COCKPIT_URL);
+    fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ message }),
+        signal: AbortSignal.timeout(5000),
+    }).catch((err) => console.warn(`[limit ${agentSessionId}] could not notify Cockpit:`, err.message));
 }
 
 const app = express();
@@ -91,20 +106,64 @@ app.post("/claude/login/stop", (req, res) => {
     res.json({ ok: true });
 });
 
-app.post("/sessions/:id/spawn", (req, res) => {
-    const { project_path, resume_session_id, permission_mode, initial_prompt, trust_folder } = req.body ?? {};
+// Contas do Claude (accounts.mjs). Login de cada uma num terminal próprio:
+// WS em /ws/sessions/login-<slug>.
+app.get("/accounts/:slug", (req, res) => {
+    try {
+        res.json(accountStatus(req.params.slug));
+    } catch (err) {
+        res.status(422).json({ message: err.message });
+    }
+});
+
+app.post("/accounts/:slug/login", (req, res) => {
+    try {
+        const slug = req.params.slug;
+        const configDir = ensureAccountDir(slug);
+        spawnSession({ agentSessionId: `login-${slug}`, projectPath: onboardingDir(slug), configDir });
+        res.json({ ok: true });
+    } catch (err) {
+        console.error("[account login] failed:", err);
+        res.status(err.code === "PATH_BUSY" ? 409 : 500).json({ message: err.message });
+    }
+});
+
+app.post("/accounts/:slug/login/stop", (req, res) => {
+    killSession(`login-${req.params.slug}`);
+    res.json({ ok: true });
+});
+
+app.delete("/accounts/:slug", (req, res) => {
+    try {
+        killSession(`login-${req.params.slug}`);
+        removeAccountDir(req.params.slug);
+        res.json({ ok: true });
+    } catch (err) {
+        res.status(422).json({ message: err.message });
+    }
+});
+
+app.post("/sessions/:id/spawn", async (req, res) => {
+    const { project_path, resume_session_id, permission_mode, initial_prompt, trust_folder, account, restart } = req.body ?? {};
 
     if (!project_path) {
         return res.status(422).json({ message: "project_path is required." });
     }
 
     try {
+        const configDir = account ? ensureAccountDir(account) : null;
+
+        // Troca de conta: encerra só este `claude` e sobe de novo (--resume).
+        if (restart) await stopSessionAndWait(req.params.id);
+
         const result = spawnSession({
             agentSessionId: req.params.id,
+            configDir,
             projectPath: project_path,
             resumeSessionId: resume_session_id || undefined,
             permissionMode: permission_mode || undefined,
             initialPrompt: initial_prompt || undefined,
+            onLimit: reportLimit,
             trustFolder: trust_folder === true,
             onExit: reportExit,
         });
@@ -168,7 +227,7 @@ server.on("upgrade", (req, socket, head) => {
         return;
     }
 
-    const sessionMatch = url.pathname.match(/^\/ws\/sessions\/(\d+|login)$/);
+    const sessionMatch = url.pathname.match(/^\/ws\/sessions\/(\d+|login|login-[a-z0-9-]+)$/);
     if (sessionMatch) {
         wss.handleUpgrade(req, socket, head, (ws) => {
             const agentSessionId = sessionMatch[1];

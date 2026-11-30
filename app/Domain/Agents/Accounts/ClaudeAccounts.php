@@ -1,0 +1,140 @@
+<?php
+
+namespace App\Domain\Agents\Accounts;
+
+use App\Domain\Agents\Services\DispatchSessionService;
+use App\Models\AgentSession;
+use App\Models\ClaudeAccount;
+use App\Models\Project;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Contas do Claude Code: várias logadas ao mesmo tempo, uma principal
+ * (assistente, projetos novos, quem não fixou conta) e conta por
+ * projeto. Login e pastas ficam no agent-runner (accounts.mjs); aqui só
+ * nome, principal e quem usa o quê.
+ */
+class ClaudeAccounts
+{
+    public function __construct(private DispatchSessionService $dispatcher) {}
+
+    /** @return array<int, array<string, mixed>> */
+    public function all(): array
+    {
+        ClaudeAccount::primary(); // garante a default no primeiro uso
+
+        return ClaudeAccount::query()->orderByDesc('is_primary')->orderBy('name')->get()
+            ->map(fn (ClaudeAccount $a) => [
+                'id' => $a->id,
+                'slug' => $a->slug,
+                'name' => $a->name,
+                'is_primary' => $a->is_primary,
+                'is_default' => $a->isDefault(),
+                'limited_until' => $a->isLimited() ? $a->limited_until->toIso8601String() : null,
+                ...$this->status($a),
+            ])->all();
+    }
+
+    public function create(string $name): ClaudeAccount
+    {
+        $base = Str::slug($name) ?: 'conta';
+        $slug = $base;
+        for ($i = 2; ClaudeAccount::where('slug', $slug)->exists() || $slug === ClaudeAccount::DEFAULT; $i++) {
+            $slug = "{$base}-{$i}";
+        }
+
+        return ClaudeAccount::create(['slug' => Str::limit($slug, 40, ''), 'name' => $name]);
+    }
+
+    public function startLogin(ClaudeAccount $account): void
+    {
+        $this->runner()->post("/accounts/{$account->slug}/login")->throw();
+    }
+
+    public function stopLogin(ClaudeAccount $account): void
+    {
+        $this->runner()->post("/accounts/{$account->slug}/login/stop");
+    }
+
+    public function makePrimary(ClaudeAccount $account): void
+    {
+        ClaudeAccount::query()->where('is_primary', true)->update(['is_primary' => false]);
+        $account->update(['is_primary' => true]);
+    }
+
+    public function remove(ClaudeAccount $account): void
+    {
+        if ($account->isDefault()) {
+            throw new RuntimeException('A conta atual (~/.claude) não pode ser removida.');
+        }
+        if ($account->is_primary) {
+            throw new RuntimeException('Escolha outra conta como principal antes de remover esta.');
+        }
+
+        $this->runner()->delete("/accounts/{$account->slug}");
+        $account->delete(); // projetos com ela voltam pra principal (nullOnDelete)
+    }
+
+    /**
+     * Fixa a conta do projeto (null = principal) e, se o `claude` dele
+     * está aberto, sobe de novo com a conta nova continuando a conversa.
+     * Rodando no meio de uma resposta: só com $force (interrompe) e manda
+     * "continue".
+     *
+     * @return string 'switched' | 'saved' (sem terminal aberto) | 'busy' (rodando, sem $force)
+     */
+    public function assign(Project $project, ?ClaudeAccount $account, bool $force = false): string
+    {
+        $session = $project->agentSessions()->latest('id')->first();
+        $live = $session && in_array((string) $session->id, $this->liveSessions(), true);
+        $running = $live && in_array($session->status, [AgentSession::STATUS_RUNNING, AgentSession::STATUS_NEEDS_INPUT], true);
+
+        if ($running && ! $force) {
+            return 'busy';
+        }
+
+        $project->update(['claude_account_id' => $account?->id]);
+
+        if (! $live || $session->claude_account_id === $project->fresh()->claudeAccount()->id) {
+            return $live ? 'switched' : 'saved';
+        }
+
+        $this->dispatcher->spawn($session, $running ? 'continue' : null, restart: true);
+
+        return 'switched';
+    }
+
+    /** @return array{logged_in: ?bool, email: ?string, organization: ?string} */
+    private function status(ClaudeAccount $account): array
+    {
+        try {
+            $data = $this->runner()->get("/accounts/{$account->slug}")->throw()->json();
+
+            return ['logged_in' => (bool) ($data['logged_in'] ?? false), 'email' => $data['email'] ?? null, 'organization' => $data['organization'] ?? null];
+        } catch (Throwable) {
+            return ['logged_in' => null, 'email' => null, 'organization' => null];
+        }
+    }
+
+    /** @return array<int, string> */
+    private function liveSessions(): array
+    {
+        try {
+            return array_map('strval', $this->runner()->get('/sessions')->json('live', []));
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    private function runner(): PendingRequest
+    {
+        return Http::withToken(config('cockpit.hook_token'))
+            ->baseUrl(config('cockpit.agent_runner_url'))
+            ->connectTimeout(2)
+            ->timeout(10);
+    }
+}

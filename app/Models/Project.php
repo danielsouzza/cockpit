@@ -29,6 +29,7 @@ class Project extends Model
         'branch',
         'is_worktree',
         'vite_port',
+        'claude_account_id',
     ];
 
     protected $casts = [
@@ -48,6 +49,23 @@ class Project extends Model
     public function isAssistant(): bool
     {
         return $this->kind === self::KIND_ASSISTANT;
+    }
+
+    /** Conta fixa do projeto (null = principal) — ver claudeAccount(). */
+    public function fixedClaudeAccount(): BelongsTo
+    {
+        return $this->belongsTo(ClaudeAccount::class, 'claude_account_id');
+    }
+
+    /** Conta com que o `claude` deste projeto sobe: a fixa, senão a principal. */
+    public function claudeAccount(): ClaudeAccount
+    {
+        if ($this->isAssistant()) {
+            return ClaudeAccount::primary();
+        }
+
+        // Instância (worktree) sem conta própria herda a do projeto principal.
+        return $this->fixedClaudeAccount ?? $this->parent?->fixedClaudeAccount ?? ClaudeAccount::primary();
     }
 
     public function parent(): BelongsTo

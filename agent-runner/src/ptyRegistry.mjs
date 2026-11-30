@@ -1,4 +1,5 @@
 import pty from "node-pty";
+import { confirmLimit, looksLikeLimit } from "./usageLimit.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -28,8 +29,12 @@ const pathOwners = new Map();
  * markers) so a spawned session is always a clean top-level one,
  * regardless of agent-runner's own ancestry.
  */
-function cleanEnv() {
+function cleanEnv(configDir = null) {
     const env = { ...process.env };
+    // Conta do Claude: pasta de config própria (ver accounts.mjs). Sem ela,
+    // ~/.claude — a mesma conta do Claude do host.
+    if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
+    else delete env.CLAUDE_CONFIG_DIR;
     delete env.CLAUDE_CODE_CHILD_SESSION;
     delete env.CLAUDE_CODE_ENTRYPOINT;
     delete env.CLAUDECODE;
@@ -92,6 +97,36 @@ export function killSession(agentSessionId) {
 }
 
 /**
+ * Encerra o `claude` de UMA sessão e devolve quando o processo saiu de
+ * fato (onExit limpou o registro) — os outros projetos nem percebem.
+ * Usado pra trocar a conta de um projeto e subir de novo com --resume.
+ */
+export function stopSessionAndWait(agentSessionId, timeoutMs = 8000) {
+    const key = String(agentSessionId);
+    const entry = sessions.get(key);
+    if (!entry) return Promise.resolve();
+
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+            try {
+                entry.pty.kill("SIGKILL");
+            } catch {
+                // já saiu
+            }
+            resolve();
+        }, timeoutMs);
+
+        entry.pty.onExit(() => {
+            clearTimeout(timer);
+            // onExit do spawn (registrado antes) já limpou sessions/pathOwners.
+            setImmediate(resolve);
+        });
+        // O transcript é gravado a cada mensagem — SIGTERM não perde a conversa.
+        entry.pty.kill();
+    });
+}
+
+/**
  * `claude` grava a credencial OAuth em ~/.claude/.credentials.json (Linux)
  * assim que o login termina. ANTHROPIC_API_KEY também vale.
  */
@@ -109,8 +144,9 @@ export function claudeLoggedIn() {
  * Pasta neutra pro primeiro `claude` (tema, login, confiar na pasta) —
  * fora de qualquer projeto, sem hooks do Cockpit.
  */
-export function onboardingDir() {
-    const dir = path.join(os.homedir(), ".cockpit", "onboarding");
+export function onboardingDir(account = null) {
+    // Uma pasta por conta: dois logins ao mesmo tempo não brigam pela pasta.
+    const dir = path.join(os.homedir(), ".cockpit", "onboarding", ...(account ? [account] : []));
     fs.mkdirSync(dir, { recursive: true });
     return dir;
 }
@@ -151,7 +187,7 @@ function trustFolder(projectPath) {
     }
 }
 
-export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, trustFolder: trust = false, onExit }) {
+export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, trustFolder: trust = false, configDir = null, onExit, onLimit }) {
     const key = String(agentSessionId);
     const existing = sessions.get(key);
 
@@ -183,7 +219,7 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
     if (initialPrompt) args.push(initialPrompt);
     if (canResume) args.push("--resume", resumeSessionId);
     if (permissionMode) args.push("--permission-mode", permissionMode);
-    if (projectPath !== onboardingDir()) {
+    if (!projectPath.startsWith(onboardingDir())) {
         args.push("--mcp-config", COCKPIT_MCP, "--allowedTools", "mcp__cockpit");
     }
 
@@ -195,13 +231,31 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
         cols: 100,
         rows: 30,
         cwd: projectPath,
-        env: cleanEnv(),
+        env: cleanEnv(configDir),
     });
 
-    const entry = { pty: ptyProcess, projectPath, logPath, logStream, clients: new Set(), buffer: "" };
+    const entry = { pty: ptyProcess, projectPath, logPath, logStream, clients: new Set(), buffer: "", spawnedAt: Date.now(), scan: "", lastLimit: null };
 
     ptyProcess.onData((data) => {
         entry.buffer = (entry.buffer + data).slice(-MAX_BUFFER_CHARS);
+
+        // Limite de uso da conta: o texto no terminal só dispara; o
+        // transcript confirma (ver usageLimit.mjs). Debounce: o aviso
+        // chega em vários pedaços.
+        if (onLimit) {
+            entry.scan = (entry.scan + data).slice(-4000);
+            if (!entry.limitTimer && looksLikeLimit(entry.scan)) {
+                entry.limitTimer = setTimeout(() => {
+                    entry.limitTimer = null;
+                    entry.scan = "";
+                    const hit = confirmLimit(projectPath, entry.spawnedAt);
+                    if (hit && hit.uuid !== entry.lastLimit) {
+                        entry.lastLimit = hit.uuid;
+                        onLimit(key, hit.message);
+                    }
+                }, 1500);
+            }
+        }
         logStream.write(data);
 
         const frame = JSON.stringify({ type: "data", data });
