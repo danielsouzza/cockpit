@@ -72,12 +72,18 @@ try {
         'PostToolUse' => buildPostToolUseEvent($payload),
         'Notification' => buildNotificationEvent($payload),
         'SessionEnd' => buildIdleEvent(),
-        'Stop' => buildStopEvent($cwd),
+        'Stop' => buildStopEvent($cwd, $payload),
         default => null,
     };
 
     if ($body === null) {
         exit(0); // event we don't care about — nothing to report
+    }
+
+    // Debug/tests: print what would be posted instead of posting it.
+    if (getenv('COCKPIT_HOOK_DRY_RUN')) {
+        echo json_encode(['project_path' => $projectPath, 'session_id' => $sessionId, ...$body]);
+        exit(0);
     }
 
     $token = getenv('COCKPIT_HOOK_TOKEN') ?: (is_readable(TOKEN_FILE) ? trim(file_get_contents(TOKEN_FILE)) : null);
@@ -189,12 +195,70 @@ function buildIdleEvent(): array
     ];
 }
 
-function buildStopEvent(string $cwd): array
+function buildStopEvent(string $cwd, array $payload = []): array
 {
-    return [
+    return array_filter([
         'status' => 'awaiting_review',
         'files_changed' => gitChangedFiles($cwd),
-    ];
+        'last_message' => lastAssistantMessage($payload),
+    ], fn ($value) => $value !== null);
+}
+
+/**
+ * What Claude said at the end of the turn — read by the voice assistant
+ * ("what did project X do?") and spoken when the session IS the
+ * assistant. Newer Claude Code sends it in the Stop payload; otherwise
+ * the last assistant text block in the transcript (JSONL) is used.
+ */
+function lastAssistantMessage(array $payload): ?string
+{
+    $message = $payload['last_assistant_message'] ?? null;
+
+    if (! is_string($message) || trim($message) === '') {
+        $message = lastAssistantMessageFromTranscript($payload['transcript_path'] ?? null);
+    }
+
+    if ($message === null || trim($message) === '') {
+        return null;
+    }
+
+    return mb_substr(trim($message), -8000);
+}
+
+function lastAssistantMessageFromTranscript(?string $path): ?string
+{
+    if (! $path || ! is_readable($path)) {
+        return null;
+    }
+
+    // Only the tail: transcripts grow to many MB over a long session.
+    $handle = fopen($path, 'rb');
+    $size = filesize($path);
+    fseek($handle, max(0, $size - 512 * 1024));
+    $tail = stream_get_contents($handle) ?: '';
+    fclose($handle);
+
+    foreach (array_reverse(explode("\n", $tail)) as $line) {
+        $entry = json_decode($line, true);
+
+        if (($entry['type'] ?? null) !== 'assistant') {
+            continue;
+        }
+
+        $content = $entry['message']['content'] ?? null;
+
+        if (is_string($content) && trim($content) !== '') {
+            return $content;
+        }
+
+        $texts = array_column(array_filter((array) $content, fn ($block) => ($block['type'] ?? null) === 'text'), 'text');
+
+        if ($texts !== []) {
+            return implode("\n", $texts);
+        }
+    }
+
+    return null;
 }
 
 function gitChangedFiles(string $cwd): array
