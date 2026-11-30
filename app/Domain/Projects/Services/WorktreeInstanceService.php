@@ -105,13 +105,20 @@ class WorktreeInstanceService
                 'vite_port' => $this->ports->allocate(PortAllocator::INSTANCES),
             ]));
 
-            $this->writeOverride($project->path, $instancePath, $instanceSlug, $instance->vite_port);
+            // Laravel: app + node (Vite) com porta própria. Outras stacks
+            // (NodeStack, compose genérico): o dev server fica dentro do
+            // container, atrás do Traefik — só muda o host.
+            $laravel = is_file("{$project->path}/artisan");
+
+            $this->writeOverride($project->path, $instancePath, $instanceSlug, $laravel ? $instance->vite_port : null);
             $this->copyEnvFile($project->path, $instancePath);
             $this->copyClaudeSettings($project->path, $instancePath);
             $this->copyCockpitLocalFiles($project->path, $instancePath);
 
             $this->run(['docker', 'compose', 'up', '-d', '--build'], cwd: $instancePath, timeout: 300);
-            $this->installDependencies($instancePath);
+            if ($laravel) {
+                $this->installDependencies($instancePath);
+            }
         } catch (Throwable $e) {
             $this->rollback($project, $instancePath, $createdBranch ? $branch : null, $instance);
 
@@ -381,7 +388,7 @@ class WorktreeInstanceService
      * libraries choke on, and this only ever needs to touch known,
      * narrow patterns — not restructure the file.
      */
-    private function writeOverride(string $projectPath, string $instancePath, string $instanceSlug, int $vitePort): void
+    private function writeOverride(string $projectPath, string $instancePath, string $instanceSlug, ?int $vitePort): void
     {
         $source = $projectPath.'/docker-compose.override.yml';
 
@@ -411,6 +418,12 @@ class WorktreeInstanceService
         // — otherwise they'd keep pointing at their default.
         // The parent's own `node` override block (if any — in practice
         // just its ports) is dropped and replaced wholesale.
+        if ($vitePort === null) {
+            file_put_contents($instancePath.'/docker-compose.override.yml', $content);
+
+            return;
+        }
+
         $content = preg_replace('/^( *)node:[ \t]*\n(?:\1[ \t]+.*\n|[ \t]*\n)*/m', '', $content);
         $content = preg_replace(
             '/^services:[ \t]*\n/m',

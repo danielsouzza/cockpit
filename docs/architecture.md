@@ -58,6 +58,12 @@ only what that run created.
   migrations.
 - `ComposeStack` handles any other compose stack: it uses the file,
   entry service and port chosen in the form.
+- `NodeStack` handles front-end/Node repos with no dev compose (Vite,
+  Next, Nuxt, Vue CLI, CRA, plain Node, static HTML). It detects the
+  package manager, Node version (`.nvmrc`, `engines`, `FROM node:X`),
+  dev command and port; the form lets you edit them. It writes a local
+  compose that runs the project's dev server in the official Node image
+  with the folder mounted (hot reload), or nginx for plain HTML.
 
 ### Work fronts (worktrees)
 

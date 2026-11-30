@@ -92,7 +92,7 @@ app.post("/claude/login/stop", (req, res) => {
 });
 
 app.post("/sessions/:id/spawn", (req, res) => {
-    const { project_path, resume_session_id, permission_mode } = req.body ?? {};
+    const { project_path, resume_session_id, permission_mode, initial_prompt } = req.body ?? {};
 
     if (!project_path) {
         return res.status(422).json({ message: "project_path is required." });
@@ -104,6 +104,7 @@ app.post("/sessions/:id/spawn", (req, res) => {
             projectPath: project_path,
             resumeSessionId: resume_session_id || undefined,
             permissionMode: permission_mode || undefined,
+            initialPrompt: initial_prompt || undefined,
             onExit: reportExit,
         });
 

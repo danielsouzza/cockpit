@@ -1,7 +1,7 @@
 import Spinner from '@/Components/Spinner';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 const STATUS = {
@@ -66,6 +66,14 @@ export default function Provision({ provision: initial }) {
     const raw = useStickyScroll(log);
 
     const active = provision.status === 'pending' || provision.status === 'running';
+
+    // "Claude configura": pronto aqui = clone registrado e terminal aberto;
+    // o resto acontece no espaço.
+    useEffect(() => {
+        if (provision.claude && provision.status === 'succeeded' && provision.project_id && initial.status !== 'succeeded') {
+            router.visit(route('projects.show', provision.project_id));
+        }
+    }, [provision.status]);
 
     // Poll incremental: só o pedaço novo do log a cada volta.
     useEffect(() => {

@@ -2,6 +2,9 @@
 
 namespace App\Domain\Projects\Provisioning;
 
+use App\Domain\Projects\Services\SafeSubprocessEnv;
+use Illuminate\Support\Facades\Process;
+
 /**
  * Arquivos que o Cockpit escreve no projeto sem mexer no que é versionado:
  * .env (chave a chave) e ignores locais. Usado pelos dois stacks.
@@ -44,6 +47,14 @@ class LocalFiles
         }
 
         file_put_contents($file, ltrim(rtrim($env, "\n")."\n", "\n"));
+    }
+
+    /** Arquivo versionado no git do projeto (Cockpit nunca escreve nele). */
+    public static function tracked(string $path, string $file): bool
+    {
+        return is_dir("{$path}/.git") && Process::path($path)
+            ->run(SafeSubprocessEnv::wrap(['git', 'ls-files', '--error-unmatch', '--', $file]))
+            ->successful();
     }
 
     /**

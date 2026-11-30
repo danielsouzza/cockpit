@@ -256,13 +256,15 @@ class ComposeStack
     /**
      * @param  array<string, array<string, string>>  $env  serviço → KEY → valor (pode ter {host})
      */
-    public function setup(ProvisionRun $run, string $path, string $slug, string $file, string $web, int $port, array $env): void
+    public function setup(ProvisionRun $run, string $path, string $slug, string $file, string $web, int $port, array $env, bool $replace = false): void
     {
         if (! is_file("{$path}/{$file}")) {
             throw new RuntimeException("{$file} não existe no repositório.");
         }
 
-        if (is_file("{$path}/".self::OVERRIDE)) {
+        // $replace: reconfigurando um projeto já registrado (MCP) — o
+        // override local é nosso; só o versionado é intocável.
+        if (is_file("{$path}/".self::OVERRIDE) && (! $replace || LocalFiles::tracked($path, self::OVERRIDE))) {
             throw new RuntimeException(self::OVERRIDE.' já vem no repositório — o Cockpit precisa desse nome pro override local.');
         }
 
@@ -350,7 +352,7 @@ class ComposeStack
     /**
      * @param  array<string, string>  $vars
      */
-    private function writeRootEnv(ProvisionRun $run, string $path, array $vars): void
+    public function writeRootEnv(ProvisionRun $run, string $path, array $vars): void
     {
         LocalFiles::writeEnv($path, $vars);
 

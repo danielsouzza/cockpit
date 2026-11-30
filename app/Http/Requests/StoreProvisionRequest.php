@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Domain\Projects\Provisioning\ComposeStack;
+use App\Domain\Projects\Provisioning\NodeStack;
 use App\Domain\Projects\Provisioning\TemplateCatalog;
 use App\Domain\Services\ServiceCatalog;
 use App\Models\Project;
@@ -40,6 +41,7 @@ class StoreProvisionRequest extends FormRequest
             'redis' => ['nullable', Rule::exists('services', 'id')->whereIn('type', ServiceCatalog::ofCategory('cache'))],
             'mail' => ['nullable', Rule::exists('services', 'id')->whereIn('type', ServiceCatalog::ofCategory('mail'))],
             'migrate' => ['boolean'],
+            'claude' => ['boolean'],
             'github_create' => ['boolean'],
             'github_owner' => ['nullable', 'string', 'max:100'],
             'github_private' => ['boolean'],
@@ -47,6 +49,13 @@ class StoreProvisionRequest extends FormRequest
             'compose_file' => ['nullable', 'string', 'max:120', 'regex:/^[\w.-]+\.ya?ml$/'],
             'web_service' => ['required_with:compose_file', 'nullable', 'string', 'max:63', 'regex:'.ComposeStack::SERVICE_NAME],
             'web_port' => ['required_with:compose_file', 'nullable', 'integer', 'between:1,65535'],
+            // Como rodar um repo não-Laravel: compose do repo ou Node direto.
+            'runtime' => ['nullable', Rule::in(['compose', 'node'])],
+            'node_kind' => ['required_if:runtime,node', 'nullable', Rule::in(['node', 'static'])],
+            'node_version' => ['nullable', 'integer', 'between:14,30'],
+            'node_install' => ['nullable', 'string', 'max:300'],
+            'node_command' => ['required_if:node_kind,node', 'nullable', 'string', 'max:500'],
+            'node_port' => ['required_if:runtime,node', 'nullable', 'integer', 'between:1,65535'],
             'env' => ['nullable', 'array'],
             'env.*' => ['array'],
             'env.*.*.key' => ['required', 'string', 'max:120', 'regex:/^[A-Za-z_][A-Za-z0-9_]*$/'],
@@ -57,6 +66,7 @@ class StoreProvisionRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'node_command.required_if' => 'Informe o comando que sobe o projeto.',
             'compose_file.regex' => 'Arquivo compose precisa estar na raiz do repositório (.yml/.yaml).',
             'env.*.*.key.regex' => 'Nome de variável inválido.',
             'folder.regex' => 'Use só minúsculas, números, - e _ (vira o subdomínio .localhost).',
@@ -110,6 +120,29 @@ class StoreProvisionRequest extends FormRequest
         }
 
         return $out;
+    }
+
+    /**
+     * Preset do NodeStack montado do formulário (null fora do modo Node).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function nodePreset(): ?array
+    {
+        if ($this->input('source') !== 'github' || $this->input('runtime') !== 'node') {
+            return null;
+        }
+
+        $static = $this->input('node_kind') === 'static';
+
+        return [
+            'kind' => $static ? 'static' : 'node',
+            'node' => $static ? null : ((int) $this->input('node_version') ?: null),
+            'install' => $static ? '' : trim((string) $this->input('node_install')),
+            'command' => $static ? '' : trim((string) $this->input('node_command')),
+            'port' => (int) $this->input('node_port'),
+            'env' => $this->composeEnv()[NodeStack::SERVICE] ?? [],
+        ];
     }
 
     public function slug(): string

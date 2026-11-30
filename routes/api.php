@@ -2,9 +2,27 @@
 
 use App\Http\Controllers\Api\AgentEventController;
 use App\Http\Controllers\Api\AgentSessionExitController;
+use App\Http\Controllers\Api\ProjectSetupController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('cockpit.hook')->group(function () {
     Route::post('/agent-events', [AgentEventController::class, 'store']);
     Route::post('/agent-sessions/{agentSession}/exited', AgentSessionExitController::class);
+
+    // MCP `cockpit` (agent-runner/src/mcp/cockpit.mjs): projeto pelo `path`.
+    Route::prefix('setup')->controller(ProjectSetupController::class)->group(function () {
+        Route::get('/status', 'status');
+        Route::post('/node', 'node');
+        Route::post('/compose', 'compose');
+        Route::post('/env', 'env');
+        Route::post('/database', 'database');
+        Route::post('/connect', 'connect');
+        Route::post('/install', 'install');
+        Route::post('/up', 'up');
+        Route::post('/stop', 'stop');
+        Route::post('/recreate', 'recreate');
+        Route::get('/logs', 'logs');
+        Route::post('/exec', 'exec');
+        Route::get('/check', 'check');
+    });
 });

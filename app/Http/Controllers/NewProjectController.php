@@ -55,13 +55,17 @@ class NewProjectController extends Controller
                 'redis' => $data['redis'] ?? null,
                 'mail' => $data['mail'] ?? null,
                 'migrate' => $request->boolean('migrate', true),
+                // Clone que o Claude termina de configurar (ver SetupSession).
+                'claude' => $data['source'] === 'github' && $request->boolean('claude'),
                 // Projeto não-Laravel com compose (ver ComposeStack).
-                'compose' => $data['source'] === 'github' && ! empty($data['compose_file']) ? [
+                'compose' => $data['source'] === 'github' && ($data['runtime'] ?? null) !== 'node' && ! empty($data['compose_file']) ? [
                     'file' => $data['compose_file'],
                     'web' => $data['web_service'],
                     'port' => (int) $data['web_port'],
                     'env' => $request->composeEnv(),
                 ] : null,
+                // Front/Node sem compose de dev (ver NodeStack).
+                'node' => $request->nodePreset(),
                 'github' => [
                     'create' => $data['source'] === 'template' && $request->boolean('github_create'),
                     'owner' => $data['github_owner'] ?? null,
@@ -162,6 +166,7 @@ class NewProjectController extends Controller
             'step' => $provision->step,
             'error' => $provision->error,
             'project_id' => $provision->project_id,
+            'claude' => (bool) $provision->option('claude'),
             'url' => "http://{$provision->slug}.localhost",
             'log' => substr($log, max(0, $offset)),
             'log_length' => strlen($log),

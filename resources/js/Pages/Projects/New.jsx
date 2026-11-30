@@ -30,6 +30,7 @@ const ERROR_SECTION = {
     database: 'banco', migrate: 'banco', redis: 'banco', mail: 'banco',
     github_create: 'github', github_owner: 'github', github_private: 'github',
     compose_file: 'docker', web_service: 'docker', web_port: 'docker',
+    node_kind: 'docker', node_version: 'docker', node_install: 'docker', node_command: 'docker', node_port: 'docker',
 };
 
 // GET JSON; rejeita com { message } quando o backend devolve erro.
@@ -199,6 +200,7 @@ function RepoPicker({ connected, value, onPick, branch, onBranch, error }) {
 // env: { serviço: { KEY: valor } } → { serviço: [{ key, value }] }.
 function composeFields(file) {
     return {
+        runtime: file ? 'compose' : '',
         compose_file: file?.file ?? '',
         web_service: file?.web ?? '',
         web_port: file?.port ?? '',
@@ -209,6 +211,83 @@ function composeFields(file) {
             ]),
         ),
     };
+}
+
+// Preset do NodeStack (inspect) → campos do formulário.
+function nodeFields(node) {
+    return {
+        runtime: 'node',
+        compose_file: '',
+        web_service: '',
+        web_port: '',
+        node_kind: node.kind,
+        node_version: node.node ?? '',
+        node_install: node.install,
+        node_command: node.command,
+        node_port: node.port,
+        env: Object.keys(node.env ?? {}).length
+            ? { web: Object.entries(node.env).map(([key, value]) => ({ key, value })) }
+            : {},
+    };
+}
+
+function NodeFields({ data, setData, errors, host, env, setEnv }) {
+    const isStatic = data.node_kind === 'static';
+    const rows = env.web ?? [];
+
+    return (
+        <>
+            {!isStatic && (
+                <>
+                    <div className="form-grid" style={{ gridTemplateColumns: 'minmax(90px, 1fr) minmax(0, 4fr)' }}>
+                        <div className="field">
+                            <label>Node</label>
+                            <input className="input mono" type="number" value={data.node_version} onChange={(e) => setData('node_version', e.target.value)} />
+                            <FieldError message={errors.node_version} />
+                        </div>
+                        <div className="field">
+                            <label>Instalar</label>
+                            <input className="input mono" value={data.node_install} placeholder="npm ci" onChange={(e) => setData('node_install', e.target.value)} />
+                            <FieldError message={errors.node_install} />
+                        </div>
+                    </div>
+                    <div className="form-grid" style={{ gridTemplateColumns: 'minmax(0, 4fr) minmax(90px, 1fr)' }}>
+                        <div className="field">
+                            <label>Rodar</label>
+                            <input className="input mono" value={data.node_command} onChange={(e) => setData('node_command', e.target.value)} />
+                            <FieldError message={errors.node_command} />
+                        </div>
+                        <div className="field">
+                            <label>Porta interna</label>
+                            <input className="input mono" type="number" value={data.node_port} onChange={(e) => setData('node_port', e.target.value)} />
+                            <FieldError message={errors.node_port} />
+                        </div>
+                    </div>
+                </>
+            )}
+            <p className="form-hint" style={{ margin: '-6px 0 0' }}>
+                <span className="mono">http://{host}</span> → {isStatic ? 'nginx' : `node:${data.node_version || '…'}`}:{data.node_port || '…'}
+            </p>
+            {!isStatic && (
+                <div className="field">
+                    <label>Variáveis</label>
+                    <div className="stack" style={{ gap: '6px' }}>
+                        {rows.map((row, i) => (
+                            <div key={i} className="form-grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr) auto', gap: '6px' }}>
+                                <input className="input mono" value={row.key} placeholder="NOME" onChange={(e) => setEnv('web', rows.map((r, j) => (j === i ? { ...r, key: e.target.value } : r)))} />
+                                <input className="input mono" value={row.value} placeholder="valor" onChange={(e) => setEnv('web', rows.map((r, j) => (j === i ? { ...r, value: e.target.value } : r)))} />
+                                <button type="button" className="btn btn-ghost-danger btn-sm" title="Remover" onClick={() => setEnv('web', rows.filter((_, j) => j !== i))}>×</button>
+                            </div>
+                        ))}
+                        <button type="button" className="btn btn-ghost btn-xs" style={{ alignSelf: 'flex-start' }} onClick={() => setEnv('web', [...rows, { key: '', value: '' }])}>
+                            + variável
+                        </button>
+                        {Object.keys(errors).some((k) => k.startsWith('env.')) && <FieldError message="Confira os nomes das variáveis (letras, números e _)." />}
+                    </div>
+                </div>
+            )}
+        </>
+    );
 }
 
 function ComposeSection({ inspect, data, setData, errors, host }) {
@@ -226,7 +305,8 @@ function ComposeSection({ inspect, data, setData, errors, host }) {
     if (inspect.data.laravel) {
         return <p className="muted" style={{ fontSize: '13px', margin: 0 }}>Laravel detectado — Docker, banco e Vite no padrão do Cockpit (seção Banco de dados).</p>;
     }
-    if (inspect.data.files.length === 0) {
+    const node = inspect.data.node;
+    if (inspect.data.files.length === 0 && !node) {
         return (
             <div className="callout callout-warn" style={{ fontSize: '12.5px' }}>
                 <span className="callout-body">Nenhum docker compose na raiz — o projeto só vai ser registrado, sem subir containers.</span>
@@ -234,7 +314,8 @@ function ComposeSection({ inspect, data, setData, errors, host }) {
         );
     }
 
-    const file = inspect.data.files.find((f) => f.file === data.compose_file);
+    const isNode = data.runtime === 'node';
+    const file = isNode ? null : inspect.data.files.find((f) => f.file === data.compose_file);
     const services = file?.services ?? [];
     const env = data.env ?? {};
 
@@ -257,17 +338,23 @@ function ComposeSection({ inspect, data, setData, errors, host }) {
         <div className="stack" style={{ gap: '14px' }}>
             <div className="form-grid" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
                 <div className="field">
-                    <label>Arquivo Docker Compose</label>
+                    <label>Como rodar</label>
                     <select
-                        className="input mono" value={data.compose_file}
-                        onChange={(e) => setData((current) => ({ ...current, ...composeFields(inspect.data.files.find((f) => f.file === e.target.value)) }))}
+                        className="input mono" value={isNode ? '' : data.compose_file}
+                        onChange={(e) => setData((current) => ({
+                            ...current,
+                            ...(e.target.value === '' ? nodeFields(node) : composeFields(inspect.data.files.find((f) => f.file === e.target.value))),
+                        }))}
                     >
+                        {node && <option value="">{node.label} (sem compose do repo)</option>}
                         {inspect.data.files.map((f) => <option key={f.file} value={f.file}>{f.file}{f.error ? ' (erro)' : ''}</option>)}
                     </select>
                     {file?.error && <FieldError message={file.error} />}
                     <FieldError message={errors.compose_file} />
                 </div>
             </div>
+
+            {isNode && <NodeFields data={data} setData={setData} errors={errors} host={host} env={env} setEnv={setEnv} />}
 
             {services.length > 0 && (
                 <>
@@ -384,6 +471,13 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
         web_service: '',
         web_port: '',
         env: {},
+        runtime: '',
+        node_kind: '',
+        node_version: '',
+        node_install: '',
+        node_command: '',
+        node_port: '',
+        claude: true,
     });
     const [folderTouched, setFolderTouched] = useState(false);
     const [inspect, setInspect] = useState({ loading: false, error: null, data: null });
@@ -405,8 +499,11 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
                 .then((result) => {
                     if (cancelled()) return;
                     setInspect({ loading: false, error: null, data: result });
+                    // Sem compose (ou só de produção) e com package.json/index.html:
+                    // Node direto. Com compose: o compose do repo primeiro.
                     const first = result.laravel ? null : (result.files.find((f) => !f.error) ?? result.files[0]);
-                    setData((current) => ({ ...current, ...composeFields(first), database: result.laravel ? current.database : 'none' }));
+                    const fields = !first && result.node ? nodeFields(result.node) : composeFields(first);
+                    setData((current) => ({ ...current, ...fields, database: result.laravel ? current.database : 'none' }));
                 })
                 .catch((e) => { if (!cancelled()) setInspect({ loading: false, error: e.message || 'Falha ao analisar o repositório.', data: null }); });
         }, 700);
@@ -458,11 +555,18 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
     // GitHub não-Laravel: seção Docker no lugar da de banco (o banco é o
     // do próprio compose).
     const genericCompose = data.source === 'github' && inspect.data && !inspect.data.laravel;
+    // Claude configura: o formulário de Docker/serviços some — a tentativa
+    // automática usa o detectado e os serviços padrão, o Claude ajusta.
+    const byClaude = data.source === 'github' && data.claude;
     const canSubmit = data.name.trim() && data.folder.trim()
         && (data.source === 'template' ? data.template : data.repository.trim() && !inspect.loading)
-        && (!genericCompose || !data.compose_file || (data.web_service && data.web_port));
-    const dockerSummary = inspect.loading ? 'analisando…'
+        && (byClaude || !genericCompose || (data.runtime === 'node'
+            ? data.node_port && (data.node_kind === 'static' || data.node_command.trim())
+            : !data.compose_file || (data.web_service && data.web_port)));
+    const dockerSummary = byClaude ? 'Claude configura'
+        : inspect.loading ? 'analisando…'
         : inspect.data?.laravel ? 'Laravel'
+            : data.runtime === 'node' ? `${inspect.data?.node?.label ?? 'Node'} · ${data.node_port || '…'}`
             : data.compose_file ? `${data.compose_file} · ${data.web_service || '…'}:${data.web_port || '…'}`
                 : inspect.data ? 'sem compose' : null;
 
@@ -545,18 +649,26 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
                     {data.source === 'github' && (
                         <AccordionItem value="docker">
                             <AccordionTrigger>
-                                <SectionTitle step={3} title="Docker" summary={dockerSummary} />
+                                <SectionTitle step={3} title="Configuração" summary={dockerSummary} />
                             </AccordionTrigger>
                             <AccordionContent>
-                                <ComposeSection
-                                    inspect={inspect} data={data} setData={setData} errors={errors}
-                                    host={`${data.folder || 'projeto'}.localhost`}
-                                />
+                                <div className="stack" style={{ gap: '14px' }}>
+                                    <div className="segmented" style={{ alignSelf: 'flex-start' }}>
+                                        <button type="button" className="segmented-item" data-active={data.claude} onClick={() => setData('claude', true)}>Claude configura</button>
+                                        <button type="button" className="segmented-item" data-active={!data.claude} onClick={() => setData('claude', false)}>Manual</button>
+                                    </div>
+                                    {!data.claude && (
+                                        <ComposeSection
+                                            inspect={inspect} data={data} setData={setData} errors={errors}
+                                            host={`${data.folder || 'projeto'}.localhost`}
+                                        />
+                                    )}
+                                </div>
                             </AccordionContent>
                         </AccordionItem>
                     )}
 
-                    {!genericCompose && (
+                    {!genericCompose && !byClaude && (
                     <AccordionItem value="banco">
                         <AccordionTrigger>
                             <SectionTitle

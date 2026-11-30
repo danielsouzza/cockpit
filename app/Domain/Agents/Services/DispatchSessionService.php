@@ -27,7 +27,11 @@ class DispatchSessionService
      * (opening the WS is enough), or a `--resume` respawn after the
      * process died — see PtyRegistry.spawn() in agent-runner.
      */
-    public function spawn(AgentSession $agentSession): AgentSession
+    /**
+     * $initialPrompt: vira o 1º prompt do `claude` (argumento da CLI). Se
+     * o processo já estava vivo, é digitado no terminal dele.
+     */
+    public function spawn(AgentSession $agentSession, ?string $initialPrompt = null): AgentSession
     {
         $agentSession->load('project');
         $token = config('cockpit.hook_token');
@@ -48,9 +52,15 @@ class DispatchSessionService
                     'project_path' => $agentSession->project->path,
                     'resume_session_id' => $agentSession->claude_session_id,
                     'permission_mode' => $agentSession->permission_mode,
+                    'initial_prompt' => $initialPrompt,
                 ]);
 
             $data = $response->successful() ? $response->json() : null;
+
+            if ($initialPrompt && ($data['status'] ?? null) === 'already_running') {
+                Http::withToken($token)->timeout(10)
+                    ->post(config('cockpit.agent_runner_url')."/sessions/{$agentSession->id}/input", ['data' => $initialPrompt."\r"]);
+            }
 
             if ($data && ($data['transcript_path'] ?? null)) {
                 $agentSession->update(['transcript_path' => $data['transcript_path']]);

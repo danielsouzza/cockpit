@@ -23,12 +23,22 @@ class ProvisionRun
 
     private float $lastFlush = 0;
 
-    public function __construct(public readonly ProjectProvision $provision) {}
+    /** Sem provision: o log fica só em memória (API do MCP — ver output()). */
+    private string $memory = '';
+
+    public function __construct(public readonly ?ProjectProvision $provision = null) {}
+
+    public function output(): string
+    {
+        $this->flush();
+
+        return $this->memory;
+    }
 
     public function step(string $label): void
     {
         $this->flush();
-        $this->provision->update(['step' => $label]);
+        $this->provision?->update(['step' => $label]);
         $this->write("\n▸ {$label}\n");
     }
 
@@ -82,6 +92,13 @@ class ProvisionRun
     public function flush(): void
     {
         if ($this->buffer === '') {
+            return;
+        }
+
+        if (! $this->provision) {
+            $this->memory .= $this->buffer;
+            $this->buffer = '';
+
             return;
         }
 

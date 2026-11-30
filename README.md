@@ -34,7 +34,11 @@ command and open `http://cockpit.localhost`.
   - start from a Laravel template (React, Vue, Livewire, API);
   - clone any GitHub repository;
   - bring any `docker compose` stack: pick the compose file, the entry
-    service and the variables, and Cockpit generates a local override.
+    service and the variables, and Cockpit generates a local override;
+  - run a front-end or Node repo without Docker files (Vue, React,
+    Next, plain HTML…): Cockpit detects the install and dev commands,
+    lets you edit them and runs the dev server in a container with hot
+    reload.
 
   Nothing tracked in the repository is changed.
 - **Services, EasyPanel-style.** Install MySQL, MariaDB, PostgreSQL,

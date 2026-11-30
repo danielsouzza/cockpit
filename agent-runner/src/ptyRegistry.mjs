@@ -120,7 +120,14 @@ export function onboardingDir() {
  * lets the caller tell Cockpit so the status doesn't stay stuck on
  * "running" (SessionEnd hook never fires on a kill).
  */
-export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, onExit }) {
+// MCP `cockpit` em toda sessão (src/mcp/cockpit.mjs): configurar, subir,
+// logs e testar o projeto pelo Cockpit. Tools dele liberadas sem
+// perguntar — só gravam arquivo local do projeto.
+const COCKPIT_MCP = JSON.stringify({
+    mcpServers: { cockpit: { command: "node", args: [path.join(import.meta.dirname, "mcp", "cockpit.mjs")] } },
+});
+
+export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, onExit }) {
     const key = String(agentSessionId);
     const existing = sessions.get(key);
 
@@ -144,9 +151,15 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
         );
     }
 
+    // Prompt primeiro: --mcp-config/--allowedTools são variádicos e
+    // engoliriam um argumento posicional depois deles.
     const args = [];
+    if (initialPrompt) args.push(initialPrompt);
     if (canResume) args.push("--resume", resumeSessionId);
     if (permissionMode) args.push("--permission-mode", permissionMode);
+    if (projectPath !== onboardingDir()) {
+        args.push("--mcp-config", COCKPIT_MCP, "--allowedTools", "mcp__cockpit");
+    }
 
     const logPath = path.join(LOG_DIR, `session-${key}.log`);
     const logStream = fs.createWriteStream(logPath, { flags: "a" });

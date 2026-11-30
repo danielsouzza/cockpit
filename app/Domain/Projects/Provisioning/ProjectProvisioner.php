@@ -5,6 +5,7 @@ namespace App\Domain\Projects\Provisioning;
 use App\Domain\Integrations\Services\GitHubClient;
 use App\Domain\Projects\Services\PortAllocator;
 use App\Domain\Projects\Services\ProjectOnboardingService;
+use App\Domain\Projects\Setup\SetupSession;
 use App\Domain\Services\ServiceDatabases;
 use App\Domain\Services\ServiceManager;
 use App\Models\ProjectProvision;
@@ -12,6 +13,7 @@ use App\Models\Service;
 use App\Models\ServiceDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -35,6 +37,8 @@ class ProjectProvisioner
         private ProjectOnboardingService $onboarding,
         private GitHubClient $github,
         private ComposeStack $compose,
+        private NodeStack $node,
+        private SetupSession $setup,
     ) {}
 
     public function provision(ProjectProvision $provision): void
@@ -65,80 +69,106 @@ class ProjectProvisioner
             }
 
             $vitePort = null;
+            $claude = (bool) $provision->option('claude');
+            $autoError = null;
 
-            if (LaravelStack::detect($path)) {
-                if ($frontend) {
-                    $vitePort = $this->reservePort($provision);
-                }
-
-                $run->step('Docker (compose + override)');
-                $ownDockerfile = $this->laravel->ensureDockerFiles($run, $path, $provision->slug, $frontend);
-                if ($provision->source === 'template' && $frontend) {
-                    $this->laravel->patchViteConfig($run, $path);
-                }
-                $this->laravel->ensureGitignore($path);
-
-                // Serviços escolhidos no formulário → variáveis do .env.
-                $env = [];
-                $database = $provision->option('database', 'sqlite');
-                if (is_numeric($database)) {
-                    $service = Service::findOrFail((int) $database);
-                    $run->step("Banco em {$service->name}");
-                    $db = $dbs[] = $this->databases->create($service, $provision->slug);
-                    $run->info(($db[1] ? 'Banco criado: ' : 'Banco já existia, reaproveitado: ').$db[0]->name);
-                    $env += $this->services->connectionEnv($service, $db[0]);
-                    $linked[] = [$service, $db[0]];
-
-                    // Conexões extras do config/database.php (ex.: mysql_audit
-                    // com DB_HOST_AUDIT…): banco próprio no mesmo serviço,
-                    // senão ficam em 127.0.0.1 e a migration delas falha.
-                    foreach (LaravelStack::extraConnections($path, $service->definition()['engine']) as $suffix => $keys) {
-                        $extra = $dbs[] = $this->databases->create($service, "{$provision->slug}_{$suffix}");
-                        $run->info("Banco da conexão extra ({$suffix}): {$extra[0]->name}");
-                        $env += array_filter([
-                            $keys['host'] ?? '' => $service->container,
-                            $keys['port'] ?? '' => (string) $service->definition()['port'],
-                            $keys['database'] ?? '' => $extra[0]->name,
-                            $keys['username'] ?? '' => $extra[0]->username,
-                            $keys['password'] ?? '' => $extra[0]->password,
-                        ], fn ($value, $key) => $key !== '', ARRAY_FILTER_USE_BOTH);
+            // "Claude configura": a tentativa automática abaixo é só o
+            // ponto de partida — se falhar, o clone fica e o Claude
+            // assume com o erro em mãos, em vez de desfazer tudo.
+            try {
+                if (LaravelStack::detect($path)) {
+                    if ($frontend) {
+                        $vitePort = $this->reservePort($provision);
                     }
-                }
-                foreach (['redis', 'mail'] as $kind) {
-                    if ($id = $provision->option($kind)) {
-                        $service = Service::findOrFail((int) $id);
-                        $env += $this->services->connectionEnv($service);
-                        $linked[] = [$service, null];
+
+                    $run->step('Docker (compose + override)');
+                    $ownDockerfile = $this->laravel->ensureDockerFiles($run, $path, $provision->slug, $frontend);
+                    if ($provision->source === 'template' && $frontend) {
+                        $this->laravel->patchViteConfig($run, $path);
                     }
+                    $this->laravel->ensureGitignore($path);
+
+                    // Serviços escolhidos no formulário → variáveis do .env.
+                    $env = [];
+                    $database = $provision->option('database', 'sqlite');
+                    if (is_numeric($database)) {
+                        $service = Service::findOrFail((int) $database);
+                        $run->step("Banco em {$service->name}");
+                        $db = $dbs[] = $this->databases->create($service, $provision->slug);
+                        $run->info(($db[1] ? 'Banco criado: ' : 'Banco já existia, reaproveitado: ').$db[0]->name);
+                        $env += $this->services->connectionEnv($service, $db[0]);
+                        $linked[] = [$service, $db[0]];
+
+                        // Conexões extras do config/database.php (ex.: mysql_audit
+                        // com DB_HOST_AUDIT…): banco próprio no mesmo serviço,
+                        // senão ficam em 127.0.0.1 e a migration delas falha.
+                        foreach (LaravelStack::extraConnections($path, $service->definition()['engine']) as $suffix => $keys) {
+                            $extra = $dbs[] = $this->databases->create($service, "{$provision->slug}_{$suffix}");
+                            $run->info("Banco da conexão extra ({$suffix}): {$extra[0]->name}");
+                            $env += array_filter([
+                                $keys['host'] ?? '' => $service->container,
+                                $keys['port'] ?? '' => (string) $service->definition()['port'],
+                                $keys['database'] ?? '' => $extra[0]->name,
+                                $keys['username'] ?? '' => $extra[0]->username,
+                                $keys['password'] ?? '' => $extra[0]->password,
+                            ], fn ($value, $key) => $key !== '', ARRAY_FILTER_USE_BOTH);
+                        }
+                    }
+                    foreach (['redis', 'mail'] as $kind) {
+                        if ($id = $provision->option($kind)) {
+                            $service = Service::findOrFail((int) $id);
+                            $env += $this->services->connectionEnv($service);
+                            $linked[] = [$service, null];
+                        }
+                    }
+
+                    $this->laravel->writeEnv($run, $path, $provision->name, $provision->slug, $env, $database === 'sqlite', $vitePort);
+                    $this->laravel->ensureComposeProfile($run, $path);
+                    $this->laravel->writeOverride($run, $path, $provision->slug, $vitePort, $env);
+
+                    if ($provision->source === 'template') {
+                        $run->step('Git (commit inicial)');
+                        $this->initialCommit($run, $path, $provision->template);
+                    }
+
+                    $hasContainers = true;
+                    $this->laravel->boot($run, $path, $ownDockerfile, (bool) $provision->option('migrate', true));
+
+                    $run->step('Conferindo pelo Traefik');
+                    $this->laravel->healthCheck($run, $provision->slug);
+                } elseif ($compose = $provision->option('compose')) {
+                    // Qualquer outra stack com compose: o que o formulário
+                    // escolheu (arquivo, entrada, variáveis) vira override local.
+                    $run->step('Docker (compose + override)');
+                    $this->compose->setup($run, $path, $provision->slug, $compose['file'], $compose['web'], (int) $compose['port'], $compose['env'] ?? []);
+
+                    $hasContainers = true;
+                    $this->compose->up($run, $path);
+
+                    $run->step('Conferindo pelo Traefik');
+                    $this->laravel->healthCheck($run, $provision->slug, attempts: 40);
+                } elseif ($node = $provision->option('node')) {
+                    // Front/Node sem compose de dev: imagem do Node rodando o
+                    // dev server do projeto (ou nginx pra HTML puro).
+                    $run->step('Docker (compose local do Node)');
+                    $this->node->setup($run, $this->compose, $path, $provision->slug, $node, $node['env'] ?? []);
+
+                    $hasContainers = true;
+                    $this->compose->up($run, $path);
+
+                    // 1ª subida instala as dependências antes do dev server.
+                    $run->step('Conferindo pelo Traefik');
+                    $this->laravel->healthCheck($run, $provision->slug, attempts: 100);
+                } else {
+                    $run->info('Não reconheci a stack (sem Laravel nem compose escolhido) — só registrando, sem subir containers.');
+                }
+            } catch (Throwable $e) {
+                if (! $claude) {
+                    throw $e;
                 }
 
-                $this->laravel->writeEnv($run, $path, $provision->name, $provision->slug, $env, $database === 'sqlite', $vitePort);
-                $this->laravel->ensureComposeProfile($run, $path);
-                $this->laravel->writeOverride($run, $path, $provision->slug, $vitePort, $env);
-
-                if ($provision->source === 'template') {
-                    $run->step('Git (commit inicial)');
-                    $this->initialCommit($run, $path, $provision->template);
-                }
-
-                $hasContainers = true;
-                $this->laravel->boot($run, $path, $ownDockerfile, (bool) $provision->option('migrate', true));
-
-                $run->step('Conferindo pelo Traefik');
-                $this->laravel->healthCheck($run, $provision->slug);
-            } elseif ($compose = $provision->option('compose')) {
-                // Qualquer outra stack com compose: o que o formulário
-                // escolheu (arquivo, entrada, variáveis) vira override local.
-                $run->step('Docker (compose + override)');
-                $this->compose->setup($run, $path, $provision->slug, $compose['file'], $compose['web'], (int) $compose['port'], $compose['env'] ?? []);
-
-                $hasContainers = true;
-                $this->compose->up($run, $path);
-
-                $run->step('Conferindo pelo Traefik');
-                $this->laravel->healthCheck($run, $provision->slug, attempts: 40);
-            } else {
-                $run->info('Não reconheci a stack (sem Laravel nem compose escolhido) — só registrando, sem subir containers.');
+                $autoError = $e->getMessage();
+                $run->info("\n⚠ Configuração automática falhou — o Claude assume daqui: {$autoError}");
             }
 
             $run->step('Registrando no Cockpit');
@@ -150,6 +180,13 @@ class ProjectProvisioner
             if ($provision->source === 'template' && $provision->option('github.create')) {
                 $run->step('Repositório no GitHub');
                 $this->publishToGitHub($run, $path, $provision);
+            }
+
+            if ($claude) {
+                $run->step('Abrindo o Claude pra configurar');
+                $this->setup->start($project, $autoError
+                    ? 'O Cockpit tentou configurar sozinho e falhou com: '.Str::limit($autoError, 600)
+                    : ($hasContainers ? 'O Cockpit já aplicou uma configuração automática e subiu os containers; confira se está tudo certo.' : 'O Cockpit não reconheceu a stack automaticamente.'));
             }
 
             $run->info("\n✓ Pronto — ".($hasContainers ? "http://{$provision->slug}.localhost" : $path));

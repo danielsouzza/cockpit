@@ -81,7 +81,7 @@ services:
       # scripts/cockpit-hook.php picks it up too. See that file.
       COCKPIT_URL: http://app/api/agent-events
     volumes:
-      - ./agent-runner:/app
+      - ./agent-runner:/app:ro # idem: fonte do agent-runner/MCP só leitura
       - /app/node_modules # anonymous volume: shadows the bind mount above so the
                             # image's own compiled node-pty wins, not whatever the
                             # host has under agent-runner/node_modules (may be
@@ -115,6 +115,10 @@ services:
       # roda aqui dentro, então o script precisa existir no mesmo caminho
       # do host — o Cockpit nem sempre fica dentro da pasta de projetos.
       - ./scripts:${COCKPIT_HOST_PATH:-${COCKPIT_PROJECTS_DIR}/cockpit}/scripts:ro
+      # Código do próprio Cockpit só leitura pro `claude` dos terminais: ele
+      # configura projetos pelo MCP `cockpit`, não adaptando o Cockpit.
+      # (Docker monta o pai antes do filho, então isso vence o rw abaixo.)
+      - .:${COCKPIT_HOST_PATH:-${COCKPIT_PROJECTS_DIR}/cockpit}:ro
       - ${COCKPIT_PROJECTS_DIR}:${COCKPIT_PROJECTS_DIR} # same absolute paths as the host,
                                                      # so projects.path in the DB needs
                                                      # no translation
