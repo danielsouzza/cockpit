@@ -6,6 +6,7 @@ use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Projects\Services\ProjectOnboardingService;
 use App\Models\AgentSession;
 use App\Models\Project;
+use App\Models\Setting;
 use RuntimeException;
 use stdClass;
 
@@ -31,12 +32,47 @@ class AssistantWorkspace
      * assistant's own folder. Read/Glob/Grep stay allowed on purpose: a Read deny
      * rule also stops Claude Code from loading the persona (CLAUDE.md).
      */
+    private const NAME_KEY = 'assistant.name';
+
     public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'mcp__cockpit'];
 
     public function __construct(
         private readonly ProjectOnboardingService $onboarding,
         private readonly DispatchSessionService $dispatcher,
     ) {}
+
+    /** Nome do assistente: o de Configurações, senão o padrão do config. */
+    public static function name(): string
+    {
+        $name = Setting::get(self::NAME_KEY);
+
+        return is_string($name) && trim($name) !== '' ? $name : (string) config('cockpit.assistant.name');
+    }
+
+    /**
+     * Troca o nome: guarda, ajusta a persona (CLAUDE.md, preservando o que
+     * você editou nela) e o espaço interno. Sessão aberta só pega o nome
+     * novo quando reinicia.
+     */
+    public function rename(string $name): void
+    {
+        $name = trim($name);
+        $old = self::name();
+
+
+        Setting::put(self::NAME_KEY, $name);
+
+        $persona = $this->dir().'/CLAUDE.md';
+        if (is_file($persona)) {
+            $content = (string) file_get_contents($persona);
+            // Nome com que a persona foi escrita = título "# Nome" (pode ser
+            // o padrão antigo, ex.: Jarvis, mesmo sem Setting salvo).
+            $written = preg_match('/^#\s+(.+)$/m', $content, $m) ? trim($m[1]) : $old;
+            file_put_contents($persona, preg_replace('/(?<![\p{L}\p{N}])'.preg_quote($written, '/').'(?![\p{L}\p{N}])/u', $name, $content));
+        }
+
+        Project::query()->where('kind', Project::KIND_ASSISTANT)->update(['name' => $name]);
+    }
 
     public function dir(): string
     {
@@ -61,7 +97,7 @@ class AssistantWorkspace
 
         $project = Project::query()->firstOrNew(['kind' => Project::KIND_ASSISTANT]);
         $project->fill([
-            'name' => config('cockpit.assistant.name'),
+            'name' => self::name(),
             'slug' => '_assistant',
             'path' => $dir,
         ])->save();
@@ -99,7 +135,7 @@ class AssistantWorkspace
 
         $template = (string) file_get_contents(resource_path('assistant/CLAUDE.md'));
 
-        file_put_contents($path, str_replace('{{name}}', (string) config('cockpit.assistant.name'), $template));
+        file_put_contents($path, str_replace('{{name}}', self::name(), $template));
     }
 
     private function writeMcpConfig(string $dir): void

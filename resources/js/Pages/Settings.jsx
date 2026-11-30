@@ -7,6 +7,53 @@ import { useEffect, useState } from 'react';
 
 const SAMPLE = 'Oi, eu sou o assistente do Cockpit. O projeto terminou e está pronto pra você revisar.';
 
+const GENDER = { female: 'Feminina', male: 'Masculina' };
+
+// "Microsoft Francisca Online (Natural) - Portuguese (Brazil)" → Francisca + Natural.
+function describeVoice(v) {
+    const natural = /\(natural\)|neural/i.test(`${v.name} ${v.id}`);
+    const name = v.name
+        .replace(/^(Microsoft|Google)\s+/i, '')
+        .replace(/\s+Online/i, '')
+        .replace(/\s*\(Natural\)/i, '')
+        .replace(/\s+-\s+.*$/, '')
+        .trim() || v.name;
+    const tags = [v.locale, GENDER[String(v.gender ?? '').toLowerCase()], natural && 'Natural', v.local && 'Offline'].filter(Boolean);
+    return { name, tags };
+}
+
+function PlayIcon({ playing }) {
+    return playing ? (
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+    ) : (
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>
+    );
+}
+
+function VoiceList({ voices, value, onChange, playingId, onPlay }) {
+    const rows = [{ id: '', name: 'Padrão', tags: [] }, ...voices.map((v) => ({ id: v.id, ...describeVoice(v) }))];
+
+    return (
+        <div className="voice-list" role="radiogroup" aria-label="Voz">
+            {rows.map((row) => (
+                <div key={row.id || 'default'} className="voice-row" data-selected={value === row.id ? '' : undefined}>
+                    <button type="button" role="radio" aria-checked={value === row.id} className="voice-pick" onClick={() => onChange(row.id)}>
+                        <span className="voice-radio" />
+                        <span className="voice-name">{row.name}</span>
+                        <span className="voice-tags">{row.tags.map((t) => <span key={t} className="voice-tag">{t}</span>)}</span>
+                    </button>
+                    <button
+                        type="button" className="voice-play" onClick={() => onPlay(row.id)}
+                        title={playingId === row.id ? 'Parar' : `Ouvir ${row.name}`} aria-label={playingId === row.id ? 'Parar' : `Ouvir ${row.name}`}
+                    >
+                        <PlayIcon playing={playingId === row.id} />
+                    </button>
+                </div>
+            ))}
+        </div>
+    );
+}
+
 // Vozes do navegador (carregam assíncronas no Chrome: evento voiceschanged).
 function useBrowserVoices() {
     const [voices, setVoices] = useState([]);
@@ -26,12 +73,43 @@ function useBrowserVoices() {
     return voices;
 }
 
+function AssistantSection() {
+    const { assistant } = usePage().props;
+    const { data, setData, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '' });
+
+    const submit = (e) => {
+        e.preventDefault();
+        put(route('settings.assistant.update'), { preserveScroll: true });
+    };
+
+    return (
+        <form onSubmit={submit} className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <h2 className="card-title" style={{ margin: 0 }}>Assistente</h2>
+            <div className="field">
+                <label htmlFor="assistant-name">Nome</label>
+                <input
+                    id="assistant-name" className="input" maxLength={30} value={data.name}
+                    placeholder="Assistente" onChange={(e) => setData('name', e.target.value)}
+                />
+                {errors.name && <p className="form-error">{errors.name}</p>}
+            </div>
+            <div className="row" style={{ gap: '8px', justifyContent: 'flex-end' }}>
+                {recentlySuccessful && <span className="muted" style={{ fontSize: '13px' }}>Salvo</span>}
+                <button type="submit" className="btn btn-primary" disabled={processing || !data.name.trim() || data.name.trim() === assistant?.name}>
+                    {processing ? <Spinner /> : 'Salvar'}
+                </button>
+            </div>
+        </form>
+    );
+}
+
 function VoiceSection({ voice, providers }) {
     const { assistant } = usePage().props;
     const { data, setData, put, processing, errors, recentlySuccessful } = useForm({ provider: voice.provider, voice: voice.voice ?? '' });
     const browserVoices = useBrowserVoices();
     const [server, setServer] = useState({ loading: false, error: null, voices: [] });
-    const [playing, setPlaying] = useState(false);
+    // id da voz tocando agora ('' = Padrão, null = nada).
+    const [playingId, setPlayingId] = useState(null);
 
     useEffect(() => {
         if (data.provider === 'browser') return undefined;
@@ -49,10 +127,15 @@ function VoiceSection({ voice, providers }) {
 
     const pickProvider = (id) => setData((d) => ({ ...d, provider: id, voice: id === voice.provider ? voice.voice ?? '' : '' }));
 
-    const listen = async () => {
-        setPlaying(true);
-        await speak(SAMPLE, { provider: data.provider, voice: data.voice || null });
-        setPlaying(false);
+    const play = async (id) => {
+        if (playingId === id) {
+            stopSpeaking();
+            setPlayingId(null);
+            return;
+        }
+        setPlayingId(id);
+        await speak(SAMPLE, { provider: data.provider, voice: id || null });
+        setPlayingId((current) => (current === id ? null : current));
     };
 
     const submit = (e) => {
@@ -64,7 +147,7 @@ function VoiceSection({ voice, providers }) {
         <form onSubmit={submit} className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
                 <h2 className="card-title" style={{ margin: 0 }}>Sintetizador de voz</h2>
-                <p className="muted" style={{ margin: '4px 0 0', fontSize: '13px' }}>Voz do {assistant?.name ?? 'assistente'}.</p>
+                <p className="muted" style={{ margin: '4px 0 0', fontSize: '13px' }}>Voz do {assistant?.name || 'assistente'}.</p>
             </div>
 
             <div className="field">
@@ -90,27 +173,17 @@ function VoiceSection({ voice, providers }) {
             </div>
 
             <div className="field">
-                <label htmlFor="voice-select">Voz</label>
+                <label>Voz</label>
                 {server.loading && data.provider !== 'browser' ? (
                     <div className="row muted" style={{ gap: '8px', fontSize: '13px' }}><Spinner /> Carregando vozes…</div>
                 ) : (
-                    <select id="voice-select" className="input" value={data.voice} onChange={(e) => setData('voice', e.target.value)}>
-                        <option value="">Padrão</option>
-                        {voices.map((v) => (
-                            <option key={v.id} value={v.id}>
-                                {v.name}{v.locale ? ` · ${v.locale}` : ''}{v.gender ? ` · ${v.gender}` : ''}{v.local ? ' · offline' : ''}
-                            </option>
-                        ))}
-                    </select>
+                    <VoiceList voices={voices} value={data.voice} onChange={(id) => setData('voice', id)} playingId={playingId} onPlay={play} />
                 )}
                 {server.error && data.provider !== 'browser' && <p className="form-error">{server.error}</p>}
             </div>
 
             <div className="row" style={{ gap: '8px', justifyContent: 'flex-end' }}>
                 {recentlySuccessful && <span className="muted" style={{ fontSize: '13px' }}>Salvo</span>}
-                <button type="button" className="btn btn-secondary" onClick={playing ? () => { stopSpeaking(); setPlaying(false); } : listen}>
-                    {playing ? 'Parar' : 'Ouvir'}
-                </button>
                 <button type="submit" className="btn btn-primary" disabled={processing}>{processing ? <Spinner /> : 'Salvar'}</button>
             </div>
         </form>
@@ -127,7 +200,10 @@ export default function Settings({ voice, providers }) {
                         <h1 className="page-title">Configurações</h1>
                     </div>
                 </header>
-                <VoiceSection voice={voice} providers={providers} />
+                <div className="stack" style={{ gap: '16px' }}>
+                    <AssistantSection />
+                    <VoiceSection voice={voice} providers={providers} />
+                </div>
             </div>
         </AuthenticatedLayout>
     );

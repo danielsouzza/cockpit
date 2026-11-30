@@ -80,6 +80,7 @@ Route::post('/assistant/speech', [VoiceAssistantController::class, 'speech'])->n
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');
+Route::put('/settings/assistant', [SettingsController::class, 'updateAssistant'])->name('settings.assistant.update');
 Route::get('/settings/voices', [SettingsController::class, 'voices'])->name('settings.voices');
 
 Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');

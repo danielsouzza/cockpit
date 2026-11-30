@@ -16,7 +16,7 @@ class Project extends Model
 
     public const KIND_PROJECT = 'project';
 
-    /** The voice assistant's own folder — see JarvisWorkspace. */
+    /** The voice assistant's own folder — see AssistantWorkspace. */
     public const KIND_ASSISTANT = 'assistant';
 
     protected $fillable = [

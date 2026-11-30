@@ -912,3 +912,20 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
   border-radius: 999px; background: var(--color-accent); color: #fff; font-size: 9.5px; font-weight: 600; line-height: 15px;
   text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--color-bg, #0e1116); pointer-events: none;
 }
+
+/* — Configurações: lista de vozes (linha = escolher; ▶ = ouvir) — */
+.voice-list { display: flex; flex-direction: column; max-height: 340px; overflow-y: auto; border: 1px solid var(--color-divider); border-radius: var(--radius-md); }
+.voice-row { display: flex; align-items: center; gap: 4px; padding-right: 8px; border-bottom: 1px solid var(--color-divider); }
+.voice-row:last-child { border-bottom: none; }
+.voice-row:hover { background: color-mix(in srgb, var(--color-text) 4%, transparent); }
+.voice-row[data-selected] { background: color-mix(in srgb, var(--color-accent) 12%, transparent); }
+.voice-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 12px; background: none; border: none; color: var(--color-text); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.voice-pick:focus-visible, .voice-play:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.voice-radio { width: 14px; height: 14px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--color-neutral-600); }
+.voice-row[data-selected] .voice-radio { box-shadow: inset 0 0 0 4px var(--color-accent); }
+.voice-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.voice-row[data-selected] .voice-name { font-weight: 500; }
+.voice-tags { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+.voice-tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; color: var(--color-neutral-400); background: color-mix(in srgb, var(--color-text) 6%, transparent); white-space: nowrap; }
+.voice-play { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: none; background: color-mix(in srgb, var(--color-text) 6%, transparent); color: var(--color-text); cursor: pointer; }
+.voice-play:hover { background: var(--color-accent); color: #fff; }

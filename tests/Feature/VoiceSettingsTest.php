@@ -1,8 +1,11 @@
 <?php
 
+use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Assistant\VoiceSettings;
 use App\Models\Integration;
+use App\Models\Project;
 use App\Models\Setting;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 
 function azureVoices(): array
@@ -71,4 +74,21 @@ it('navegador escolhido: o servidor não sintetiza', function () {
 
     $this->postJson(route('assistant.speech'), ['text' => 'oi'])->assertNoContent();
     Http::assertNothingSent();
+});
+
+it('renomeia o assistente: tela, persona e espaço interno', function () {
+    $dir = sys_get_temp_dir().'/assistant-'.uniqid();
+    config(['cockpit.assistant.dir' => $dir, 'cockpit.assistant.name' => 'Assistente']);
+    $workspace = app(AssistantWorkspace::class);
+    $workspace->ensure();
+    file_put_contents("{$dir}/CLAUDE.md", file_get_contents("{$dir}/CLAUDE.md")."\nNota minha: Assistentes não, só o Assistente.\n");
+
+    $this->put(route('settings.assistant.update'), ['name' => 'Pete'])->assertSessionHasNoErrors();
+
+    expect(AssistantWorkspace::name())->toBe('Pete')
+        ->and(file_get_contents("{$dir}/CLAUDE.md"))->toContain('Você é Pete')->toContain('Assistentes não, só o Pete')
+        ->and(Project::where('kind', 'assistant')->value('name'))->toBe('Pete');
+
+    $this->put(route('settings.assistant.update'), ['name' => '<script>'])->assertSessionHasErrors('name');
+    File::deleteDirectory($dir);
 });

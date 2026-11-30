@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Assistant\VoiceSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -13,8 +14,8 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Configurações do Cockpit. Por enquanto: sintetizador de voz do
- * assistente (navegador, ElevenLabs ou Azure) e a voz.
+ * Configurações do Cockpit: nome do assistente e o sintetizador de voz
+ * dele (navegador, ElevenLabs ou Azure) com a voz.
  */
 class SettingsController extends Controller
 {
@@ -30,6 +31,17 @@ class SettingsController extends Controller
                 'available' => $this->voice->available($p),
             ])->values(),
         ]);
+    }
+
+    public function updateAssistant(Request $request, AssistantWorkspace $assistant): RedirectResponse
+    {
+        $data = $request->validate(['name' => ['required', 'string', 'max:30', 'regex:/^[\pL\pN][\pL\pN \'-]*$/u']], [
+            'name.regex' => 'Use letras, números, espaço, hífen ou apóstrofo.',
+        ]);
+
+        $assistant->rename($data['name']);
+
+        return back();
     }
 
     public function updateVoice(Request $request): RedirectResponse

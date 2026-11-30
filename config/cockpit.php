@@ -152,7 +152,7 @@ return [
 
     /*
     |--------------------------------------------------------------------
-    | Voice assistant ("Jarvis")
+    | Voice assistant (nome configurável em Configurações)
     |--------------------------------------------------------------------
     |
     | A real `claude` session in its own folder that delegates spoken
@@ -163,7 +163,8 @@ return [
     |
     */
     'assistant' => [
-        'name' => env('COCKPIT_ASSISTANT_NAME', 'Jarvis'),
+        // Padrão; o nome de verdade se troca em Configurações (Setting assistant.name).
+        'name' => env('COCKPIT_ASSISTANT_NAME', 'Assistente'),
         'dir' => env('COCKPIT_ASSISTANT_DIR', $hostHome.'/.cockpit/jarvis'),
         'mcp_command' => ['node', '/app/src/mcp/projects.mjs'],
         'elevenlabs' => [
