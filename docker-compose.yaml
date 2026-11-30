@@ -152,9 +152,17 @@ services:
         sudo chown "$$(id -u):$$(id -g)" /home/coder/.local /home/coder/.local/share /home/coder/.local/share/code-server
         f=/home/coder/.cockpit-github/token
         if [ -s "$$f" ]; then export GITHUB_TOKEN="$$(cat "$$f")"; fi
-        exec /usr/bin/entrypoint.sh --auth none --bind-addr 0.0.0.0:8080
+        # Editor no mesmo idioma da interface do Cockpit. O pacote de
+        # idioma vem do Open VSX e fica no volume codeserverdata — só
+        # baixa na primeira subida. Sem rede, segue em inglês. O índice
+        # languagepacks.json é gerado à mão (ver o script).
+        code-server --list-extensions 2>/dev/null | grep -qi '^ms-ceintl.vscode-language-pack-pt-br$$' \
+          || code-server --install-extension ms-ceintl.vscode-language-pack-pt-br || true
+        /usr/lib/code-server/lib/node /cockpit/languagepacks.js /home/coder/.local/share/code-server || true
+        exec /usr/bin/entrypoint.sh --auth none --bind-addr 0.0.0.0:8080 --locale pt-br
     volumes:
       - ${COCKPIT_HOST_HOME}/.cockpit/github:/home/coder/.cockpit-github:ro
+      - ./docker/code-server/languagepacks.js:/cockpit/languagepacks.js:ro
       # Extensões (ex.: GitHub Pull Requests) e settings do editor —
       # sem isso somem a cada recriação do container.
       - codeserverdata:/home/coder/.local/share/code-server
