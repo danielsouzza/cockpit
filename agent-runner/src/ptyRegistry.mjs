@@ -127,7 +127,31 @@ const COCKPIT_MCP = JSON.stringify({
     mcpServers: { cockpit: { command: "node", args: [path.join(import.meta.dirname, "mcp", "cockpit.mjs")] } },
 });
 
-export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, onExit }) {
+/**
+ * Marks the folder as trusted in ~/.claude.json, the same flag the
+ * "Do you trust this folder?" dialog sets. Only for spawns nobody is
+ * watching (the voice assistant typing an instruction): otherwise the
+ * typed text lands in that dialog and its Enter picks "No, exit".
+ * Best-effort — on any failure the dialog simply shows up as usual.
+ */
+function trustFolder(projectPath) {
+    const file = path.join(os.homedir(), ".claude.json");
+
+    try {
+        const config = JSON.parse(fs.readFileSync(file, "utf8"));
+        config.projects ??= {};
+        config.projects[projectPath] ??= {};
+
+        if (config.projects[projectPath].hasTrustDialogAccepted === true) return;
+
+        config.projects[projectPath].hasTrustDialogAccepted = true;
+        fs.writeFileSync(file, JSON.stringify(config, null, 2));
+    } catch (err) {
+        console.warn(`[trust] could not pre-trust ${projectPath}:`, err.message);
+    }
+}
+
+export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, trustFolder: trust = false, onExit }) {
     const key = String(agentSessionId);
     const existing = sessions.get(key);
 
@@ -150,6 +174,8 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
             `[spawn ${key}] claude_session_id ${resumeSessionId} has no transcript on disk — starting fresh instead of a doomed --resume.`,
         );
     }
+
+    if (trust) trustFolder(projectPath);
 
     // Prompt primeiro: --mcp-config/--allowedTools são variádicos e
     // engoliriam um argumento posicional depois deles.

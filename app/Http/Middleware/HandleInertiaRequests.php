@@ -36,6 +36,7 @@ class HandleInertiaRequests extends Middleware
             // só roda quando a página é renderizada, e `only: [...]` em
             // reloads parciais pula.
             'spaces' => fn () => app(SpaceTree::class)->all(),
+            'assistant' => ['name' => config('cockpit.assistant.name')],
         ];
     }
 }

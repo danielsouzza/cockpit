@@ -1,0 +1,150 @@
+<?php
+
+namespace App\Domain\Assistant;
+
+use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Projects\Services\ProjectOnboardingService;
+use App\Models\AgentSession;
+use App\Models\Project;
+use RuntimeException;
+use stdClass;
+
+/**
+ * The voice assistant ("Jarvis") is a plain `claude` session living in a
+ * folder of its own (config cockpit.assistant.dir). It goes through the
+ * same spawn + hooks as any project — this class only makes sure the
+ * folder is set up and the hidden Project row exists:
+ *
+ * - CLAUDE.md: the persona (only written when missing, so local edits stay);
+ * - .mcp.json: the `projects` MCP server (list/inspect/instruct projects);
+ * - .claude/settings.json: MCP tools allowed, every file/shell tool
+ *   denied — the assistant delegates, it never does the work itself —
+ *   plus Cockpit's status hooks.
+ */
+class AssistantWorkspace
+{
+    /**
+     * Tools the assistant must never use: anything that changes files or
+     * runs commands — that's the projects' job, through the `projects`
+     * MCP server. `mcp__cockpit` is agent-runner's per-project setup
+     * server, added to every session: here it would act on the
+     * assistant's own folder. Read/Glob/Grep stay allowed on purpose: a Read deny
+     * rule also stops Claude Code from loading the persona (CLAUDE.md).
+     */
+    public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'mcp__cockpit'];
+
+    public function __construct(
+        private readonly ProjectOnboardingService $onboarding,
+        private readonly DispatchSessionService $dispatcher,
+    ) {}
+
+    public function dir(): string
+    {
+        return rtrim((string) config('cockpit.assistant.dir'), '/');
+    }
+
+    /**
+     * Idempotent: safe to call before every message.
+     */
+    public function ensure(): Project
+    {
+        $dir = $this->dir();
+
+        if (! is_dir($dir) && ! @mkdir($dir, 0755, true) && ! is_dir($dir)) {
+            throw new RuntimeException("Não foi possível criar {$dir}.");
+        }
+
+        $this->writePersona($dir);
+        $this->writeMcpConfig($dir);
+        $this->writeSettings($dir);
+        $this->onboarding->installHooks($dir);
+
+        $project = Project::query()->firstOrNew(['kind' => Project::KIND_ASSISTANT]);
+        $project->fill([
+            'name' => config('cockpit.assistant.name'),
+            'slug' => '_assistant',
+            'path' => $dir,
+        ])->save();
+
+        return $project;
+    }
+
+    /**
+     * The assistant's one "current" session — same one-row-per-folder
+     * rule as SessionController::start().
+     */
+    public function session(): AgentSession
+    {
+        $project = $this->ensure();
+
+        return $project->agentSessions()->latest('id')->first()
+            ?? $project->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
+    }
+
+    /**
+     * What the user said (or a [Cockpit] notice) → the assistant's terminal.
+     */
+    public function send(string $text): bool
+    {
+        return $this->dispatcher->deliver($this->session(), $text);
+    }
+
+    private function writePersona(string $dir): void
+    {
+        $path = $dir.'/CLAUDE.md';
+
+        if (is_file($path)) {
+            return;
+        }
+
+        $template = (string) file_get_contents(resource_path('assistant/CLAUDE.md'));
+
+        file_put_contents($path, str_replace('{{name}}', (string) config('cockpit.assistant.name'), $template));
+    }
+
+    private function writeMcpConfig(string $dir): void
+    {
+        [$command, $args] = [config('cockpit.assistant.mcp_command')[0], array_slice(config('cockpit.assistant.mcp_command'), 1)];
+
+        $config = ['mcpServers' => ['projects' => ['command' => $command, 'args' => $args]]];
+
+        self::writeJson($dir.'/.mcp.json', $config);
+    }
+
+    /**
+     * Merges into whatever is there (the hooks installHooks() adds stay).
+     */
+    private function writeSettings(string $dir): void
+    {
+        $claudeDir = $dir.'/.claude';
+
+        if (! is_dir($claudeDir)) {
+            mkdir($claudeDir, 0755, true);
+        }
+
+        $path = $claudeDir.'/settings.json';
+        $raw = is_file($path) ? trim((string) file_get_contents($path)) : '';
+        $settings = $raw === '' ? new stdClass : json_decode($raw);
+
+        if (! $settings instanceof stdClass) {
+            $settings = new stdClass;
+        }
+
+        $settings->permissions = (object) [
+            'allow' => ['mcp__projects'],
+            'deny' => self::DENIED_TOOLS,
+        ];
+        $settings->enableAllProjectMcpServers = true;
+
+        self::writeJson($path, $settings);
+    }
+
+    private static function writeJson(string $path, array|stdClass $data): void
+    {
+        $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE).PHP_EOL;
+
+        if (! is_file($path) || file_get_contents($path) !== $json) {
+            file_put_contents($path, $json);
+        }
+    }
+}

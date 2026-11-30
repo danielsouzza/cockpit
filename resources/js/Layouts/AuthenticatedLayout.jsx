@@ -2,6 +2,7 @@ import { NotificationBell, Toaster, useAgentFeed } from '@/Components/notificati
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
 import Logo from '@/Components/ui/Logo';
 import CommandPalette from '@/Components/sidebar/CommandPalette';
+import JarvisDock from '@/jarvis/JarvisDock';
 import { SpacesPopover } from '@/Components/sidebar/SpacesPopover';
 import * as Popover from '@radix-ui/react-popover';
 import { activeCount, currentProjectId, findFolder, folderStatus, spaceLead, spaceStatus, statusText, usePinnedSpaces } from '@/Components/sidebar/spaces';
@@ -187,6 +188,7 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
                             <span className="status-dot" data-status="running" /> {totalActive} em execução
                         </span>
                     )}
+                    <JarvisDock />
                     <NotificationBell />
                 </div>
             </header>

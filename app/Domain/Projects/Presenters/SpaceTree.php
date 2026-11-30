@@ -32,6 +32,7 @@ class SpaceTree
         $this->running = null;
 
         return Project::query()
+            ->userProjects()
             ->whereNull('parent_project_id')
             ->with(['latestSession', 'instances.latestSession'])
             ->orderBy('name')

@@ -73,7 +73,7 @@ cmd_install() {
     local gid; gid="$(stat -c '%g' /var/run/docker.sock)"
 
     say "Folders under $home/.cockpit"
-    mkdir -p "$home/.cockpit/traefik" "$home/.cockpit/github" "$home/.cockpit/transcripts" "$projects" "$home/.claude" "$home/.ssh"
+    mkdir -p "$home/.cockpit/traefik" "$home/.cockpit/github" "$home/.cockpit/transcripts" "$home/.cockpit/jarvis" "$projects" "$home/.claude" "$home/.ssh"
     # A bind mount of a missing file becomes a DIRECTORY — make sure they exist.
     [ -e "$home/.claude.json" ] || echo '{}' > "$home/.claude.json"
     [ -e "$home/.gitconfig" ] || touch "$home/.gitconfig"

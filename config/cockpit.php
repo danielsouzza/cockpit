@@ -150,4 +150,27 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------
+    | Voice assistant ("Jarvis")
+    |--------------------------------------------------------------------
+    |
+    | A real `claude` session in its own folder that delegates spoken
+    | instructions to the right project through the `projects` MCP server
+    | (agent-runner/src/mcp/projects.mjs). `dir` is mounted at the same
+    | path in app and agent-runner. `mcp_command` runs inside
+    | agent-runner. See app/Domain/Assistant/README.md.
+    |
+    */
+    'assistant' => [
+        'name' => env('COCKPIT_ASSISTANT_NAME', 'Jarvis'),
+        'dir' => env('COCKPIT_ASSISTANT_DIR', $hostHome.'/.cockpit/jarvis'),
+        'mcp_command' => ['node', '/app/src/mcp/projects.mjs'],
+        'elevenlabs' => [
+            'model' => env('COCKPIT_ELEVENLABS_MODEL', 'eleven_flash_v2_5'),
+            // "Adam" — a stock multilingual voice; override per integration.
+            'voice_id' => env('COCKPIT_ELEVENLABS_VOICE_ID', 'pNInz6obpgDQGcFmaJgB'),
+        ],
+    ],
+
 ];

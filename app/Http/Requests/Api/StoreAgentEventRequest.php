@@ -34,6 +34,7 @@ class StoreAgentEventRequest extends FormRequest
             ])],
             'summary' => ['nullable', 'string'],
             'activity' => ['nullable', 'string', 'max:200'],
+            'last_message' => ['nullable', 'string', 'max:20000'],
             'files_changed' => ['nullable', 'array'],
             'files_changed.*' => ['string'],
         ];

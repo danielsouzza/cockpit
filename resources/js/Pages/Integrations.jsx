@@ -26,6 +26,16 @@ const DRIVER_HINTS = {
         ),
         placeholder: 'ghp_...',
     },
+    elevenlabs: {
+        body: (
+            <>
+                Voz do assistente (Jarvis). Opcional: sem ela, ele fala com a voz do navegador. Crie uma{' '}
+                <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noreferrer">API key</a>{' '}
+                com acesso a <code>Text to Speech</code> e <code>User</code>.
+            </>
+        ),
+        placeholder: 'sk_...',
+    },
 };
 
 function ConnectDialog({ driver, onClose }) {

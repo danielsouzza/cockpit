@@ -13,6 +13,7 @@ use App\Http\Controllers\ProjectWorkBoardController;
 use App\Http\Controllers\PullRequestController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SessionController;
+use App\Http\Controllers\VoiceAssistantController;
 use App\Http\Controllers\WorkItemController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
@@ -71,6 +72,10 @@ Route::delete('/services/{service}', [ServiceController::class, 'destroy'])->nam
 Route::get('/services/{service}/logs', [ServiceController::class, 'logs'])->name('services.logs');
 Route::post('/services/{service}/databases', [ServiceController::class, 'storeDatabase'])->name('services.databases.store');
 Route::delete('/service-databases/{database}', [ServiceController::class, 'destroyDatabase'])->name('services.databases.destroy');
+
+Route::post('/assistant/start', [VoiceAssistantController::class, 'start'])->name('assistant.start');
+Route::post('/assistant/message', [VoiceAssistantController::class, 'message'])->name('assistant.message');
+Route::post('/assistant/speech', [VoiceAssistantController::class, 'speech'])->name('assistant.speech');
 
 Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');
 Route::post('/integrations', [IntegrationController::class, 'store'])->name('integrations.store');

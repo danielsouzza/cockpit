@@ -47,6 +47,9 @@ export function useAgentFeed(initialSpaces, currentId) {
         const channel = window.Echo.channel('projects');
 
         const onUpdated = (event) => {
+            // O assistente de voz fala por conta própria (JarvisDock).
+            if (event.is_assistant) return;
+
             const status = event.agent_session?.status;
             const found = findFolder(spacesRef.current, event.project_id);
             const prev = found?.folder.status;

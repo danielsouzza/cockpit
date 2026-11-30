@@ -54,6 +54,14 @@ command and open `http://cockpit.localhost`.
   that would open a new tab stay inside the preview. There is an address
   bar and you can have several isolated sessions, for example admin and
   customer at the same time.
+- **Voice assistant (optional).** Turn on the microphone in the top
+  bar, hold Ctrl+Space and talk. The assistant ("Jarvis") is a Claude
+  Code session of its own that knows every project: it sends your
+  instruction to the right project's Claude and tells you, out loud,
+  when that project finishes or needs you. It never edits code itself.
+  Voice output uses ElevenLabs if you connect it under Integrations,
+  otherwise the browser's own voice. Speech recognition needs Chrome or
+  Edge. See [app/Domain/Assistant/README.md](app/Domain/Assistant/README.md).
 - **Integrations.** ClickUp boards as a task list per project. You can
   create GitHub pull requests from the workspace. The GitHub token is
   also given to Claude as `GH_TOKEN`, and the `gh` CLI is installed, so

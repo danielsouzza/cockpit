@@ -24,6 +24,7 @@ without translation.
 ```
 app/Domain/
   Agents/        terminal sessions, hook ingestion (status badges)
+  Assistant/     voice assistant: a master Claude session that delegates to projects
   Integrations/  ClickUp boards, GitHub client (clone, PRs, editor login)
   Projects/      onboarding, worktrees, docker, previews
     Provisioning/  "new project" pipeline (templates, clone, compose)
@@ -147,6 +148,10 @@ when a terminal opens. The hook posts `UserPromptSubmit`, `PostToolUse`,
 `Stop` and `SessionEnd` to `/api/agent-events`, authenticated with the
 shared token in `~/.cockpit/hook_token`. Status changes are broadcast
 through Reverb to the sidebar and the notifications.
+
+`Stop` also carries the turn's last message (`agent_sessions.last_message`).
+The voice assistant reads it through its MCP server and speaks its own;
+see `app/Domain/Assistant/README.md`.
 
 ## Tests
 
