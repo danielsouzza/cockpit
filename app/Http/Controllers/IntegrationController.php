@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Assistant\AzureSpeech;
 use App\Domain\Assistant\ElevenLabsSpeech;
 use App\Domain\Integrations\Services\GitHubEditorAuthService;
 use App\Models\Integration;
@@ -23,11 +24,13 @@ class IntegrationController extends Controller
         'clickup' => 'ClickUp',
         'github' => 'GitHub',
         'elevenlabs' => 'ElevenLabs',
+        'azure' => 'Azure Speech',
     ];
 
     public function __construct(
         private readonly GitHubEditorAuthService $github,
         private readonly ElevenLabsSpeech $elevenLabs,
+        private readonly AzureSpeech $azure,
     ) {}
 
     public function index(): Response
@@ -52,6 +55,8 @@ class IntegrationController extends Controller
             'driver' => ['required', 'string', 'in:'.implode(',', array_keys(self::AVAILABLE_DRIVERS))],
             'name' => ['required', 'string', 'max:255'],
             'token' => ['required', 'string'],
+            // Azure: a chave vale por região (ex.: brazilsouth, eastus).
+            'region' => ['required_if:driver,azure', 'nullable', 'string', 'max:40', 'regex:/^[a-z0-9]+$/'],
         ]);
 
         $integration = Integration::updateOrCreate(
@@ -67,6 +72,8 @@ class IntegrationController extends Controller
             $userId = match ($integration->driver) {
                 'github' => $this->github->login($data['token']),
                 'elevenlabs' => $this->elevenLabs->currentUserId($data['token']),
+                // Lista as vozes só pra validar chave + região; guarda a região.
+                'azure' => tap($data['region'], fn () => $this->azure->voices($data['token'], $data['region'])),
                 default => $integration->driver()->currentUserId(),
             };
 

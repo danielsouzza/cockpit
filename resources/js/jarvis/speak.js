@@ -3,6 +3,11 @@
 import { xsrfHeader } from '@/lib/http';
 
 let currentAudio = null;
+// Voz do navegador escolhida em Configurações (prop compartilhada `assistant.voice`).
+let browserVoice = null;
+export function setBrowserVoice(name) {
+    browserVoice = name || null;
+}
 let generation = 0;
 
 /** Tira o que não faz sentido em voz alta: código, markdown, links, caminhos. */
@@ -28,13 +33,15 @@ export function stopSpeaking() {
     window.speechSynthesis?.cancel();
 }
 
-function speakWithBrowser(text) {
+function speakWithBrowser(text, voiceName) {
     return new Promise((resolve) => {
         if (!window.speechSynthesis) return resolve();
 
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = 'pt-BR';
-        const voice = window.speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith('pt-br'));
+        const voices = window.speechSynthesis.getVoices();
+        // Voz escolhida em Configurações; senão a primeira pt-BR.
+        const voice = (voiceName && voices.find((v) => v.name === voiceName)) || voices.find((v) => v.lang?.toLowerCase().startsWith('pt-br'));
         if (voice) utterance.voice = voice;
         utterance.onend = resolve;
         utterance.onerror = resolve;
@@ -46,7 +53,7 @@ function speakWithBrowser(text) {
  * Fala `text`, interrompendo o que estiver tocando. Resolve quando
  * termina (ou quando outra fala a interrompe).
  */
-export async function speak(text, { onStart } = {}) {
+export async function speak(text, { onStart, provider, voice } = {}) {
     const clean = cleanForSpeech(text);
     if (!clean) return;
 
@@ -57,7 +64,8 @@ export async function speak(text, { onStart } = {}) {
         const response = await fetch(route('assistant.speech'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg', ...xsrfHeader() },
-            body: JSON.stringify({ text: clean }),
+            // provider/voice: só a prévia de Configurações manda; o resto usa o salvo.
+            body: JSON.stringify({ text: clean, provider, voice }),
         });
 
         if (mine !== generation) return;
@@ -84,5 +92,5 @@ export async function speak(text, { onStart } = {}) {
 
     if (mine !== generation) return;
     onStart?.();
-    await speakWithBrowser(clean);
+    await speakWithBrowser(clean, provider === 'browser' || !provider ? voice ?? browserVoice : null);
 }

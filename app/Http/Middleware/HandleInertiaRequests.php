@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Domain\Assistant\VoiceSettings;
 use App\Domain\Projects\Presenters\SpaceTree;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -36,7 +37,7 @@ class HandleInertiaRequests extends Middleware
             // só roda quando a página é renderizada, e `only: [...]` em
             // reloads parciais pula.
             'spaces' => fn () => app(SpaceTree::class)->all(),
-            'assistant' => ['name' => config('cockpit.assistant.name')],
+            'assistant' => fn () => ['name' => config('cockpit.assistant.name'), 'voice' => app(VoiceSettings::class)->current()],
         ];
     }
 }

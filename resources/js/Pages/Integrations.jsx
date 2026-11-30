@@ -36,6 +36,16 @@ const DRIVER_HINTS = {
         ),
         placeholder: 'sk_...',
     },
+    azure: {
+        body: (
+            <>
+                Voz do assistente pela Azure (Speech). Use a chave e a região do recurso de{' '}
+                <a href="https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices" target="_blank" rel="noreferrer">Speech</a>.
+                Depois escolha a voz em Configurações.
+            </>
+        ),
+        placeholder: 'chave do recurso',
+    },
 };
 
 function ConnectDialog({ driver, onClose }) {
@@ -44,6 +54,7 @@ function ConnectDialog({ driver, onClose }) {
         driver: driver.driver,
         name: driver.label,
         token: '',
+        region: '',
     });
 
     const submit = (e) => {
@@ -72,9 +83,16 @@ function ConnectDialog({ driver, onClose }) {
                     />
                     {errors.token && <p className="form-error">{errors.token}</p>}
                 </div>
+                {driver.driver === 'azure' && (
+                    <div className="field">
+                        <label>Região</label>
+                        <input className="input mono" placeholder="brazilsouth" value={data.region} onChange={(e) => setData('region', e.target.value.trim().toLowerCase())} />
+                        {errors.region && <p className="form-error">{errors.region}</p>}
+                    </div>
+                )}
                 <div className="dialog-actions">
                     <button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button>
-                    <button type="submit" className="btn btn-primary" disabled={processing || !data.token.trim()}>
+                    <button type="submit" className="btn btn-primary" disabled={processing || !data.token.trim() || (driver.driver === 'azure' && !data.region)}>
                         {processing ? <Spinner /> : 'Conectar'}
                     </button>
                 </div>
@@ -96,7 +114,7 @@ function DriverItem({ driver, onConnect }) {
     };
 
     const account = driver.connected
-        ? `${driver.name}${driver.driver === 'github' && driver.account ? ` · @${driver.account}` : ''}`
+        ? `${driver.name}${driver.driver === 'github' && driver.account ? ` · @${driver.account}` : ''}${driver.driver === 'azure' && driver.account ? ` · ${driver.account}` : ''}`
         : null;
 
     return (

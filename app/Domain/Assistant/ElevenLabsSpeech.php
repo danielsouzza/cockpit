@@ -33,9 +33,31 @@ class ElevenLabsSpeech
     }
 
     /**
+     * Vozes da conta (as padrão e as adicionadas). No plano gratuito, vozes
+     * da Voice Library não funcionam pela API — só as que vêm aqui.
+     *
+     * @return array<int, array{id: string, name: string, locale: ?string, gender: ?string}>
+     */
+    public function voices(): array
+    {
+        $apiKey = $this->apiKey() ?? throw new \RuntimeException('ElevenLabs não conectada.');
+
+        return collect(Http::withHeaders(['xi-api-key' => $apiKey])->timeout(15)->get(self::BASE_URL.'/voices')->throw()->json('voices', []))
+            ->map(fn ($v) => [
+                'id' => (string) $v['voice_id'],
+                'name' => (string) $v['name'],
+                'locale' => $v['labels']['accent'] ?? null,
+                'gender' => $v['labels']['gender'] ?? null,
+            ])
+            ->sortBy('name')
+            ->values()
+            ->all();
+    }
+
+    /**
      * MP3 bytes, or null when no key is configured.
      */
-    public function synthesize(string $text): ?string
+    public function synthesize(string $text, ?string $voice = null): ?string
     {
         $apiKey = $this->apiKey();
 
@@ -43,7 +65,11 @@ class ElevenLabsSpeech
             return null;
         }
 
-        $voiceId = config('cockpit.assistant.elevenlabs.voice_id');
+        $voiceId = $voice ?: config('cockpit.assistant.elevenlabs.voice_id');
+
+        if (! preg_match('/^[A-Za-z0-9]+$/', $voiceId)) {
+            throw new \RuntimeException("Voz inválida: {$voiceId}");
+        }
 
         return Http::withHeaders(['xi-api-key' => $apiKey, 'Accept' => 'audio/mpeg'])
             ->timeout(30)

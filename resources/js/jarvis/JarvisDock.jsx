@@ -2,7 +2,7 @@ import Terminal from '@/Components/Terminal';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { speak, stopSpeaking } from './speak';
+import { setBrowserVoice, speak, stopSpeaking } from './speak';
 import { speechInputSupported, useSpeechInput } from './useSpeechInput';
 
 /**
@@ -62,6 +62,8 @@ function MicIcon() {
 
 export default function JarvisDock() {
     const { assistant } = usePage().props;
+    // Voz do navegador escolhida em Configurações (só vale com provedor "Navegador").
+    useEffect(() => setBrowserVoice(assistant?.voice?.provider === 'browser' ? assistant.voice.voice : null), [assistant?.voice?.provider, assistant?.voice?.voice]);
     const name = assistant?.name ?? 'Jarvis';
 
     const [enabled, setEnabled] = useState(readEnabled);

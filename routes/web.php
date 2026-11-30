@@ -13,6 +13,7 @@ use App\Http\Controllers\ProjectWorkBoardController;
 use App\Http\Controllers\PullRequestController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SessionController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\VoiceAssistantController;
 use App\Http\Controllers\WorkItemController;
 use App\Http\Controllers\WorkspaceController;
@@ -76,6 +77,10 @@ Route::delete('/service-databases/{database}', [ServiceController::class, 'destr
 Route::post('/assistant/start', [VoiceAssistantController::class, 'start'])->name('assistant.start');
 Route::post('/assistant/message', [VoiceAssistantController::class, 'message'])->name('assistant.message');
 Route::post('/assistant/speech', [VoiceAssistantController::class, 'speech'])->name('assistant.speech');
+
+Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');
+Route::get('/settings/voices', [SettingsController::class, 'voices'])->name('settings.voices');
 
 Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');
 Route::post('/integrations', [IntegrationController::class, 'store'])->name('integrations.store');

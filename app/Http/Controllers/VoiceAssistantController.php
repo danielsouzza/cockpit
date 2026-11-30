@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Assistant\AssistantWorkspace;
-use App\Domain\Assistant\ElevenLabsSpeech;
+use App\Domain\Assistant\VoiceSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -64,9 +64,11 @@ class VoiceAssistantController extends Controller
     }
 
     /**
-     * MP3 from ElevenLabs, or 204 so the browser speaks it itself.
+     * MP3 do provedor escolhido em Configurações; 204 = o navegador fala.
+     * `provider`/`voice` opcionais: "Ouvir" da tela de configurações antes
+     * de salvar.
      */
-    public function speech(Request $request, ElevenLabsSpeech $speech): Response|JsonResponse
+    public function speech(Request $request, VoiceSettings $voice): Response|JsonResponse
     {
         $text = $this->text($request, 2000);
 
@@ -74,15 +76,18 @@ class VoiceAssistantController extends Controller
             return response()->json(['message' => 'Texto vazio.'], 422);
         }
 
-        if (! $speech->configured()) {
+        $provider = in_array($request->input('provider'), VoiceSettings::PROVIDERS, true) ? $request->input('provider') : null;
+        $voiceId = is_string($request->input('voice')) ? mb_substr($request->input('voice'), 0, 120) : null;
+
+        try {
+            $audio = $voice->synthesize($text, $provider, $voiceId);
+        } catch (Throwable $e) {
+            Log::warning('Voice synthesis failed, falling back to browser voice.', ['error' => $e->getMessage()]);
+
             return response()->noContent();
         }
 
-        try {
-            $audio = $speech->synthesize($text);
-        } catch (Throwable $e) {
-            Log::warning('ElevenLabs synthesis failed, falling back to browser voice.', ['error' => $e->getMessage()]);
-
+        if ($audio === null) {
             return response()->noContent();
         }
 
