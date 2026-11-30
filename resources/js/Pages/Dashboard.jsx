@@ -7,8 +7,8 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
-// Ordem dos contadores do topo — quem precisa de você primeiro.
-const PRIORITY = ['needs_input', 'awaiting_review', 'running', 'idle'];
+// Contadores do topo.
+const STAT_STATUSES = ['running', 'idle'];
 
 function statusLabel(status) {
     return STATUS_LABEL[status] ?? STATUS_LABEL.idle;
@@ -183,7 +183,7 @@ export default function Dashboard({ claudeLogin }) {
 
                 {folders.length > 0 && (
                     <div className="stat-strip">
-                        {PRIORITY.map((status) => (
+                        {STAT_STATUSES.map((status) => (
                             <div key={status} className="stat" data-zero={!counts[status]}>
                                 <StatusLabel status={status} />
                                 <span className="stat-value">{counts[status] ?? 0}</span>

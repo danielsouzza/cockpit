@@ -837,7 +837,7 @@ export default function Terminal({
     agentSession: initialAgentSession,
     agentRunnerWsUrl,
     hookToken,
-    dockerRunning: initialDockerRunning,
+    dockerRunning,
     integrations,
     workBoards,
     codeServerUrl,
@@ -870,7 +870,6 @@ export default function Terminal({
         if (branch !== project.branch) router.reload({ only: ['project', 'baseBranches'] });
     }, [branch]);
     const [previewWidth, setPreviewWidth] = useState(null);
-    const [dockerRunning, setDockerRunning] = useState(initialDockerRunning);
     const [dockerBusy, setDockerBusy] = useState(false);
     const [mode, setMode] = useState('claude'); // claude | tasks | editor | logs | env
     const [startingTerminal, setStartingTerminal] = useState(false);
@@ -939,9 +938,11 @@ export default function Terminal({
     const toggleDocker = () => {
         setDockerBusy(true);
         const routeName = dockerRunning ? 'projects.docker.stop' : 'projects.docker.start';
+        // O back() do servidor recarrega `dockerRunning` com o estado real.
+        // Sem estado local: o Inertia reaproveita este componente ao trocar
+        // de projeto e um useState guardaria o valor do projeto anterior.
         router.post(route(routeName, project.id), {}, {
             preserveScroll: true,
-            onSuccess: () => setDockerRunning((current) => !current),
             onFinish: () => setDockerBusy(false),
         });
     };
