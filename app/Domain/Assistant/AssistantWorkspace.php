@@ -59,7 +59,6 @@ class AssistantWorkspace
         $name = trim($name);
         $old = self::name();
 
-
         Setting::put(self::NAME_KEY, $name);
 
         $persona = $this->dir().'/CLAUDE.md';

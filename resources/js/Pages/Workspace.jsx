@@ -86,10 +86,18 @@ function Pane({ pane, cell, hidden, zoomed, resizing, dragging, focused, nodeRef
     const notConnected = terminalState === 'not_running' || terminalState === 'exited';
     const wsUrl = agentSession ? `${wsBase}/ws/sessions/${agentSession.id}?token=${hookToken}` : null;
 
+    // Conecta só depois que o servidor subiu o `claude` (senão: "sem processo" e segundo clique).
+    const [attempt, setAttempt] = useState(0);
     const start = () => {
         setStarting(true);
-        setTerminalState('connecting');
-        router.post(route('sessions.start', project.id), {}, { ...visit, onFinish: () => setStarting(false) });
+        router.post(route('sessions.start', project.id), {}, {
+            ...visit,
+            onFinish: () => {
+                setStarting(false);
+                setTerminalState('connecting');
+                setAttempt((n) => n + 1);
+            },
+        });
     };
 
     const style = zoomed
@@ -171,7 +179,7 @@ function Pane({ pane, cell, hidden, zoomed, resizing, dragging, focused, nodeRef
                     </div>
                 ) : (
                     <TerminalView
-                        key={wsUrl}
+                        key={`${wsUrl}-${attempt}`}
                         wsUrl={wsUrl}
                         agentRunnerHttpUrl={agentRunnerHttpUrl}
                         hookToken={hookToken}
