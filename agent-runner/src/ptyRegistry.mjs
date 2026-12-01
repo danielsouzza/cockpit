@@ -31,10 +31,10 @@ const pathOwners = new Map();
  */
 function cleanEnv(configDir = null, githubToken = undefined) {
     const env = { ...process.env };
-    // Conta do Claude: pasta de config própria (ver accounts.mjs). Sem ela,
-    // ~/.claude — a mesma conta do Claude do host.
-    if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
-    else delete env.CLAUDE_CONFIG_DIR;
+    // Conta do Claude: pasta de config própria (ver accounts.mjs). A default
+    // é a ~/.claude do host — explícita, pra o .claude.json dela ficar
+    // DENTRO da pasta montada (ver claudeConfigDir).
+    env.CLAUDE_CONFIG_DIR = claudeConfigDir(configDir);
     delete env.CLAUDE_CODE_CHILD_SESSION;
     delete env.CLAUDE_CODE_ENTRYPOINT;
     delete env.CLAUDECODE;
@@ -178,26 +178,52 @@ const COCKPIT_MCP = JSON.stringify({
 });
 
 /**
- * Marks the folder as trusted in ~/.claude.json, the same flag the
- * "Do you trust this folder?" dialog sets. Only for spawns nobody is
- * watching (the voice assistant typing an instruction): otherwise the
- * typed text lands in that dialog and its Enter picks "No, exit".
- * Best-effort — on any failure the dialog simply shows up as usual.
+ * Pasta de config do `claude` de uma conta: a da conta extra, ou ~/.claude
+ * pra default. Sem CLAUDE_CONFIG_DIR o `claude` lê ~/.claude.json — um
+ * arquivo solto na home, que o compose só conseguiria montar como arquivo.
+ * O Claude do host regrava esse arquivo trocando-o (grava outro e
+ * renomeia), e o bind mount de arquivo continua preso ao inode antigo: no
+ * container ele vira "?????????", o `claude` daqui fica sem config e abre o
+ * onboarding a cada terminal. Pasta montada não tem esse problema.
  */
-function trustFolder(projectPath) {
-    const file = path.join(os.homedir(), ".claude.json");
+export function claudeConfigDir(configDir) {
+    return configDir ?? path.join(os.homedir(), ".claude");
+}
+
+/**
+ * Telas de primeira execução do `claude` (tema, "Security notes… Press
+ * Enter", "Do you trust the files in this folder?") travam o terminal até
+ * alguém apertar Enter — e quem manda instrução (assistente, outro
+ * agente) não está olhando. Antes de cada spawn, marca no .claude.json da
+ * conta o que essas telas marcariam: onboarding feito, um tema, e a pasta
+ * do projeto confiável (cadastrar o projeto no Cockpit já é confiar).
+ *
+ * O arquivo é <pasta de config da conta>/.claude.json (ver claudeConfigDir).
+ * Só grava se mudou; nunca apaga nada. Best-effort: se falhar, as telas
+ * aparecem como antes.
+ */
+export function prepareClaudeConfig(configDir, projectPath) {
+    const file = path.join(claudeConfigDir(configDir), ".claude.json");
 
     try {
-        const config = JSON.parse(fs.readFileSync(file, "utf8"));
+        let config = {};
+        try {
+            config = JSON.parse(fs.readFileSync(file, "utf8"));
+        } catch (err) {
+            if (err.code !== "ENOENT") throw err; // JSON quebrado: não sobrescreve
+        }
+
+        const before = JSON.stringify(config);
+        config.hasCompletedOnboarding = true;
+        config.theme ??= "dark";
         config.projects ??= {};
         config.projects[projectPath] ??= {};
-
-        if (config.projects[projectPath].hasTrustDialogAccepted === true) return;
-
         config.projects[projectPath].hasTrustDialogAccepted = true;
-        fs.writeFileSync(file, JSON.stringify(config, null, 2));
+        config.projects[projectPath].hasCompletedProjectOnboarding = true;
+
+        if (JSON.stringify(config) !== before) fs.writeFileSync(file, JSON.stringify(config, null, 2));
     } catch (err) {
-        console.warn(`[trust] could not pre-trust ${projectPath}:`, err.message);
+        console.warn(`[first-run] could not prepare ${file} for ${projectPath}:`, err.message);
     }
 }
 
@@ -225,7 +251,10 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
         );
     }
 
-    if (trust) trustFolder(projectPath);
+    // Terminal de login (pasta de onboarding) passa pelas telas de propósito.
+    // `trust` (antigo: só o assistente) ficou implícito — todo projeto é preparado.
+    void trust;
+    if (!projectPath.startsWith(onboardingDir())) prepareClaudeConfig(configDir, projectPath);
 
     // Prompt primeiro: --mcp-config/--allowedTools são variádicos e
     // engoliriam um argumento posicional depois deles.

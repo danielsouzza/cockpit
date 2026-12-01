@@ -92,7 +92,6 @@ cmd_install() {
     say "Folders under $home/.cockpit"
     mkdir -p "$home/.cockpit/traefik" "$home/.cockpit/github" "$home/.cockpit/transcripts" "$home/.cockpit/jarvis" "$projects" "$home/.claude" "$home/.ssh"
     # A bind mount of a missing file becomes a DIRECTORY — make sure they exist.
-    [ -e "$home/.claude.json" ] || echo '{}' > "$home/.claude.json"
     [ -e "$home/.gitconfig" ] || touch "$home/.gitconfig"
     # agent-runner mounts an anonymous volume at /app/node_modules inside
     # the read-only ./agent-runner bind; Docker can't create that

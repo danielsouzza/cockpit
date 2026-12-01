@@ -2,7 +2,8 @@
  * Contas do Claude: cada conta extra é uma pasta de configuração própria
  * (`CLAUDE_CONFIG_DIR=~/.cockpit/accounts/<slug>`), com login
  * (.credentials.json) e .claude.json só dela. A conta "default" é a
- * ~/.claude de sempre — sem variável nenhuma, igual ao Claude do host.
+ * ~/.claude de sempre (CLAUDE_CONFIG_DIR=~/.claude, com o .claude.json
+ * dentro dela — ver ptyRegistry claudeConfigDir).
  *
  * O que não é da conta fica compartilhado por symlink com ~/.claude:
  * as conversas (projects/ — trocar de conta e dar --resume continua a
@@ -64,8 +65,9 @@ export function ensureAccountDir(slug) {
 export function accountStatus(slug) {
     const dir = accountConfigDir(slug);
     const credentials = path.join(dir ?? HOME_CLAUDE, ".credentials.json");
-    // A default guarda .claude.json na home; as outras, dentro da pasta.
-    const config = dir ? path.join(dir, ".claude.json") : path.join(os.homedir(), ".claude.json");
+    // Cada conta guarda .claude.json na própria pasta de config — a default
+    // na ~/.claude (CLAUDE_CONFIG_DIR explícito, ver ptyRegistry claudeConfigDir).
+    const config = path.join(dir ?? HOME_CLAUDE, ".claude.json");
 
     let loggedIn = false;
     try {
