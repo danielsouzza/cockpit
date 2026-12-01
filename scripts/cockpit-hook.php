@@ -222,7 +222,8 @@ function lastAssistantMessage(array $payload): ?string
         return null;
     }
 
-    return mb_substr(trim($message), -8000);
+    // Inteira: resposta de tarefa do assistente pode ser documentação longa.
+    return mb_substr(trim($message), 0, 200000);
 }
 
 function lastAssistantMessageFromTranscript(?string $path): ?string

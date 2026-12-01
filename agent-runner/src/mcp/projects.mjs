@@ -114,19 +114,44 @@ server.registerTool(
     {
         title: "Mandar instrução para um projeto",
         description:
-            "Digita a instrução no terminal do Claude daquele projeto e envia (abre o terminal se estiver fechado). A instrução deve ser completa e autossuficiente — o Claude do projeto não ouviu a conversa. Quando ele terminar, você recebe um aviso [Cockpit].",
+            "Cria uma tarefa numerada (#id) e manda pro Claude daquele projeto (abre o terminal se estiver fechado). O Cockpit já pede pra ele rodar num subagente em segundo plano — o terminal fica livre pro usuário — e responder com a marca da tarefa. A instrução deve ser completa e autossuficiente: o Claude do projeto não ouviu a conversa. Quando a tarefa terminar, chega um aviso [Cockpit] com o número dela e a resposta (ou, se for grande, a indicação de ler com get_task). Se o usuário pediu algo pra fazer com a resposta (ex.: repassar pra outro projeto), descreva em `then`: volta junto no aviso pra você executar.",
         inputSchema: {
             project: z.string().describe("id (de list_projects) ou nome do projeto"),
             instruction: z.string().min(1).describe("o que o Claude do projeto deve fazer"),
+            then: z
+                .string()
+                .optional()
+                .describe("o que fazer quando ele responder, ex.: 'mandar a resposta pro projeto Site Yara implementar o consumo da API'"),
         },
     },
-    async ({ project, instruction }) => {
+    async ({ project, instruction, then }) => {
         try {
             const match = await resolveProject(project);
-            const result = await api(`projects/${match.id}/instructions`, { method: "POST", body: JSON.stringify({ text: instruction }) });
+            const result = await api(`projects/${match.id}/instructions`, { method: "POST", body: JSON.stringify({ text: instruction, then }) });
             return text(
-                `Instrução enviada para ${match.name}${result.queued ? " (ele estava ocupado: entrou na fila)" : ""}.`,
+                `Tarefa #${result.task} enviada para ${match.name}${result.queued ? " (ele estava ocupado: entrou na fila)" : ""}.` +
+                    (then ? " Quando ela terminar, o aviso traz o próximo passo." : ""),
             );
+        } catch (err) {
+            return failure(err);
+        }
+    },
+);
+
+server.registerTool(
+    "get_task",
+    {
+        title: "Resposta de uma tarefa",
+        description:
+            "Status e resposta completa de uma tarefa (#id) que você mandou com send_instruction. Respostas grandes vêm em partes: se next_offset vier preenchido, chame de novo com esse offset até acabar.",
+        inputSchema: {
+            task: z.number().int().describe("número da tarefa"),
+            offset: z.number().int().min(0).optional().describe("de onde continuar (next_offset da chamada anterior)"),
+        },
+    },
+    async ({ task, offset }) => {
+        try {
+            return text(await api(`tasks/${task}${offset ? `?offset=${offset}` : ""}`));
         } catch (err) {
             return failure(err);
         }

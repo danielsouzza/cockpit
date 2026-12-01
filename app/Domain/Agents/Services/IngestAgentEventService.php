@@ -3,6 +3,7 @@
 namespace App\Domain\Agents\Services;
 
 use App\Domain\Agents\DTOs\AgentEventData;
+use App\Domain\Assistant\AssistantTasks;
 use App\Events\AgentSessionUpdated;
 use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
@@ -16,6 +17,8 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
  */
 class IngestAgentEventService
 {
+    public function __construct(private readonly AssistantTasks $tasks) {}
+
     public function handle(AgentEventData $event): AgentSession
     {
         $project = Project::query()
@@ -65,35 +68,32 @@ class IngestAgentEventService
 
         AgentSessionUpdated::broadcastFor($agentSession, $event->lastMessage);
 
-        $this->reportToAssistant($agentSession, $previousStatus);
+        $this->reportToAssistant($agentSession, $previousStatus, $event->lastMessage);
 
         return $agentSession;
     }
 
     /**
-     * Tells the voice assistant about a project it should speak up for:
-     * a turn it dispatched just finished (once), or any project started
-     * waiting on the user. Queued — the hook that got us here must
-     * answer fast, and typing into the assistant may mean waiting on it.
+     * Avisa o assistente: tarefa dele que terminou (a resposta traz a
+     * marca `[Cockpit #id concluída]` — turnos do usuário não contam) ou
+     * projeto que começou a esperar o usuário. Em fila: o hook que chegou
+     * aqui precisa responder rápido.
      */
-    private function reportToAssistant(AgentSession $agentSession, ?string $previousStatus): void
+    private function reportToAssistant(AgentSession $agentSession, ?string $previousStatus, ?string $lastMessage): void
     {
         if ($agentSession->project->isAssistant()) {
             return;
         }
 
-        $finishedDispatched = $agentSession->status === AgentSession::STATUS_AWAITING_REVIEW && $agentSession->dispatched_by_assistant;
-        $startedWaiting = $agentSession->status === AgentSession::STATUS_NEEDS_INPUT && $previousStatus !== AgentSession::STATUS_NEEDS_INPUT;
-
-        if (! $finishedDispatched && ! $startedWaiting) {
-            return;
+        if ($agentSession->status === AgentSession::STATUS_AWAITING_REVIEW) {
+            foreach ($this->tasks->complete($agentSession->project, $lastMessage) as $task) {
+                NotifyAssistant::dispatch($agentSession->id, $agentSession->status, $task->id);
+            }
         }
 
-        if ($finishedDispatched) {
-            $agentSession->update(['dispatched_by_assistant' => false]);
+        if ($agentSession->status === AgentSession::STATUS_NEEDS_INPUT && $previousStatus !== AgentSession::STATUS_NEEDS_INPUT) {
+            NotifyAssistant::dispatch($agentSession->id, $agentSession->status);
         }
-
-        NotifyAssistant::dispatch($agentSession->id, $agentSession->status);
     }
 
     /**

@@ -33,4 +33,5 @@ Route::middleware('cockpit.hook')->group(function () {
     Route::get('/assistant/projects', [AssistantController::class, 'index']);
     Route::get('/assistant/projects/{project}', [AssistantController::class, 'show']);
     Route::post('/assistant/projects/{project}/instructions', [AssistantController::class, 'instruct']);
+    Route::get('/assistant/tasks/{task}', [AssistantController::class, 'task']);
 });

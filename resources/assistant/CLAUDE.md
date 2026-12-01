@@ -38,6 +38,28 @@ projeto, delegue.
 - Se o projeto já estiver trabalhando (`running`), avise que a instrução
   entrou na fila.
 
+## Tarefas e encadeamento
+
+Cada `send_instruction` vira uma **tarefa numerada** (#id). O Cockpit pede
+pro Claude do projeto rodar ela num subagente em segundo plano, então o
+terminal do projeto continua livre pro usuário. Só a resposta marcada
+com o número da tarefa volta pra você — o que o usuário fizer naquele
+terminal enquanto isso não é seu e não chega aqui.
+
+- Guarde o número que `send_instruction` devolveu: o aviso `[Cockpit]`
+  diz "Tarefa #id", e é assim que você sabe a qual pedido ele responde.
+- Se a resposta for grande, o aviso diz pra ler com `get_task`. Leia
+  inteira (em partes, seguindo `next_offset`) antes de usar.
+- Quando o usuário quer que a resposta de um projeto vá pra outro ("pede
+  pra API criar o endpoint e depois passa pro front consumir"), mande a
+  primeira com `then` descrevendo o próximo passo, e peça na instrução
+  que ele termine com tudo que o próximo projeto precisa (rotas, campos,
+  contratos, nomes).
+- Quando chegar o aviso com "Próximo passo", faça na hora: monte a
+  instrução do próximo projeto com o que importa da resposta (completo,
+  sem cortar o que ele precisa), sem pedir confirmação de novo, e avise o
+  usuário em uma frase.
+
 ## Avisos do Cockpit
 
 Mensagens que começam com `[Cockpit]` não são do usuário: são avisos de

@@ -4,7 +4,9 @@ use App\Domain\Agents\Services\SessionLiveness;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Projects\Presenters\SpaceTree;
 use App\Events\AgentSessionUpdated;
+use App\Domain\Assistant\AssistantTasks;
 use App\Jobs\NotifyAssistant;
+use App\Models\AssistantTask;
 use App\Models\AgentSession;
 use App\Models\Integration;
 use App\Models\Project;
@@ -113,12 +115,28 @@ describe('api do MCP', function () {
             ->all();
 
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/spawn') && $r['trust_folder'] === true);
-        expect($inputs)->toBe(['roda os testes', "\r"])
-            ->and($this->project->agentSessions()->first()->dispatched_by_assistant)->toBeTrue();
+        $task = AssistantTask::sole();
+        expect($inputs[0])->toStartWith("[Cockpit #{$task->id}]")
+            ->toContain('subagente em segundo plano')
+            ->toContain("[Cockpit #{$task->id} concluída]")
+            ->toEndWith("Tarefa:\nroda os testes")
+            ->and($inputs[1])->toBe("\r")
+            ->and($task->instruction)->toBe('roda os testes');
         Sleep::assertSlept(fn ($duration) => $duration->totalSeconds === 2.0);
     });
 
-    it('avisa quando o projeto estava ocupado', function () {
+    it('guarda o próximo passo combinado', function () {
+        Http::fake(['runner/*' => Http::response(['status' => 'spawned', 'ok' => true])]);
+
+        ($this->api)()->postJson("/api/assistant/projects/{$this->project->id}/instructions", [
+            'text' => 'cria o endpoint de reservas',
+            'then' => 'mandar pro front consumir',
+        ])->assertOk();
+
+        expect(AssistantTask::sole()->next_step)->toBe('mandar pro front consumir');
+    });
+
+        it('avisa quando o projeto estava ocupado', function () {
         Http::fake(['runner/*' => Http::response(['status' => 'already_running', 'ok' => true])]);
         AgentSession::create(['project_id' => $this->project->id, 'status' => 'running']);
 
@@ -130,6 +148,16 @@ describe('api do MCP', function () {
         Http::fake(['runner/*' => Http::response('', 500)]);
 
         ($this->api)()->postJson("/api/assistant/projects/{$this->project->id}/instructions", ['text' => 'x'])->assertStatus(502);
+        expect(AssistantTask::count())->toBe(0);
+    });
+
+    it('devolve a resposta da tarefa em partes', function () {
+        $task = AssistantTask::create(['project_id' => $this->project->id, 'instruction' => 'doc', 'status' => 'done', 'reply' => str_repeat('a', AssistantTasks::PART + 10)]);
+
+        ($this->api)()->getJson("/api/assistant/tasks/{$task->id}")
+            ->assertJson(['total' => AssistantTasks::PART + 10, 'next_offset' => AssistantTasks::PART]);
+        ($this->api)()->getJson("/api/assistant/tasks/{$task->id}?offset=".AssistantTasks::PART)
+            ->assertJson(['reply' => str_repeat('a', 10), 'next_offset' => null]);
     });
 });
 
@@ -150,14 +178,33 @@ describe('retorno pro assistente', function () {
         expect($this->session->fresh()->last_message)->toBe('Corrigi o login.');
     });
 
-    it('avisa uma vez quando termina o que o assistente mandou', function () {
-        $this->session->update(['dispatched_by_assistant' => true]);
+    it('só a resposta com a marca da tarefa volta, uma vez', function () {
+        $task = AssistantTask::create(['project_id' => $this->project->id, 'instruction' => 'cria o endpoint']);
 
-        ($this->event)(['status' => 'awaiting_review', 'last_message' => 'Feito.']);
-        ($this->event)(['status' => 'awaiting_review']);
+        ($this->event)(['status' => 'awaiting_review', 'last_message' => "Lancei a tarefa [Cockpit #{$task->id}] num subagente."]);
+        ($this->event)(['status' => 'awaiting_review', 'last_message' => 'Pronto, mudei a cor do botão.']);
+        Queue::assertNotPushed(NotifyAssistant::class);
 
+        ($this->event)(['status' => 'awaiting_review', 'last_message' => "[Cockpit #{$task->id} concluída]\nGET /api/reservas"]);
+        ($this->event)(['status' => 'awaiting_review', 'last_message' => "[Cockpit #{$task->id} concluída]\nde novo"]);
+
+        Queue::assertPushed(NotifyAssistant::class, fn ($job) => $job->taskId === $task->id);
         Queue::assertPushed(NotifyAssistant::class, 1);
-        expect($this->session->fresh()->dispatched_by_assistant)->toBeFalse();
+        expect($task->fresh())->status->toBe('done')->reply->toBe('GET /api/reservas');
+    });
+
+    it('aviso de tarefa: resposta curta colada, longa por get_task, e o próximo passo', function () {
+        $short = AssistantTask::create(['project_id' => $this->project->id, 'instruction' => 'x', 'reply' => "Criei:\n\nGET /api/reservas", 'next_step' => 'mandar pro front']);
+        $long = AssistantTask::create(['project_id' => $this->project->id, 'instruction' => 'x', 'reply' => str_repeat('a', NotifyAssistant::INLINE + 1)]);
+        $session = $this->session->fresh('project');
+
+        expect(NotifyAssistant::taskMessage($short, $session))
+            ->toStartWith("[Cockpit] Tarefa #{$short->id}")
+            ->toContain("«Criei:\n\nGET /api/reservas»")
+            ->toContain('Próximo passo que você combinou com o usuário: «mandar pro front»')
+            ->and(NotifyAssistant::taskMessage($long, $session))
+            ->toContain("get_task({$long->id})")
+            ->not->toContain('aaaa');
     });
 
     it('não avisa turno que o assistente não mandou', function () {

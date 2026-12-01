@@ -32,9 +32,10 @@ delega.
 navegador (Web Speech pt-BR)
   └─ POST /assistant/message ─► DispatchSessionService::deliver() ─► terminal do assistente
 assistente ─ MCP projects ─► /api/assistant/projects[/{id}[/instructions]]
-  └─ instructions ─► deliver() no terminal do projeto + dispatched_by_assistant = true
-projeto termina ─► hook Stop (last_message) ─► IngestAgentEventService
-  └─ se dispatched_by_assistant (uma vez) ou virou needs_input ─► job NotifyAssistant
+  └─ instructions ─► AssistantTask (#id, `then`) ─► deliver() do texto embrulhado
+       (subagente em segundo plano + responder com `[Cockpit #id concluída]`)
+projeto termina um turno ─► hook Stop (last_message) ─► IngestAgentEventService
+  └─ resposta com a marca de uma tarefa pendente, ou virou needs_input ─► job NotifyAssistant
        └─ só se o assistente estiver vivo: digita "[Cockpit] …" no terminal dele
 assistente responde ─► hook Stop ─► AgentSessionUpdated (is_assistant + last_message)
   └─ navegador: POST /assistant/speech ─► ElevenLabs (mp3) | 204 ─► speechSynthesis
@@ -43,6 +44,23 @@ assistente responde ─► hook Stop ─► AgentSessionUpdated (is_assistant + 
 `deliver()` manda o texto e o Enter em duas escritas: o `claude` trata
 uma rajada de input como colagem, e um `\n` dentro dela é quebra de
 linha, não "enviar".
+
+## Tarefas (subagente) e encadeamento
+
+Cada `send_instruction` cria uma `AssistantTask` (`App\Domain\Assistant\AssistantTasks`).
+O texto que vai pro terminal do projeto pede pra rodar num subagente em
+segundo plano (o terminal fica livre pro usuário) e responder, no fim,
+com `[Cockpit #id concluída]` + o resultado inteiro. Só o turno com essa
+marca fecha a tarefa: o que o usuário faz no terminal no meio do caminho
+não volta pro assistente.
+
+- `then` ("depois manda pro front consumir") fica em `next_step` e volta
+  no aviso pro assistente executar.
+- Resposta até 6000 caracteres vai colada no aviso; maior, o aviso manda
+  ler com `get_task` (`GET /api/assistant/tasks/{id}?offset=`, partes de
+  40 mil). O hook guarda até 200 mil (`last_message` é MEDIUMTEXT).
+- Projeto que não seguir o pedido (sem a marca) não avisa — dá pra ver
+  com `get_project`.
 
 ## Peças
 

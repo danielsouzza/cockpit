@@ -36,14 +36,12 @@ class AgentSession extends Model
         'activity',
         'claude_account_id',
         'last_message',
-        'dispatched_by_assistant',
         'files_changed',
         'started_at',
         'finished_at',
     ];
 
     protected $casts = [
-        'dispatched_by_assistant' => 'boolean',
         'files_changed' => 'array',
         'started_at' => 'datetime',
         'finished_at' => 'datetime',

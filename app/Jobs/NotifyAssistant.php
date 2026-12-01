@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Domain\Agents\Services\SessionLiveness;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Models\AgentSession;
+use App\Models\AssistantTask;
 use App\Models\Project;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -22,7 +23,7 @@ class NotifyAssistant implements ShouldQueue
 
     public int $tries = 1;
 
-    public function __construct(public int $agentSessionId, public string $status) {}
+    public function __construct(public int $agentSessionId, public string $status, public ?int $taskId = null) {}
 
     public function handle(AssistantWorkspace $assistant, SessionLiveness $liveness): void
     {
@@ -34,14 +35,17 @@ class NotifyAssistant implements ShouldQueue
             return;
         }
 
-        $assistant->send(self::message($agentSession, $this->status));
+        $task = $this->taskId ? AssistantTask::find($this->taskId) : null;
+
+        $assistant->send($task ? self::taskMessage($task, $agentSession) : self::message($agentSession, $this->status));
     }
+
+    /** Resposta até este tamanho vai colada no aviso; maior, por get_task. */
+    public const INLINE = 6000;
 
     public static function message(AgentSession $agentSession, string $status): string
     {
-        $project = $agentSession->project;
-        $name = $project->parent?->name ?? $project->name;
-        $where = $project->is_worktree ? "{$name} (branch {$project->branch})" : $name;
+        $where = self::where($agentSession->project);
 
         if ($status === AgentSession::STATUS_NEEDS_INPUT) {
             return "[Cockpit] O projeto {$where} está esperando o usuário (permissão ou pergunta). Avise em uma frase que ele precisa abrir o terminal desse projeto.";
@@ -49,8 +53,37 @@ class NotifyAssistant implements ShouldQueue
 
         $reply = Str::of((string) $agentSession->last_message)->squish()->limit(1500)->toString();
 
-        return "[Cockpit] O projeto {$where} terminou a instrução que você mandou."
+        return "[Cockpit] O projeto {$where} terminou."
             .($reply !== '' ? " Última resposta dele: «{$reply}»." : '')
             .' Conte ao usuário em uma frase o essencial.';
+    }
+
+    public static function taskMessage(AssistantTask $task, AgentSession $agentSession): string
+    {
+        $where = self::where($agentSession->project);
+        $reply = trim((string) $task->reply);
+        $size = mb_strlen($reply);
+
+        $text = "[Cockpit] Tarefa #{$task->id} que você mandou pro projeto {$where} terminou.";
+
+        $text .= match (true) {
+            $size === 0 => ' Ele não deixou resposta em texto.',
+            $size <= self::INLINE => " Resposta:\n«{$reply}»\n",
+            default => " A resposta é grande ({$size} caracteres): leia inteira com get_task({$task->id}), em partes, antes de usar.",
+        };
+
+        if (filled($task->next_step)) {
+            return $text." Próximo passo que você combinou com o usuário: «{$task->next_step}»."
+                .' Faça esse passo agora (se for mandar pra outro projeto, a instrução precisa ser completa e trazer o que ele precisa da resposta) e conte ao usuário em uma frase.';
+        }
+
+        return $text.' Conte ao usuário em uma frase o essencial.';
+    }
+
+    private static function where(Project $project): string
+    {
+        $name = $project->parent?->name ?? $project->name;
+
+        return $project->is_worktree ? "{$name} (branch {$project->branch})" : $name;
     }
 }

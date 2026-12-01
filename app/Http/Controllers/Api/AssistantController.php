@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Agents\Services\SessionLiveness;
+use App\Domain\Assistant\AssistantTasks;
 use App\Http\Controllers\Controller;
 use App\Models\AgentSession;
+use App\Models\AssistantTask;
 use App\Models\Project;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 /**
  * What the voice assistant's `projects` MCP server talks to
@@ -20,6 +23,7 @@ class AssistantController extends Controller
     public function __construct(
         private readonly DispatchSessionService $dispatcher,
         private readonly SessionLiveness $liveness,
+        private readonly AssistantTasks $tasks,
     ) {}
 
     public function index(): JsonResponse
@@ -44,33 +48,67 @@ class AssistantController extends Controller
 
         return response()->json([
             ...$this->present($project),
-            'last_message' => $project->latestSession?->last_message,
+            // Resposta de tarefa grande se lê por get_task; aqui só o começo.
+            'last_message' => Str::limit((string) $project->latestSession?->last_message, 6000),
             'files_changed' => $project->latestSession?->files_changed ?? [],
         ]);
     }
 
     /**
-     * Starts the project's terminal if needed and types the instruction.
-     * A project mid-turn still gets it: `claude` queues typed input.
+     * Vira uma tarefa (AssistantTasks): abre o terminal do projeto se
+     * precisar e digita a instrução embrulhada (subagente + marca de
+     * concluída). Projeto no meio de um turno recebe igual: `claude`
+     * enfileira o que é digitado.
      */
     public function instruct(Request $request, Project $project): JsonResponse
     {
         abort_if($project->isAssistant(), 404);
 
-        $text = $request->validate(['text' => ['required', 'string', 'max:20000']])['text'];
-
+        $data = $request->validate([
+            'text' => ['required', 'string', 'max:100000'],
+            // Próximo passo combinado com o usuário pra quando o projeto
+            // responder (ex.: repassar a resposta pra outro projeto).
+            'then' => ['nullable', 'string', 'max:5000'],
+        ]);
         $agentSession = $project->agentSessions()->latest('id')->first()
             ?? $project->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
 
         $queued = $agentSession->status === AgentSession::STATUS_RUNNING;
 
-        if (! $this->dispatcher->deliver($agentSession, $text)) {
+        $task = $this->tasks->create($project, $data['text'], $data['then'] ?? null);
+
+        if (! $this->dispatcher->deliver($agentSession, $this->tasks->prompt($task))) {
+            $task->delete();
+
             return response()->json(['message' => 'Não consegui abrir o terminal desse projeto (agent-runner fora do ar?).'], 502);
         }
 
-        $agentSession->update(['dispatched_by_assistant' => true]);
+        return response()->json(['ok' => true, 'queued' => $queued, 'task' => $task->id]);
+    }
 
-        return response()->json(['ok' => true, 'queued' => $queued]);
+    /**
+     * Uma tarefa e a resposta dela, em partes de AssistantTasks::PART
+     * caracteres (`?offset=`): documentação longa não cabe numa saída só.
+     */
+    public function task(Request $request, AssistantTask $task): JsonResponse
+    {
+        $reply = (string) $task->reply;
+        $total = mb_strlen($reply);
+        $offset = max(0, (int) $request->query('offset', 0));
+        $part = mb_substr($reply, $offset, AssistantTasks::PART);
+        $next = $offset + mb_strlen($part);
+
+        return response()->json([
+            'id' => $task->id,
+            'project' => $task->project?->name,
+            'status' => $task->status,
+            'instruction' => Str::limit($task->instruction, 2000),
+            'next_step' => $task->next_step,
+            'reply' => $part,
+            'offset' => $offset,
+            'total' => $total,
+            'next_offset' => $next < $total ? $next : null,
+        ]);
     }
 
     /**
