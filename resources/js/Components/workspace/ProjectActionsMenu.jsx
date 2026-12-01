@@ -46,7 +46,7 @@ function RenameDialog({ project, onClose }) {
                     <label>Nome</label>
                     <input className="input" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.target.select()} />
                     {error && <p className="form-error">{error}</p>}
-                    <p className="form-hint mono" style={{ margin: 0 }}>{project.path} · {project.slug}.localhost</p>
+                    <p className="form-hint mono" style={{ margin: 0 }}>{project.path} · {project.preview_host ?? `${project.slug}.localhost`}</p>
                 </div>
                 <div className="dialog-actions">
                     <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Cancelar</button>
@@ -135,7 +135,7 @@ export default function ProjectActionsMenu({ project, onPullRequest }) {
                         <div className="menu-head">
                             <div className="menu-head-text">
                                 <span className="menu-head-name">{project.name}</span>
-                                <span className="menu-head-sub mono">{project.slug}.localhost</span>
+                                <span className="menu-head-sub mono">{project.preview_host ?? `${project.slug}.localhost`}</span>
                             </div>
                         </div>
                         {onPullRequest && <MenuItem icon={Icon.pr} label="Gerar PR…" onClick={run(onPullRequest)} />}

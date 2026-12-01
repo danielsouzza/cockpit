@@ -44,6 +44,7 @@ class SessionController extends Controller
                 'id' => $project->id,
                 'name' => $project->name,
                 'slug' => $project->slug,
+                'preview_host' => $project->previewHost(),
                 'path' => $project->path,
                 'branch' => $this->worktrees->currentBranch($project) ?? $project->branch,
                 'is_worktree' => $project->is_worktree,

@@ -698,12 +698,22 @@ function PreviewPanel({ project, actions }) {
         }
     }, [sessions]);
 
+    // Host vem do override (pode ter sido trocado à mão); URL guardada de
+    // outro host (o antigo) é descartada.
+    const host = project.preview_host ?? `${project.slug}.localhost`;
     const tabs = [
-        { id: 'default', name: 'Padrão', url: `http://${project.slug}.localhost` },
-        ...sessions.map((session) => ({ ...session, url: `http://${session.id}.${project.slug}.localhost` })),
+        { id: 'default', name: 'Padrão', url: `http://${host}` },
+        ...sessions.map((session) => ({ ...session, url: `http://${session.id}.${host}` })),
     ];
+    const sameHost = (url, tab) => {
+        try {
+            return new URL(url).host === new URL(tab.url).host ? url : undefined;
+        } catch {
+            return undefined;
+        }
+    };
     const activeTab = tabs.find((tab) => tab.id === active) ?? tabs[0];
-    const currentUrl = urls[activeTab.id] ?? activeTab.url;
+    const currentUrl = sameHost(urls[activeTab.id], activeTab) ?? activeTab.url;
     const shownUrl = currentUrl.startsWith(activeTab.url) ? currentUrl.slice(activeTab.url.length) || '/' : currentUrl;
 
     const addSession = () => {
@@ -852,7 +862,7 @@ function PreviewPanel({ project, actions }) {
                     <iframe
                         key={`${tab.id}-${reloadKeys[tab.id] ?? 0}`}
                         ref={(el) => { frames.current[tab.id] = el; }}
-                        src={srcs[tab.id] ?? tab.url}
+                        src={sameHost(srcs[tab.id], tab) ?? tab.url}
                         allow="clipboard-read; clipboard-write; fullscreen; microphone; camera"
                         title={`Preview do app — ${tab.name}`}
                         style={{ display: tab.id === activeTab.id ? 'block' : 'none', width: '100%', height: '100%', border: 'none', background: '#fff' }}

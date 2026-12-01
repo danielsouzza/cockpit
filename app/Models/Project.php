@@ -51,6 +51,22 @@ class Project extends Model
         return $this->kind === self::KIND_ASSISTANT;
     }
 
+    /**
+     * Host do preview: o `Host(...)` do docker-compose.override.yml, que dá
+     * pra trocar à mão (app que acha a loja/agência pelo subdomínio); sem
+     * override ou sem regra, `{slug}.localhost`.
+     */
+    public function previewHost(): string
+    {
+        $override = @file_get_contents("{$this->path}/docker-compose.override.yml");
+
+        if ($override !== false && preg_match('/Host\(`([a-z0-9.-]+\.localhost)`\)/i', $override, $m)) {
+            return strtolower($m[1]);
+        }
+
+        return "{$this->slug}.localhost";
+    }
+
     /** Conta fixa do projeto (null = principal) — ver claudeAccount(). */
     public function fixedClaudeAccount(): BelongsTo
     {

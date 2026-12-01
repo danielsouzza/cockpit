@@ -15,7 +15,8 @@ use RuntimeException;
  * `SESSION_DOMAIN=null` (cookie host-only); com `.shop.localhost` ali,
  * os subdomínios voltariam a compartilhar a sessão.
  *
- * O router Traefik de cada projeto só casa `Host(slug.localhost)`. Em vez
+ * O router Traefik de cada projeto só casa `Host(slug.localhost)` (ou o
+ * host trocado à mão no override — Project::previewHost()). Em vez
  * de mexer no compose do projeto (exigiria recriar o container), escreve
  * um router extra no file provider do Traefik (`~/infra/traefik`, dir
  * montado em `cockpit.traefik_dynamic_dir`) apontando `*.slug.localhost`
@@ -27,7 +28,7 @@ class PreviewRouteService
 {
     public function ensure(Project $project): void
     {
-        $host = "{$project->slug}.localhost";
+        $host = $project->previewHost();
         $service = $this->findService($host);
 
         $regex = '^[a-z0-9-]+\.'.preg_quote($host).'$';
