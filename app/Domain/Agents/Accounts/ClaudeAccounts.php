@@ -27,7 +27,7 @@ class ClaudeAccounts
     {
         ClaudeAccount::primary(); // garante a default no primeiro uso
 
-        return ClaudeAccount::query()->orderByDesc('is_primary')->orderBy('name')->get()
+        return ClaudeAccount::query()->withCount('projects')->orderByDesc('is_primary')->orderBy('name')->get()
             ->map(fn (ClaudeAccount $a) => [
                 'id' => $a->id,
                 'slug' => $a->slug,
@@ -35,6 +35,8 @@ class ClaudeAccounts
                 'is_primary' => $a->is_primary,
                 'is_default' => $a->isDefault(),
                 'limited_until' => $a->isLimited() ? $a->limited_until->toIso8601String() : null,
+                // Espaços fixados nesta conta (os sem conta seguem a principal).
+                'projects_count' => $a->projects_count,
                 ...$this->status($a),
             ])->all();
     }

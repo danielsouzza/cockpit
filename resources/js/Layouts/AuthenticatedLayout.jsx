@@ -1,3 +1,4 @@
+import ClaudeAccountsMenu from '@/Components/ClaudeAccountsMenu';
 import { NotificationBell, Toaster, useAgentFeed } from '@/Components/notifications/NotificationCenter';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
 import Logo from '@/Components/ui/Logo';
@@ -197,6 +198,7 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
                         </span>
                     )}
                     <JarvisDock />
+                    <ClaudeAccountsMenu />
                     <NotificationBell />
                 </div>
             </header>

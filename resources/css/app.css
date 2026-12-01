@@ -943,6 +943,15 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .account-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .account-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 160px; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--color-divider); background: transparent; color: var(--color-neutral-400); font: inherit; font-size: 12px; cursor: pointer; }
 .account-chip:hover { color: var(--color-text); border-color: color-mix(in srgb, var(--color-text) 20%, transparent); }
+/* — contas do Claude na barra do topo (ClaudeAccountsMenu) — */
+.topbar-accounts { position: relative; height: 28px; }
+.topbar-accounts[data-state="open"] { color: var(--color-text); border-color: color-mix(in srgb, var(--color-text) 20%, transparent); }
+.topbar-accounts-count { font-size: 11px; color: var(--color-neutral-500); }
+.topbar-accounts-alert { position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: #f5b14c; box-shadow: 0 0 0 2px var(--color-bg, #111); }
+.accounts-panel { width: 340px; }
+.accounts-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 7px; }
+.accounts-row:hover { background: color-mix(in srgb, var(--color-text) 4%, transparent); }
+.accounts-row-text { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
 /* — aviso de conta do Claude no limite (trocou / sem conta livre) — */
 .status-dot[data-status="account_switched"] { background: var(--color-accent); }
 .status-dot[data-status="account_limited"] { background: #e0a86a; }
