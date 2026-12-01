@@ -147,3 +147,31 @@ independente — admin numa, cliente noutra, sem aba anônima.
   `SANCTUM_STATEFUL_DOMAINS`.
 - Abas ficam no `localStorage` por projeto. Números nunca são
   reaproveitados — `s1` fechada ainda tem os cookies dela no navegador.
+
+## Agente do preview — o Claude navega e age na página
+
+O Claude do projeto ganha tools `preview_*` (MCP `cockpit`) que agem na
+página aberta no preview: ler (`preview_snapshot`, texto com `[ref=N]`,
+sem imagem), clicar, passar o mouse, preencher, digitar, teclas, rolar,
+arrastar, esperar, navegar, console, rede e JS. Um cursor próprio (não o
+mouse de verdade) anda até o alvo e uma borda azul mostra que ele está
+trabalhando — dá pra usar o resto do computador ao mesmo tempo.
+
+```
+Claude ─ MCP cockpit preview_* ─► agent-runner POST /preview/command
+  └─ WS /ws/preview?path=… ─► aba do Cockpit (usePreviewAgentBridge, Terminal.jsx)
+       ├─ navigate: barra de endereço/histórico do Cockpit
+       └─ resto: postMessage ─► iframe ─► public/preview-agent.js ─► resposta
+```
+
+- `preview-agent.js` é carregado pelo script que o Traefik injeta
+  (plugin samesitenone, `AgentScript`); fica no Cockpit, então mudar o
+  agente não exige reiniciar o Traefik (cache de 1 min).
+- Só aceita comando do pai com origem `cockpit.localhost`.
+- Eventos sintéticos (`isTrusted = false`): diálogos nativos
+  (`alert`/`confirm`) e seletor de arquivo não funcionam.
+- Precisa da aba do Cockpit aberta com o preview; várias abas: vale a
+  usada por último.
+- Conteúdo da página é dado, não instrução (as descrições das tools
+  dizem isso ao Claude) — prompt injection numa página do próprio
+  projeto é pouco provável, mas o texto entra no contexto.

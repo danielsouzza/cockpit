@@ -3,6 +3,7 @@ import http from "node:http";
 import { WebSocketServer } from "ws";
 import { loadToken } from "./token.mjs";
 import { accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
+import { attachPreview, sendPreviewCommand } from "./previewBridge.mjs";
 import {
     spawnSession,
     attachClient,
@@ -86,6 +87,15 @@ app.use((req, res, next) => {
 // Sessions with a live `claude` process — Cockpit's source of truth for
 // "is anything actually running" (see SessionLiveness).
 app.get("/sessions", (req, res) => res.json({ live: liveSessionIds() }));
+
+// Tools preview_* do MCP `cockpit` → aba do Cockpit → iframe do preview
+// (previewBridge.mjs). Responde quando a página responde.
+app.post("/preview/command", async (req, res) => {
+    const { path, action, args, tab, timeout } = req.body ?? {};
+    if (!path || !action) return res.status(422).json({ ok: false, error: "path e action são obrigatórios." });
+    const ms = Math.min(Math.max(Number(timeout) || 30_000, 1_000), 120_000);
+    res.json(await sendPreviewCommand(path, { action, args: args ?? {}, tab: tab ?? null, timeout: ms }, ms + 5_000));
+});
 
 // Primeiro acesso: terminal com `claude` numa pasta neutra só pra logar.
 // WS em /ws/sessions/login, igual a uma sessão normal.
@@ -250,6 +260,12 @@ server.on("upgrade", (req, socket, head) => {
                 if (msg.type === "resize") resizeSession(agentSessionId, msg.cols, msg.rows);
             });
         });
+        return;
+    }
+
+    // Preview de um projeto aberto no navegador (previewBridge.mjs).
+    if (url.pathname === "/ws/preview" && url.searchParams.get("path")) {
+        wss.handleUpgrade(req, socket, head, (ws) => attachPreview(url.searchParams.get("path"), ws));
         return;
     }
 

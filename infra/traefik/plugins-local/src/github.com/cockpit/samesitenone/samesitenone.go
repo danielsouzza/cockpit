@@ -85,18 +85,25 @@ func framed(req *http.Request) bool {
 	return dest == "iframe" || (dest == "empty" && req.Header.Get("Sec-Fetch-Mode") == "navigate")
 }
 
+// AgentScript: public/preview-agent.js do Cockpit.
+const AgentScript = "http://cockpit.localhost/preview-agent.js"
+
 // FrameScript roda só quando a página está num iframe (o preview).
 // Link com target (_blank/_top/…) ou window.open pra *.localhost abre no
 // próprio frame; externos seguem normais. Posta {cockpit:'nav'} pro pai
-// a cada navegação e obedece {cockpit:'back'|'forward'}.
-const FrameScript = `<script>(function(){if(window.top===window||window.__cockpitFrame)return;window.__cockpitFrame=1;var P=window.parent;` +
+// a cada navegação, obedece {cockpit:'back'|'forward'} e carrega o
+// agente do preview (AgentScript).
+const FrameScript = `<script>(function(){if(window.top===window||window.__cockpitFrame)return;window.__cockpitFrame=1;var P=window.parent,AGENT='` + AgentScript + `';` +
 	`function post(){try{P.postMessage({cockpit:'nav',url:location.href,title:document.title},'*')}catch(e){}}` +
 	`function local(u){try{var x=new URL(u,location.href);return(x.protocol==='http:'||x.protocol==='https:')&&(x.host===location.host||x.hostname==='localhost'||/\.localhost$/.test(x.hostname))?x.href:null}catch(e){return null}}` +
 	`window.addEventListener('click',function(e){if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey)return;var a=e.target&&e.target.closest&&e.target.closest('a[target]');if(!a)return;var t=(a.getAttribute('target')||'').toLowerCase();if(!t||t==='_self')return;var u=local(a.href);if(!u)return;e.preventDefault();e.stopImmediatePropagation();location.href=u},true);` +
 	`var o=window.open;window.open=function(u,t){var x=u&&local(u);if(x&&t!=='_self'){location.href=x;return null}return o.apply(window,arguments)};` +
 	`['pushState','replaceState'].forEach(function(k){var f=history[k];history[k]=function(){var r=f.apply(this,arguments);post();return r}});` +
 	`window.addEventListener('popstate',post);window.addEventListener('hashchange',post);window.addEventListener('load',post);post();` +
-	`window.addEventListener('message',function(e){if(e.source!==P||!e.data)return;if(e.data.cockpit==='back')history.back();if(e.data.cockpit==='forward')history.forward()})})();</script>`
+	`window.addEventListener('message',function(e){if(e.source!==P||!e.data)return;if(e.data.cockpit==='back')history.back();if(e.data.cockpit==='forward')history.forward()});` +
+	// Agente do preview (cursor, leitura e ações do Claude): servido pelo
+	// Cockpit, então muda sem reiniciar o Traefik. Cache de 1 min.
+	`var s=document.createElement('script');s.src=AGENT+'?v='+Math.floor(Date.now()/6e4);(document.head||document.documentElement).appendChild(s)})();</script>`
 
 // Inject põe o FrameScript logo depois de <head> (antes dos scripts do
 // app, pra window.open já estar trocado); sem <head>, no começo.

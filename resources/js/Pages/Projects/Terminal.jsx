@@ -639,7 +639,126 @@ function loadPreviewUrls(project) {
     }
 }
 
-function PreviewPanel({ project, actions }) {
+/**
+ * Liga o preview ao Claude do projeto: tools preview_* (MCP cockpit) →
+ * agent-runner (/ws/preview) → aqui → iframe (public/preview-agent.js).
+ * `navigate` é resolvido aqui (barra de endereço/histórico do Cockpit);
+ * o resto vai pro agente dentro da página.
+ */
+function usePreviewAgentBridge({ project, wsBase, token, bridge, frames, navWaiters, agentReady, readyWaiters, agentResults }) {
+    useEffect(() => {
+        const onMessage = (e) => {
+            const data = e.data;
+            if (!data || typeof data.cockpitAgent !== 'string') return;
+            if (data.cockpitAgent === 'ready') {
+                agentReady.current.add(e.source);
+                readyWaiters.current.splice(0).forEach((resolve) => resolve());
+            }
+            if (data.cockpitAgent === 'result' && agentResults.current.has(data.id)) {
+                const { resolve, source } = agentResults.current.get(data.id);
+                if (source !== e.source) return;
+                agentResults.current.delete(data.id);
+                resolve(data);
+            }
+        };
+        window.addEventListener('message', onMessage);
+        return () => window.removeEventListener('message', onMessage);
+    }, []);
+
+    useEffect(() => {
+        if (!wsBase || !token || !project.path) return undefined;
+        let ws;
+        let retry;
+        let closed = false;
+
+        const wait = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms));
+
+        const frameFor = (tabId) => frames.current[tabId]?.contentWindow ?? null;
+
+        const waitReady = async (tabId, ms) => {
+            const started = Date.now();
+            while (Date.now() - started < ms) {
+                const win = frameFor(tabId);
+                if (win && agentReady.current.has(win)) return win;
+                await Promise.race([new Promise((resolve) => readyWaiters.current.push(resolve)), wait(300)]);
+            }
+            return null;
+        };
+
+        const run = async ({ action, args = {}, tab, timeout = 30000 }) => {
+            const b = bridge.current;
+            const target = tab ? b.tabs.find((t) => t.id === tab) : b.activeTab;
+            if (!target) return { ok: false, error: `Aba "${tab}" não existe. Abas: ${b.tabs.map((t) => t.id).join(', ')}.` };
+            if (target.id !== b.activeTab.id) b.setActive(target.id);
+
+            if (action === 'navigate') {
+                const url = String(args.url ?? '').trim();
+                const navigated = new Promise((resolve) => (navWaiters.current[target.id] ??= []).push(resolve));
+                if (url === 'back' || url === 'forward') {
+                    if (!b.step(url === 'back' ? -1 : 1, target.id)) return { ok: false, error: `Não há para onde ${url === 'back' ? 'voltar' : 'avançar'}.` };
+                } else if (url === 'reload') {
+                    b.load(b.urls[target.id] ?? target.url, target.id);
+                } else {
+                    b.load(b.resolveUrl(url, target), target.id);
+                }
+                const reached = await Promise.race([navigated, wait(Math.min(timeout, 30000), null)]);
+                if (!reached) return { ok: false, error: 'A página não terminou de carregar a tempo (ou o script do preview não está nela).' };
+                await waitReady(target.id, 3000);
+                return { ok: true, result: `abriu ${reached}`, url: reached };
+            }
+
+            const win = await waitReady(target.id, 5000);
+            if (!win) {
+                return { ok: false, error: 'O agente não está nesta página do preview (ainda carregando, página sem HTML, ou o Traefik precisa ser reiniciado pra injetar o script).' };
+            }
+            const id = crypto.randomUUID();
+            const answer = new Promise((resolve) => agentResults.current.set(id, { resolve, source: win }));
+            win.postMessage({ cockpitAgent: 'command', id, action, args }, '*');
+            const data = await Promise.race([answer, wait(timeout, null)]);
+            agentResults.current.delete(id);
+            if (!data) return { ok: false, error: 'A página não respondeu (navegou no meio da ação?). Leia de novo com preview_snapshot.' };
+            return { ok: data.ok, result: data.result, error: data.error, url: data.url };
+        };
+
+        const connect = () => {
+            ws = new WebSocket(`${wsBase}/ws/preview?path=${encodeURIComponent(project.path)}&token=${encodeURIComponent(token)}`);
+            ws.onmessage = async (event) => {
+                let msg;
+                try {
+                    msg = JSON.parse(event.data);
+                } catch {
+                    return;
+                }
+                if (msg.type !== 'command') return;
+                let reply;
+                try {
+                    reply = await run(msg);
+                } catch (err) {
+                    reply = { ok: false, error: err?.message ?? String(err) };
+                }
+                if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'result', id: msg.id, ...reply }));
+            };
+            ws.onclose = () => {
+                if (!closed) retry = setTimeout(connect, 2000);
+            };
+        };
+
+        // Várias abas do Cockpit no mesmo projeto: vale a que o usuário usou por último.
+        const markActive = () => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: 'active' }));
+        window.addEventListener('focus', markActive);
+
+        connect();
+
+        return () => {
+            closed = true;
+            clearTimeout(retry);
+            window.removeEventListener('focus', markActive);
+            ws?.close();
+        };
+    }, [wsBase, token, project.path]);
+}
+
+function PreviewPanel({ project, actions, wsBase, token }) {
     const [sessions, setSessions] = useState(() => loadPreviewSessions(project));
     const [active, setActive] = useState('default');
     const [reloadKeys, setReloadKeys] = useState({});
@@ -658,6 +777,13 @@ function PreviewPanel({ project, actions }) {
     // navegação pela barra, não voltava (ou voltava a aba errada).
     const navHistory = useRef({});
     const [, setHistoryVersion] = useState(0);
+    // Agente do preview (public/preview-agent.js): quem espera navegação,
+    // quais páginas já carregaram o agente e respostas pendentes.
+    const navWaiters = useRef({});
+    const agentReady = useRef(new WeakSet());
+    const readyWaiters = useRef([]);
+    const agentResults = useRef(new Map());
+    const bridge = useRef(null);
 
     useEffect(() => {
         try {
@@ -685,6 +811,7 @@ function PreviewPanel({ project, actions }) {
             }
             h.stepping = false;
             setUrls((current) => (current[id] === url ? current : { ...current, [id]: url }));
+            (navWaiters.current[id] ?? []).splice(0).forEach((resolve) => resolve(url));
         };
         window.addEventListener('message', onMessage);
         return () => window.removeEventListener('message', onMessage);
@@ -750,33 +877,41 @@ function PreviewPanel({ project, actions }) {
         setRenaming(null);
     };
 
-    const load = (url) => {
-        setSrcs((current) => ({ ...current, [activeTab.id]: url }));
-        setUrls((current) => ({ ...current, [activeTab.id]: url }));
-        setReloadKeys((current) => ({ ...current, [activeTab.id]: (current[activeTab.id] ?? 0) + 1 }));
+    const load = (url, tabId = activeTab.id) => {
+        setSrcs((current) => ({ ...current, [tabId]: url }));
+        setUrls((current) => ({ ...current, [tabId]: url }));
+        setReloadKeys((current) => ({ ...current, [tabId]: (current[tabId] ?? 0) + 1 }));
     };
 
     const reload = () => load(currentUrl);
 
+    const resolveUrl = (value, tab = activeTab) => (/^https?:\/\//i.test(value) ? value : tab.url + (value.startsWith('/') ? value : `/${value}`));
+
     const go = (input) => {
         const value = input.trim();
         if (!value) return;
-        load(/^https?:\/\//i.test(value) ? value : activeTab.url + (value.startsWith('/') ? value : `/${value}`));
+        load(resolveUrl(value));
     };
 
     const activeHistory = navHistory.current[activeTab.id];
     const canBack = (activeHistory?.index ?? 0) > 0;
     const canForward = !!activeHistory && activeHistory.index < activeHistory.stack.length - 1;
 
-    const step = (delta) => {
-        const h = navHistory.current[activeTab.id];
+    const step = (delta, tabId = activeTab.id) => {
+        const h = navHistory.current[tabId];
         const url = h?.stack[h.index + delta];
-        if (!url) return;
+        if (!url) return false;
         h.index += delta;
         h.stepping = true;
         setHistoryVersion((v) => v + 1);
-        load(url);
+        load(url, tabId);
+        return true;
     };
+
+    // O que o comando do agente precisa do render atual (o WS vive fora dele).
+    bridge.current = { tabs, activeTab, urls, load, step, resolveUrl, setActive };
+
+    usePreviewAgentBridge({ project, wsBase, token, bridge, frames, navWaiters, agentReady, readyWaiters, agentResults });
 
     return (
         <>
@@ -1199,7 +1334,7 @@ export default function Terminal({
                             </div>
 
                             <aside style={{ width: `${previewWidth ?? 420}px`, flex: 'none', padding: '14px 24px 16px 16px', display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
-                                <PreviewPanel project={project} actions={<DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />} />
+                                <PreviewPanel project={project} wsBase={agentRunnerWsUrl} token={hookToken} actions={<DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />} />
                             </aside>
                         </>
                     )}
