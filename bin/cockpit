@@ -94,6 +94,10 @@ cmd_install() {
     # A bind mount of a missing file becomes a DIRECTORY — make sure they exist.
     [ -e "$home/.claude.json" ] || echo '{}' > "$home/.claude.json"
     [ -e "$home/.gitconfig" ] || touch "$home/.gitconfig"
+    # agent-runner mounts an anonymous volume at /app/node_modules inside
+    # the read-only ./agent-runner bind; Docker can't create that
+    # mountpoint in a read-only mount, so it has to exist on a fresh clone.
+    mkdir -p "$ROOT/agent-runner/node_modules"
     if [ ! -s "$home/.cockpit/hook_token" ]; then
         say "Generating hook token"
         random 64 > "$home/.cockpit/hook_token"
