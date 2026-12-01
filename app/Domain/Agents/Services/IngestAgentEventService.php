@@ -66,7 +66,7 @@ class IngestAgentEventService
 
         $agentSession->setRelation('project', $project);
 
-        AgentSessionUpdated::broadcastFor($agentSession, $event->lastMessage);
+        AgentSessionUpdated::broadcastFor($agentSession, $event->lastMessage, $event->step, $event->hookEvent);
 
         $this->reportToAssistant($agentSession, $previousStatus, $event->lastMessage);
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Assistant\VoiceSettings;
+use App\Models\AssistantTask;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -82,6 +83,42 @@ class VoiceAssistantController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /** Esc no terminal do assistente: para o que ele estiver fazendo. */
+    public function interrupt(): JsonResponse
+    {
+        try {
+            return response()->json(['interrupted' => $this->assistant->interrupt()]);
+        } catch (Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * Tarefas que o assistente mandou e ainda não voltaram, com o que o
+     * projeto está fazendo agora — a faixa "Em andamento" do dock.
+     */
+    public function tasks(): JsonResponse
+    {
+        $tasks = AssistantTask::query()
+            ->where('status', AssistantTask::STATUS_PENDING)
+            ->with(['project' => fn ($q) => $q->with(['agentSessions' => fn ($s) => $s->latest('id')->limit(1)])])
+            ->oldest('id')
+            ->get();
+
+        return response()->json(['tasks' => $tasks->map(function (AssistantTask $task) {
+            $session = $task->project?->agentSessions->first();
+
+            return [
+                'id' => $task->id,
+                'instruction' => mb_substr($task->instruction, 0, 300),
+                'created_at' => $task->created_at,
+                'project' => $task->project ? ['id' => $task->project->id, 'name' => $task->project->name, 'slug' => $task->project->slug] : null,
+                'status' => $session?->status,
+                'activity' => $session?->activity,
+            ];
+        })->values()]);
     }
 
     /**

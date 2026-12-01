@@ -73,7 +73,15 @@ async function resolveProject(ref) {
 const text = (value) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }] });
 const failure = (err) => ({ isError: true, content: [{ type: "text", text: err.message }] });
 
-const server = new McpServer({ name: "projects", version: "1.0.0" });
+// Narração: o texto antes de cada ferramenta aparece no painel do Cockpit
+// ("ver mais" do assistente) enquanto ele trabalha. Não é falado.
+const server = new McpServer(
+    { name: "projects", version: "1.0.0" },
+    {
+        instructions:
+            "Antes de cada chamada de ferramenta, escreva uma frase curta (até 12 palavras) dizendo o que vai fazer e por quê, ex.: \"Vou ver se o terminal do TechRios travou.\" Essa frase aparece no painel do Cockpit enquanto você trabalha e não é falada. A resposta final continua curta, pra ser falada.",
+    },
+);
 
 server.registerTool(
     "list_projects",

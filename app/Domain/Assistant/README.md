@@ -68,7 +68,12 @@ não volta pro assistente.
   (`last_assistant_message` do payload; sem ele, último texto do
   assistente no transcript). Fica salvo em `agent_sessions.last_message`.
 - `Api\AssistantController` — API do MCP (token compartilhado, igual aos hooks).
-- `VoiceAssistantController` — `start`, `message`, `speech` (navegador).
+- `VoiceAssistantController` — `start`, `message`, `speech` (navegador),
+  `interrupt` (Esc no terminal dele; como o Stop não roda quando o
+  usuário interrompe, a sessão volta pra `idle` ali mesmo) e `tasks`
+  (tarefas pendentes com o que o projeto está fazendo agora).
+- `AssistantSteps` — passo do assistente em português pro dock
+  ("Mandando instrução pro TechRios", com a instrução como detalhe).
 - `ElevenLabsSpeech` — TTS opcional (integração `elevenlabs`, chave fica
   no servidor). Voz/modelo: `COCKPIT_ELEVENLABS_VOICE_ID`,
   `COCKPIT_ELEVENLABS_MODEL`.
@@ -94,6 +99,18 @@ não volta pro assistente.
   `useSpeechInput` encerra e reabre o reconhecedor guardando o texto — e
   reabre sozinho quando o Chrome encerra por silêncio, em vez de mandar o
   texto pela metade.
+  Enquanto ele trabalha, balão e painel mostram uma linha com o passo
+  atual e o tempo; "ver mais" abre os passos (detalhe, narração,
+  raciocínio). O painel é a conversa (o terminal cru fica no botão
+  "Terminal"), com caixa de texto e a faixa "Em andamento" das tarefas.
+  A fala (`speak.js`) tem Pausar/Retomar, Parar, barra (clicável no
+  áudio do provedor), "Ouvir de novo" (reusa o último MP3) e Mutar; vale
+  entre abas por `BroadcastChannel` (`useSpeech.js`). A conversa
+  terminada fica no localStorage (30 turnos).
+  A narração vem das `instructions` do MCP `projects` (frase curta antes
+  de cada ferramenta): sem ela o assistente não escreve nada entre as
+  ferramentas. O raciocínio (`thinking`) só aparece se o transcript
+  trouxer o texto; hoje o Claude Code grava só a assinatura.
 
 ## Limites conhecidos
 

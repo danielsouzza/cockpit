@@ -2,7 +2,10 @@ import Terminal from '@/Components/Terminal';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { currentSpeechAnalyser, setBrowserVoice, speak, stopSpeaking, unlockAudio } from './speak';
+import { currentSpeechAnalyser, setBrowserVoice, speak, unlockAudio } from './speak';
+import Turn, { SpeakerIcon, TasksStrip } from './Turn';
+import { elapsed, LIVE, useAssistantTasks, useConversation, useNow } from './useConversation';
+import { speechControls, useSpeech } from './useSpeech';
 import { claudeDictationSupported, useClaudeDictation } from './useClaudeDictation';
 import { speechInputSupported, useSpeechInput } from './useSpeechInput';
 import { useNativeVoice } from './useNativeVoice';
@@ -11,24 +14,34 @@ import { useNativeVoice } from './useNativeVoice';
  * Assistente de voz: segura Ctrl+Espaço (ou o microfone) e fala pro
  * terminal do assistente — uma sessão `claude` própria que repassa a
  * instrução pro projeto certo (MCP `projects`). Quem transcreve é o
- * reconhecimento do Claude (useClaudeDictation: microfone do navegador,
- * texto ao vivo, como na extensão do VS Code); se ele falhar, o ditado do
- * próprio `claude` no terminal (useNativeVoice), quando o agent-runner tem
- * microfone, e por último o reconhecimento do navegador. Quando ele responde
+ * ditado do próprio `claude` (useNativeVoice) quando o agent-runner tem
+ * microfone; senão, o reconhecimento do navegador. Quando ele responde
  * (hook Stop), esta aba fala a resposta. Desligado por padrão;
  * ligado/desligado fica no localStorage.
  *
  * Dois jeitos de falar: segurar (solta = envia) ou clicar no microfone
  * (ditado: grava sem segurar, com Cancelar e Enviar; Enter envia). Esc
  * cancela nos dois. Pausar/Retomar só na voz do navegador: o /voice em
- * tap não pausa — parar já transcreve.
+ * tap não pausa — parar já transcreve. Também dá pra escrever no painel.
+ *
+ * Enquanto ele trabalha, o balão e o painel mostram o passo atual numa
+ * linha ("ver mais" abre os passos, com o que ele escreveu e pensou) e
+ * as tarefas que ele mandou pros projetos. A fala tem Pausar, Parar,
+ * barra, "Ouvir de novo" e Mutar.
  */
 const ENABLED_KEY = 'cockpit:assistant:enabled';
 const SPOKEN_KEY = 'cockpit:assistant:spoken';
-const LEGACY_ENABLED_KEY = 'cockpit:jarvis:enabled';
+const MUTED_KEY = 'cockpit:assistant:muted';
+// Nome antigo das chaves (antes de "assistant"): lido só como fallback.
+const legacyKey = (key) => key.replace(':assistant:', ':jarvis:');
 
 // Apertar e soltar mais rápido que isso no microfone = clique (ditado).
 const CLICK_MS = 250;
+// Balão some sozinho este tempo depois de tudo terminar (sem o mouse em cima).
+const BUBBLE_MS = 20000;
+// Ditado nativo: o claude transcreve e envia sozinho; sem turno novo
+// nesse tempo (fala vazia), volta pro pronto.
+const NATIVE_SENDING_MS = 15000;
 
 const PHASE_LABEL = {
     idle: 'Pronto',
@@ -36,21 +49,22 @@ const PHASE_LABEL = {
     paused: 'Pausado',
     sending: 'Enviando…',
     thinking: 'Pensando…',
+    preparing: 'Preparando voz…',
     speaking: 'Falando…',
+    'speech-paused': 'Fala pausada',
 };
 
-function readEnabled() {
+function readFlag(key) {
     try {
-        const value = window.localStorage.getItem(ENABLED_KEY) ?? window.localStorage.getItem(LEGACY_ENABLED_KEY);
-        return value === '1';
+        return (window.localStorage.getItem(key) ?? window.localStorage.getItem(legacyKey(key))) === '1';
     } catch {
         return false;
     }
 }
 
-function writeEnabled(value) {
+function writeFlag(key, value) {
     try {
-        window.localStorage.setItem(ENABLED_KEY, value ? '1' : '0');
+        window.localStorage.setItem(key, value ? '1' : '0');
     } catch {
         // storage bloqueado — vale só nesta página
     }
@@ -163,18 +177,29 @@ function useMicLevel(active) {
     return analyser;
 }
 
-export default function JarvisDock() {
+export default function AssistantDock() {
     const { assistant } = usePage().props;
     // Voz do navegador escolhida em Configurações (só vale com provedor "Navegador").
     useEffect(() => setBrowserVoice(assistant?.voice?.provider === 'browser' ? assistant.voice.voice : null), [assistant?.voice?.provider, assistant?.voice?.voice]);
     const name = assistant?.name ?? 'Assistente';
 
-    const [enabled, setEnabled] = useState(readEnabled);
+    const [enabled, setEnabled] = useState(() => readFlag(ENABLED_KEY));
     const [open, setOpen] = useState(false);
+    const [view, setView] = useState('chat'); // chat | terminal
     const [session, setSession] = useState(null);
-    const [phase, setPhase] = useState('idle');
-    const [bubble, setBubble] = useState(null);
     const [error, setError] = useState(null);
+    const [muted, setMuted] = useState(() => readFlag(MUTED_KEY));
+    const mutedRef = useRef(muted);
+    mutedRef.current = muted;
+
+    const { turns, onEvent, addPending, failPending } = useConversation();
+    const { tasks, refresh: refreshTasks, onProjectEvent } = useAssistantTasks(enabled);
+    const speech = useSpeech();
+
+    let live = null;
+    for (let i = turns.length - 1; i >= 0 && !live; i--) if (LIVE.includes(turns[i].status)) live = turns[i];
+    const last = turns[turns.length - 1] ?? null;
+    const now = useNow(Boolean(live) || tasks.length > 0);
 
     const boot = useCallback(async () => {
         setError(null);
@@ -196,19 +221,47 @@ export default function JarvisDock() {
         setError('O terminal do assistente fechou.');
     }, []);
 
-    const send = useCallback(async (text) => {
-        setPhase('sending');
+    // Balão: mostra o último turno até você fechar (X) ou ele sumir sozinho.
+    // Turnos que já estavam no histórico ao abrir a página não abrem balão.
+    const [dismissed, setDismissed] = useState(() => last?.id ?? null);
+    const [hover, setHover] = useState(false);
+
+    const send = useCallback(
+        async (raw) => {
+            const text = raw.trim();
+            if (!text) return;
+            setError(null);
+            const id = addPending(text);
+            try {
+                await getJson(route('assistant.message'), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...xsrfHeader() },
+                    body: JSON.stringify({ text }),
+                });
+            } catch (e) {
+                failPending(id, e.message);
+            }
+        },
+        [addPending, failPending],
+    );
+
+    const interrupt = useCallback(async () => {
         try {
-            await getJson(route('assistant.message'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...xsrfHeader() },
-                body: JSON.stringify({ text }),
-            });
-            setPhase('thinking');
+            const result = await getJson(route('assistant.interrupt'), { method: 'POST', headers: xsrfHeader() });
+            if (!result?.interrupted) setError('Não deu pra interromper: o terminal do assistente não respondeu.');
         } catch (e) {
             setError(e.message);
-            setPhase('idle');
         }
+    }, []);
+
+    const replay = useCallback((turn) => speak(turn.reply, { key: turn.doneKey }), []);
+
+    const toggleMute = useCallback(() => {
+        setMuted((m) => {
+            writeFlag(MUTED_KEY, !m);
+            if (!m) speechControls.stop(); // mutou falando: cala já
+            return !m;
+        });
     }, []);
 
     const browserSpeech = useSpeechInput({
@@ -230,14 +283,29 @@ export default function JarvisDock() {
     });
     const native = useNativeVoice(session?.native_voice ? session.ws_url : null);
     const nativeOn = !claudeOn && Boolean(session?.native_voice);
-    const speech = claudeOn ? claude : nativeOn ? native : browserSpeech;
+    const speechIn = claudeOn ? claude : nativeOn ? native : browserSpeech;
     const voiceSupported = claudeOn || nativeOn || speechInputSupported;
     // O que o Claude está entendendo, ao vivo (o do navegador não aparece).
     const liveText = claudeOn && (claude.listening || claude.finalizing) ? claude.transcript : '';
-
-    const micLevel = useMicLevel(speech.listening && !speech.paused);
     // Pausar só existe na voz do navegador.
-    const canPause = Boolean(speech.pause);
+    const canPause = Boolean(speechIn.pause);
+    const micLevel = useMicLevel(speechIn.listening && !speechIn.paused);
+
+    // Ditado nativo enviado: "Enviando…" até o turno dele começar.
+    const [nativeSending, setNativeSending] = useState(false);
+    const stopListening = useCallback(() => {
+        if (nativeOn && speechIn.listening) setNativeSending(true);
+        speechIn.stop();
+    }, [nativeOn, speechIn]);
+    useEffect(() => {
+        if (!nativeSending) return undefined;
+        if (live) {
+            setNativeSending(false);
+            return undefined;
+        }
+        const timer = window.setTimeout(() => setNativeSending(false), NATIVE_SENDING_MS);
+        return () => window.clearTimeout(timer);
+    }, [nativeSending, live]);
 
     // Ditado: começou com um clique no microfone, grava até Enviar/Cancelar.
     const [dictation, setDictation] = useState(false);
@@ -245,47 +313,23 @@ export default function JarvisDock() {
 
     const startListening = useCallback(() => {
         unlockAudio();
-        stopSpeaking();
+        speechControls.stop(); // falar por cima corta a fala dele (aqui ou em outra aba)
         setError(null);
-        setPhase('listening');
-        speech.start();
-    }, [speech]);
+        setNativeSending(false);
+        speechIn.start();
+    }, [speechIn]);
 
-    // Soltou: no nativo o claude transcreve e envia ("enviando"); no
-    // navegador o send() já cuida da fase.
-    const wasListening = useRef(false);
     useEffect(() => {
-        if (speech.listening) {
-            wasListening.current = true;
-            setPhase(speech.paused ? 'paused' : 'listening');
-            return;
-        }
-        setDictation(false);
-        if (!wasListening.current) return;
-        wasListening.current = false;
-        setPhase((p) => (p === 'listening' || p === 'paused' ? (nativeOn || claudeOn ? 'sending' : 'idle') : p));
-    }, [speech.listening, speech.paused, nativeOn, claudeOn]);
-
-    // Cancelar não envia nada: volta direto pro pronto (sem "Enviando…").
-    const cancelListening = useCallback(() => {
-        speech.cancel();
-        setPhase('idle');
-    }, [speech]);
-
-    // Nada começou (fala vazia, cancelou): volta pro pronto.
-    useEffect(() => {
-        if (phase !== 'sending' || !(nativeOn || claudeOn)) return undefined;
-        const timer = window.setTimeout(() => setPhase((p) => (p === 'sending' ? 'idle' : p)), 15000);
-        return () => window.clearTimeout(timer);
-    }, [phase, nativeOn, claudeOn]);
+        if (!speechIn.listening) setDictation(false);
+    }, [speechIn.listening]);
 
     // Segurar Ctrl+Espaço = falar. Capture: o xterm não vê a tecla.
-    const speechRef = useRef(speech);
-    speechRef.current = speech;
+    const speechRef = useRef(speechIn);
+    speechRef.current = speechIn;
+    const stopRef = useRef(stopListening);
+    stopRef.current = stopListening;
     const dictationRef = useRef(dictation);
     dictationRef.current = dictation;
-    const cancelRef = useRef(cancelListening);
-    cancelRef.current = cancelListening;
     useEffect(() => {
         if (!enabled || !voiceSupported) return undefined;
 
@@ -298,23 +342,23 @@ export default function JarvisDock() {
                 // No ditado, Ctrl+Espaço pausa/retoma (navegador) ou envia
                 // (nativo); fora dele, segura pra falar.
                 if (dictationRef.current) {
-                    if (!s.pause) s.stop();
+                    if (!s.pause) stopRef.current();
                     else (s.paused ? s.resume : s.pause)();
                 } else if (!s.listening) startListening();
             } else if (e.key === 'Escape' && s.listening) {
                 e.preventDefault();
                 e.stopPropagation();
-                cancelRef.current();
+                s.cancel();
             } else if (e.key === 'Enter' && dictationRef.current && s.listening) {
                 e.preventDefault();
                 e.stopPropagation();
-                s.stop();
+                stopRef.current();
             }
         };
         const onKeyUp = (e) => {
             if (!dictationRef.current && speechRef.current.listening && (e.code === 'Space' || e.key === 'Control')) {
                 e.preventDefault();
-                speechRef.current.stop();
+                stopRef.current();
             }
         };
 
@@ -326,84 +370,134 @@ export default function JarvisDock() {
         };
     }, [enabled, voiceSupported, startListening]);
 
-    // Respostas do assistente → voz.
+    // Eventos do terminal dele → conversa e fala; dos projetos → tarefas.
     useEffect(() => {
         if (!enabled || !window.Echo) return undefined;
         const channel = window.Echo.channel('projects');
 
         const onUpdated = (event) => {
-            if (!event.is_assistant) return;
-            const s = event.agent_session ?? {};
+            if (!event.is_assistant) return onProjectEvent(event);
 
-            if (s.status === 'running') {
-                setPhase((p) => (p === 'speaking' || p === 'listening' ? p : 'thinking'));
-                return;
-            }
-
+            onEvent(event);
+            if (event.hook_event === 'PostToolUse' || event.last_message) refreshTasks(600);
             if (!event.last_message) return;
 
-            setBubble({ reply: event.last_message });
-
-            if (!claimSpeech(`${s.id}:${s.finished_at}`)) {
-                setPhase('idle');
-                return;
-            }
-
-            speak(event.last_message, { onStart: () => setPhase('speaking') }).finally(() =>
-                setPhase((p) => (p === 'speaking' || p === 'thinking' ? 'idle' : p)),
-            );
+            const s = event.agent_session ?? {};
+            const key = `${s.id}:${s.finished_at}`;
+            if (!mutedRef.current && claimSpeech(key)) speak(event.last_message, { key });
         };
 
         channel.listen('.agent-session.updated', onUpdated);
         return () => channel.stopListening('.agent-session.updated', onUpdated);
-    }, [enabled]);
+    }, [enabled, onEvent, onProjectEvent, refreshTasks]);
 
-    // Balão some sozinho um tempo depois de tudo terminar.
+    const speaking = speech.status !== 'idle';
+    const phase = speechIn.listening
+        ? speechIn.paused
+            ? 'paused'
+            : 'listening'
+        : speech.status === 'paused'
+          ? 'speech-paused'
+          : speaking
+            ? speech.status === 'preparing'
+                ? 'preparing'
+                : 'speaking'
+            : live?.status === 'sending' || nativeSending || (claudeOn && claude.finalizing)
+              ? 'sending'
+              : live
+                ? 'thinking'
+                : 'idle';
+    const dotPhase = phase === 'preparing' ? 'thinking' : phase === 'speech-paused' ? 'paused' : phase;
+    const phaseText = liveText
+        ? liveText
+        : speechIn.listening
+          ? PHASE_LABEL[phase]
+          : phase === 'thinking' && live?.status === 'working'
+            ? `${live.activity ?? 'Pensando…'} · ${elapsed(live.startedAt, now)}`
+            : PHASE_LABEL[phase];
+
+    // Some sozinho depois que tudo acaba — não com o mouse em cima, nem com
+    // resposta que chegou mutada (você ainda não leu).
+    const bubbleTurn = last && last.id !== dismissed ? last : null;
     useEffect(() => {
-        if (phase !== 'idle' || !bubble) return undefined;
-        const timer = window.setTimeout(() => setBubble(null), 12000);
+        if (!bubbleTurn || live || speaking || hover || speechIn.listening) return undefined;
+        if (muted && bubbleTurn.reply) return undefined;
+        const timer = window.setTimeout(() => setDismissed(bubbleTurn.id), BUBBLE_MS);
         return () => window.clearTimeout(timer);
-    }, [phase, bubble]);
+    }, [bubbleTurn, live, speaking, hover, muted, speechIn.listening]);
+
+    // Conversa rola sozinha pro fim, a não ser que você tenha subido pra ler.
+    const logRef = useRef(null);
+    useEffect(() => {
+        const el = logRef.current;
+        if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
+    }, [turns, open, view]);
+
+    const [draft, setDraft] = useState('');
 
     const turnOn = () => {
         unlockAudio();
         setError(null);
         setClaudeFailed(false);
-        writeEnabled(true);
+        writeFlag(ENABLED_KEY, true);
         setEnabled(true);
         setOpen(true);
     };
 
     const turnOff = () => {
-        cancelListening();
-        stopSpeaking();
-        writeEnabled(false);
+        speechIn.cancel();
+        speechControls.stop();
+        writeFlag(ENABLED_KEY, false);
         setEnabled(false);
         setOpen(false);
-        setBubble(null);
-        setPhase('idle');
+        setDismissed(last?.id ?? null);
+    };
+
+    // Esc dentro do balão/painel para a fala (fora deles o Esc é dos terminais).
+    const onDockKey = (e) => {
+        if (e.key === 'Escape' && speaking && !speechIn.listening) {
+            e.preventDefault();
+            speechControls.stop();
+        }
     };
 
     const title = !enabled
         ? `Ligar o ${name} (assistente de voz)`
         : !voiceSupported
-          ? `${name}: sem reconhecimento de voz neste navegador`
+          ? `${name}: este navegador não tem reconhecimento de voz — use o Chrome ou o Edge`
           : dictation
             ? `${name}: clique pra enviar`
             : `${name}: clique pra ditar, segure pra falar (ou Ctrl+Espaço)`;
 
     // Botões do ditado (balão e cabeçalho do painel).
-    const controls = speech.listening && dictation && (
+    const controls = speechIn.listening && dictation && (
         <span className="assistant-controls">
             {canPause && (
-                <button type="button" className="assistant-head-btn" onClick={speech.paused ? speech.resume : speech.pause}>
-                    {speech.paused ? 'Retomar' : 'Pausar'}
+                <button type="button" className="assistant-head-btn" onClick={speechIn.paused ? speechIn.resume : speechIn.pause}>
+                    {speechIn.paused ? 'Retomar' : 'Pausar'}
                 </button>
             )}
-            <button type="button" className="assistant-head-btn" onClick={cancelListening}>Cancelar</button>
-            <button type="button" className="assistant-head-btn assistant-send" onClick={speech.stop}>Enviar</button>
+            <button type="button" className="assistant-head-btn" onClick={speechIn.cancel}>Cancelar</button>
+            <button type="button" className="assistant-head-btn assistant-send" onClick={stopListening}>Enviar</button>
         </span>
     );
+
+    const muteButton = (
+        <button
+            type="button"
+            className="assistant-icon-btn"
+            data-active={muted ? '' : undefined}
+            onClick={toggleMute}
+            title={muted ? 'Voz desligada: as respostas aparecem só em texto. Clique pra ligar.' : 'Mutar: respostas só em texto'}
+            aria-label={muted ? 'Ligar a voz' : 'Mutar'}
+            aria-pressed={muted}
+        >
+            <SpeakerIcon muted={muted} />
+        </button>
+    );
+
+    const turnProps = { now, speech, controls: speechControls, onReplay: replay, onInterrupt: interrupt };
+    const tasksLabel = tasks.length === 1 ? '1 tarefa em andamento' : `${tasks.length} tarefas em andamento`;
 
     return (
         <>
@@ -418,23 +512,23 @@ export default function JarvisDock() {
                     if (!enabled || !voiceSupported || e.button !== 0) return;
                     e.preventDefault();
                     // No ditado, clicar de novo no microfone envia.
-                    if (dictation) return speech.stop();
+                    if (dictation) return stopListening();
                     pressRef.current = { at: Date.now() };
                     startListening();
                 }}
                 onPointerUp={() => {
                     const press = pressRef.current;
                     pressRef.current = null;
-                    if (!press || !speech.listening) return;
+                    if (!press || !speechIn.listening) return;
                     // Clique rápido vira ditado (continua gravando); segurou = envia ao soltar.
                     if (Date.now() - press.at < CLICK_MS) setDictation(true);
-                    else speech.stop();
+                    else stopListening();
                 }}
                 onPointerLeave={() => {
                     // Segurando e arrastou pra fora: envia, como soltar. No ditado, nada.
-                    if (pressRef.current && speech.listening) {
+                    if (pressRef.current && speechIn.listening) {
                         pressRef.current = null;
-                        speech.stop();
+                        stopListening();
                     }
                 }}
                 onClick={() => !enabled && turnOn()}
@@ -447,39 +541,120 @@ export default function JarvisDock() {
                 {phase === 'listening' ? <VoiceBars analyser={micLevel} /> : phase === 'speaking' ? <VoiceBars analyser={currentSpeechAnalyser()} /> : <MicIcon />}
             </button>
             {enabled && (
-                <button type="button" className="topbar-icon-btn assistant-toggle" data-phase={phase} title={open ? `Esconder o ${name}` : `Mostrar o ${name}`} onClick={() => setOpen((o) => !o)}>
+                <button type="button" className="topbar-icon-btn assistant-toggle" data-phase={dotPhase} title={open ? `Esconder o ${name}` : `Mostrar o ${name}`} onClick={() => setOpen((o) => !o)}>
                     <RobotIcon />
-                    <span className="assistant-dot" data-phase={phase} />
+                    <span className="assistant-dot" data-phase={dotPhase} />
                 </button>
             )}
 
-            {enabled && (bubble?.reply || error || speech.listening || liveText) && !open && (
-                <div className="assistant-bubble" role="status">
+            {enabled && !open && (error || speechIn.listening || liveText || bubbleTurn) && (
+                <div className="assistant-bubble" role="status" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onKeyDown={onDockKey}>
+                    <div className="assistant-bubble-head">
+                        <span className="assistant-dot" data-phase={dotPhase} />
+                        <strong>{name}</strong>
+                        <span className="assistant-phase">{phase === 'idle' ? '' : PHASE_LABEL[phase]}</span>
+                        <span className="assistant-spacer" />
+                        {muteButton}
+                        <button type="button" className="assistant-icon-btn" onClick={() => setOpen(true)} title="Abrir a conversa" aria-label="Abrir a conversa">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+                        </button>
+                        <button
+                            type="button"
+                            className="assistant-icon-btn"
+                            onClick={() => {
+                                setDismissed(last?.id ?? null);
+                                setError(null);
+                            }}
+                            title="Fechar"
+                            aria-label="Fechar"
+                        >
+                            ×
+                        </button>
+                    </div>
                     {error && <p className="assistant-error">{error}</p>}
-                    {(speech.listening || liveText) && <p className="assistant-you">{liveText || PHASE_LABEL[phase]}</p>}
-                    {speech.listening && (dictation
-                        ? <div className="assistant-bubble-actions">{controls}<span className="assistant-hint">Enter envia · Esc cancela</span></div>
-                        : <p className="assistant-hint">Solte pra enviar · Esc cancela</p>)}
-                    {bubble?.reply && <p className="assistant-reply"><b>{name}:</b> {bubble.reply}</p>}
+                    {speechIn.listening || liveText ? (
+                        <>
+                            <p className="assistant-you">{liveText || PHASE_LABEL[phase]}</p>
+                            {!speechIn.listening ? null : dictation ? (
+                                <div className="assistant-bubble-actions">
+                                    {controls}
+                                    <span className="assistant-hint">Enter envia · Esc cancela</span>
+                                </div>
+                            ) : (
+                                <p className="assistant-hint">Solte pra enviar · Esc cancela</p>
+                            )}
+                        </>
+                    ) : (
+                        bubbleTurn && <Turn key={bubbleTurn.id} turn={bubbleTurn} compact {...turnProps} />
+                    )}
+                    {tasks.length > 0 && (
+                        <button type="button" className="assistant-link assistant-tasks-mini" onClick={() => setOpen(true)}>
+                            <span className="assistant-spinner" /> {tasksLabel}
+                        </button>
+                    )}
                 </div>
             )}
 
             {enabled && (
-                <section className="assistant-panel" hidden={!open} aria-label={name}>
+                <section className="assistant-panel" hidden={!open} aria-label={name} onKeyDown={onDockKey}>
                     <header className="assistant-panel-head">
-                        <span className="assistant-dot" data-phase={phase} />
+                        <span className="assistant-dot" data-phase={dotPhase} />
                         <strong>{name}</strong>
-                        <span className="assistant-phase">{liveText || PHASE_LABEL[phase]}</span>
+                        <span className="assistant-phase">{phaseText}</span>
                         <span className="assistant-spacer" />
-                        {controls || (
-                            <span className="assistant-hint" title="Ctrl+Espaço também: segure pra falar">Clique: ditar · Segure: falar · Esc: cancelar</span>
-                        )}
+                        {controls}
+                        {muteButton}
+                        <button
+                            type="button"
+                            className="assistant-head-btn"
+                            data-active={view === 'terminal' ? '' : undefined}
+                            onClick={() => setView((v) => (v === 'chat' ? 'terminal' : 'chat'))}
+                            title={view === 'chat' ? 'Ver o terminal cru do assistente' : 'Voltar pra conversa'}
+                        >
+                            {view === 'chat' ? 'Terminal' : 'Conversa'}
+                        </button>
                         <button type="button" className="assistant-head-btn" onClick={turnOff} title={`Desligar o ${name}`}>Desligar</button>
                         <button type="button" className="assistant-head-btn" onClick={() => setOpen(false)} title="Esconder">×</button>
                     </header>
-                    {error && <p className="assistant-error assistant-panel-error">{error} <button type="button" className="assistant-head-btn" onClick={boot}>Tentar de novo</button></p>}
-                    <div className="assistant-terminal">
-                        {session?.ws_url && <Terminal key={session.ws_url} wsUrl={session.ws_url} onNotRunning={terminalLost} onExit={terminalLost} />}
+                    {error && (
+                        <p className="assistant-error assistant-panel-error">
+                            {error} <button type="button" className="assistant-head-btn" onClick={session ? () => setError(null) : boot}>{session ? 'Ok' : 'Tentar de novo'}</button>
+                        </p>
+                    )}
+                    <div className="assistant-stage">
+                        <div className="assistant-chat" data-hidden={view !== 'chat' ? '' : undefined}>
+                            <TasksStrip tasks={tasks} now={now} />
+                            <div className="assistant-log" ref={logRef}>
+                                {turns.length === 0 && (
+                                    <p className="assistant-empty">
+                                        Segure Ctrl+Espaço (ou o microfone) e fale; clique no microfone pra ditar sem segurar; ou escreva aqui embaixo.
+                                    </p>
+                                )}
+                                {turns.map((turn) => (
+                                    <Turn key={turn.id} turn={turn} {...turnProps} />
+                                ))}
+                            </div>
+                            <form
+                                className="assistant-composer"
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    send(draft);
+                                    setDraft('');
+                                }}
+                            >
+                                <input
+                                    value={draft}
+                                    onChange={(e) => setDraft(e.target.value)}
+                                    placeholder={live ? `Escreva… (entra na fila do ${name})` : `Escreva pro ${name}…`}
+                                    aria-label={`Mensagem pro ${name}`}
+                                    maxLength={5000}
+                                />
+                                <button type="submit" className="assistant-head-btn assistant-send" disabled={!draft.trim()}>Enviar</button>
+                            </form>
+                        </div>
+                        <div className="assistant-terminal" data-hidden={view !== 'terminal' ? '' : undefined}>
+                            {session?.ws_url && <Terminal key={session.ws_url} wsUrl={session.ws_url} onNotRunning={terminalLost} onExit={terminalLost} />}
+                        </div>
                     </div>
                 </section>
             )}

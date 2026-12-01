@@ -927,7 +927,70 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .assistant-send { color: var(--color-accent-300); font-weight: 500; }
 .assistant-bubble-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .assistant-hint { color: var(--color-neutral-500); font-size: 11.5px; white-space: nowrap; }
+/* — conversa: turnos, passos ao vivo ("ver mais"), fala com controles, tarefas — */
+.assistant-bubble { width: min(400px, calc(100vw - 36px)); max-height: calc(100vh - 80px); overflow-y: auto; }
+.assistant-bubble-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.assistant-icon-btn { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: none; border-radius: 5px; background: none; color: var(--color-neutral-400); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
+.assistant-icon-btn:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); color: var(--color-text); }
+.assistant-icon-btn[data-active] { color: #e0a86a; }
+.assistant-head-btn[data-active] { background: color-mix(in srgb, var(--color-text) 8%, transparent); color: var(--color-text); }
+.assistant-head-btn:disabled { opacity: .45; cursor: default; }
+.assistant-panel { width: min(600px, calc(100vw - 36px)); height: min(560px, calc(100vh - 90px)); }
+.assistant-stage { position: relative; flex: 1; min-height: 0; }
+.assistant-stage > .assistant-chat, .assistant-stage > .assistant-terminal { position: absolute; inset: 0; }
+/* escondido sem display:none: o terminal mantém o tamanho (sem resize no pty) */
+.assistant-stage > [data-hidden] { visibility: hidden; pointer-events: none; }
+.assistant-chat { display: flex; flex-direction: column; }
+.assistant-log { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+.assistant-empty { margin: auto; max-width: 360px; text-align: center; color: var(--color-neutral-500); font-size: 12.5px; line-height: 1.5; }
+.assistant-composer { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--color-divider); flex: none; }
+.assistant-composer input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--color-divider); border-radius: 7px; background: color-mix(in srgb, var(--color-text) 4%, transparent); color: var(--color-text); font: inherit; font-size: 13px; }
+.assistant-composer input:focus { outline: none; border-color: var(--color-accent); }
+.assistant-turn { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; min-width: 0; }
+.assistant-turn p { margin: 0; }
 .assistant-you { color: var(--color-neutral-300); font-style: italic; }
+.assistant-log .assistant-you { align-self: flex-end; max-width: 85%; padding: 5px 10px; border-radius: 10px 10px 3px 10px; background: color-mix(in srgb, var(--color-accent) 16%, transparent); color: var(--color-text); font-style: normal; white-space: pre-wrap; }
+.assistant-notice { color: var(--color-neutral-400); font-size: 12px; }
+.assistant-notice-tag { margin-right: 4px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--color-accent) 18%, transparent); color: var(--color-accent-300); font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; }
+.assistant-live { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; }
+.assistant-live-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text); }
+.assistant-spinner { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--color-accent) 30%, transparent); border-top-color: var(--color-accent); animation: assistant-spin .8s linear infinite; }
+@keyframes assistant-spin { to { transform: rotate(360deg); } }
+.assistant-muted { color: var(--color-neutral-500); font-size: 12px; }
+.assistant-link { padding: 0; border: none; background: none; color: var(--color-accent-300); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.assistant-link:hover { text-decoration: underline; }
+.assistant-chip { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 22px; padding: 0 9px; border: 1px solid var(--color-divider); border-radius: 999px; background: none; color: var(--color-neutral-300); font: inherit; font-size: 11.5px; cursor: pointer; }
+.assistant-chip:hover { border-color: color-mix(in srgb, var(--color-text) 22%, transparent); color: var(--color-text); }
+.assistant-danger:hover { border-color: color-mix(in srgb, #e08a8a 55%, transparent); color: #f2b8b8; }
+.assistant-status { font-size: 12px; }
+.assistant-turn[data-status="interrupted"] .assistant-status { color: #e0a86a; }
+.assistant-steps-summary { align-self: flex-start; color: var(--color-neutral-500); }
+.assistant-steps { display: flex; flex-direction: column; gap: 7px; max-height: 260px; margin: 0; padding: 4px 0 4px 10px; overflow-y: auto; border-left: 1px solid var(--color-divider); list-style: none; font-size: 12px; }
+.assistant-turn[data-compact] .assistant-steps { max-height: 180px; }
+.assistant-step-line { display: flex; align-items: center; gap: 6px; }
+.assistant-step-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #6fcf97; }
+.assistant-steps li[data-running] .assistant-step-mark { background: var(--color-accent); animation: soft-pulse 1.2s ease-in-out infinite; }
+.assistant-step-narration { color: var(--color-neutral-300); font-style: italic; white-space: pre-wrap; }
+.assistant-step-thinking { padding-left: 6px; border-left: 2px solid color-mix(in srgb, var(--color-text) 12%, transparent); color: var(--color-neutral-500); font-size: 11.5px; white-space: pre-wrap; }
+.assistant-step-detail, .assistant-md pre { max-height: 140px; margin: 2px 0 0; padding: 4px 7px; overflow: auto; border-radius: 5px; background: color-mix(in srgb, var(--color-text) 5%, transparent); color: var(--color-neutral-300); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+.assistant-step-detail { margin-left: 13px; }
+.assistant-reply-box { color: var(--color-text); overflow-wrap: anywhere; }
+.assistant-turn[data-compact] .assistant-reply-box { max-height: 240px; overflow-y: auto; }
+.assistant-md > * + * { margin-top: 6px; }
+.assistant-md ul, .assistant-md ol { margin-bottom: 0; padding-left: 18px; }
+.assistant-md code { padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--color-text) 8%, transparent); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.assistant-md-h { font-weight: 600; }
+.assistant-speech { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+.assistant-progress { flex: 1; height: 4px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--color-text) 10%, transparent); }
+.assistant-progress[data-seek] { height: 6px; cursor: pointer; }
+.assistant-progress:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.assistant-progress span { display: block; height: 100%; background: #6fcf97; transition: width .25s linear; }
+.assistant-tasks { display: flex; flex: none; align-items: center; gap: 6px; padding: 6px 10px; overflow-x: auto; border-bottom: 1px solid var(--color-divider); font-size: 12px; }
+.assistant-tasks-title { flex: none; color: var(--color-neutral-500); font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; }
+.assistant-task { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--color-divider); border-radius: 999px; color: var(--color-text); text-decoration: none; white-space: nowrap; }
+.assistant-task:hover { border-color: color-mix(in srgb, var(--color-text) 22%, transparent); }
+.assistant-task-name { font-weight: 500; }
+.assistant-tasks-mini { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; color: var(--color-neutral-400); }
 
 /* — contador de notificações: bolinha no canto superior direito do sino — */
 .nav-icon-wrap { position: relative; display: inline-flex; }
