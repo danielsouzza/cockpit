@@ -1,0 +1,15 @@
+{
+    "name": "cockpit-theme",
+    "displayName": "Cockpit",
+    "description": "Cores do Cockpit no editor.",
+    "publisher": "cockpit",
+    "version": "1.0.0",
+    "engines": { "vscode": "^1.80.0" },
+    "categories": ["Themes"],
+    "contributes": {
+        "themes": [
+            { "label": "Cockpit", "uiTheme": "vs-dark", "path": "./themes/cockpit-dark.json" },
+            { "label": "Cockpit Claro", "uiTheme": "vs", "path": "./themes/cockpit-light.json" }
+        ]
+    }
+}

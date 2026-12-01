@@ -162,10 +162,15 @@ services:
         code-server --list-extensions 2>/dev/null | grep -qi '^ms-ceintl.vscode-language-pack-pt-br$$' \
           || code-server --install-extension ms-ceintl.vscode-language-pack-pt-br || true
         /usr/lib/code-server/lib/node /cockpit/languagepacks.js /home/coder/.local/share/code-server || true
+        /usr/lib/code-server/lib/node /cockpit/theme-default.js /home/coder/.local/share/code-server || true
         exec /usr/bin/entrypoint.sh --auth none --bind-addr 0.0.0.0:8080 --locale pt-br
     volumes:
       - ${COCKPIT_HOST_HOME}/.cockpit/github:/home/coder/.cockpit-github:ro
       - ./docker/code-server/languagepacks.js:/cockpit/languagepacks.js:ro
+      # Tema "Cockpit" / "Cockpit Claro" como extensão embutida (não vai
+      # pro volume, não precisa instalar). Cores: cockpit-theme/build.js.
+      - ./docker/code-server/cockpit-theme:/usr/lib/code-server/lib/vscode/extensions/cockpit-theme:ro
+      - ./docker/code-server/theme-default.js:/cockpit/theme-default.js:ro
       # Extensões (ex.: GitHub Pull Requests) e settings do editor —
       # sem isso somem a cada recriação do container.
       - codeserverdata:/home/coder/.local/share/code-server
