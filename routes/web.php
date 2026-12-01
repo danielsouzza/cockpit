@@ -97,6 +97,8 @@ Route::get('/integrations', [IntegrationController::class, 'index'])->name('inte
 Route::post('/integrations', [IntegrationController::class, 'store'])->name('integrations.store');
 Route::delete('/integrations/{integration}', [IntegrationController::class, 'destroy'])->name('integrations.destroy');
 Route::get('/integrations/{integration}/lists', [IntegrationController::class, 'lists'])->name('integrations.lists');
+Route::post('/integrations/{integration}/default', [IntegrationController::class, 'makeDefaultGitHub'])->name('integrations.default');
+Route::put('/projects/{project}/github-account', [IntegrationController::class, 'assignGitHub'])->name('projects.github-account');
 
 Route::post('/projects/{project}/work-boards', [ProjectWorkBoardController::class, 'store'])->name('work-boards.store');
 Route::delete('/work-boards/{workBoard}', [ProjectWorkBoardController::class, 'destroy'])->name('work-boards.destroy');

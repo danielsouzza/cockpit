@@ -76,6 +76,9 @@ class DispatchSessionService
                     'trust_folder' => $trustFolder,
                     // Conta do Claude do projeto (fixa ou a principal).
                     'account' => $account->slug,
+                    // GH_TOKEN da sessão: conta do GitHub do projeto (fixa
+                    // ou a padrão); null = sem GitHub conectado.
+                    'github_token' => $agentSession->project->githubAccount()?->credentials,
                     'restart' => $restart,
                 ]);
 

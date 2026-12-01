@@ -29,6 +29,33 @@ class Integration extends Model
         return $query->whereIn('driver', self::BOARD_DRIVERS);
     }
 
+    /** Projetos que fixaram esta conta do GitHub (driver=github). */
+    public function pinnedProjects(): HasMany
+    {
+        return $this->hasMany(Project::class, 'github_integration_id');
+    }
+
+    /** Setting com o id da conta do GitHub padrão (ver defaultGitHub()). */
+    public const GITHUB_DEFAULT_SETTING = 'github.default_integration_id';
+
+    /** Contas do GitHub, por ordem de conexão. */
+    public function scopeGithub(Builder $query): Builder
+    {
+        return $query->where('driver', 'github')->orderBy('id');
+    }
+
+    /**
+     * Conta do GitHub padrão: projetos sem conta fixa, o editor embutido
+     * e o assistente usam esta. A escolhida em Integrações; sem escolha
+     * (ou removida), a mais antiga.
+     */
+    public static function defaultGitHub(): ?self
+    {
+        $chosen = Setting::get(self::GITHUB_DEFAULT_SETTING);
+
+        return ($chosen ? self::query()->github()->find($chosen) : null) ?? self::query()->github()->first();
+    }
+
     public function workBoards(): HasMany
     {
         return $this->hasMany(ProjectWorkBoard::class);

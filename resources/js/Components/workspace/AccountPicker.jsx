@@ -15,12 +15,23 @@ const Check = (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l5 5L20 7" /></svg>
 );
 
+export const GitHubIcon = (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21" />
+    </svg>
+);
+
 /**
- * Conta do Claude deste projeto. "Principal" segue a de Configurações.
+ * Conta deste projeto — do Claude (padrão) ou do GitHub (endpoint
+ * projects.github-account). "Principal" segue a conta padrão.
  * Trocar com o terminal aberto sobe o `claude` de novo na conta nova
  * continuando a conversa; se ele está respondendo, pede confirmação.
  */
-export default function AccountPicker({ project, accounts, current, onSwitched }) {
+export default function AccountPicker({
+    project, accounts, current, onSwitched,
+    endpoint = 'projects.claude-account', reloadKey = 'claudeAccount',
+    title = 'Conta do Claude neste projeto', primaryLabel = 'Principal', icon = UserIcon,
+}) {
     const [open, setOpen] = useState(false);
     const [pending, setPending] = useState(undefined); // conta aguardando confirmação (busy)
     const [busy, setBusy] = useState(false);
@@ -28,13 +39,18 @@ export default function AccountPicker({ project, accounts, current, onSwitched }
 
     const primary = accounts.find((a) => a.is_primary);
     const effective = accounts.find((a) => a.id === current.effective_id);
-    const label = current.fixed_id ? effective?.name : `${primary?.name ?? 'Principal'}`;
+    // Instância sem conta própria mostra a do projeto principal, não a padrão.
+    const label = current.fixed_id
+        ? effective?.name
+        : current.inherited && effective
+            ? `${effective.name} (do principal)`
+            : `${primary?.name ?? primaryLabel}`;
 
     const assign = async (accountId, force = false) => {
         setBusy(true);
         setError(null);
         try {
-            const response = await fetch(route('projects.claude-account', project.id), {
+            const response = await fetch(route(endpoint, project.id), {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...xsrfHeader() },
                 body: JSON.stringify({ account_id: accountId, force }),
@@ -49,7 +65,7 @@ export default function AccountPicker({ project, accounts, current, onSwitched }
 
             setPending(undefined);
             if (json.result === 'switched') onSwitched?.();
-            router.reload({ only: ['claudeAccount'] });
+            router.reload({ only: [reloadKey] });
         } catch (e) {
             setError(e.message);
         } finally {
@@ -64,7 +80,7 @@ export default function AccountPicker({ project, accounts, current, onSwitched }
     };
 
     const options = [
-        { id: null, name: `Principal${primary ? ` (${primary.name})` : ''}` },
+        { id: null, name: `${primaryLabel}${primary ? ` (${primary.name})` : ''}` },
         ...accounts.map((a) => ({ id: a.id, name: a.name })),
     ];
 
@@ -72,8 +88,8 @@ export default function AccountPicker({ project, accounts, current, onSwitched }
         <>
             <Popover.Root open={open} onOpenChange={setOpen}>
                 <Popover.Trigger asChild>
-                    <button type="button" className="account-chip" title="Conta do Claude neste projeto" disabled={busy}>
-                        {busy ? <Spinner /> : UserIcon}
+                    <button type="button" className="account-chip" title={title} disabled={busy}>
+                        {busy ? <Spinner /> : icon}
                         <span className="truncate-1">{label}</span>
                     </button>
                 </Popover.Trigger>

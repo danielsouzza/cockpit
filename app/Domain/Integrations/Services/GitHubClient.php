@@ -4,28 +4,44 @@ namespace App\Domain\Integrations\Services;
 
 use App\Models\Integration;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /**
- * Token de Integrações → GitHub + chamadas de API usadas por "Novo
+ * Contas de Integrações → GitHub + chamadas de API usadas por "Novo
  * projeto" (listar repos, criar repo) e o env que autentica git por
  * HTTPS sem pôr o token na URL nem no argv — mesmo esquema do
  * PullRequestService (header via GIT_CONFIG_*), já que o container
  * `app` não tem a chave SSH do host.
+ *
+ * Várias contas: listar repos e owners junta todas; clonar, ver branches
+ * e criar repo usam a conta que enxerga o repo / é dona do owner. Com
+ * using($conta), tudo vai por aquela conta.
  */
 class GitHubClient
 {
     public const API = 'https://api.github.com';
 
+    private ?Integration $account = null;
+
+    /** Cópia que fala com o GitHub só por $account (null = padrão). */
+    public function using(?Integration $account): static
+    {
+        $client = clone $this;
+        $client->account = $account;
+
+        return $client;
+    }
+
     public function connected(): bool
     {
-        return Integration::where('driver', 'github')->exists();
+        return Integration::query()->github()->exists();
     }
 
     public function token(): string
     {
-        $integration = Integration::where('driver', 'github')->first();
+        $integration = $this->account ?? Integration::defaultGitHub();
 
         if (! $integration) {
             throw new RuntimeException('GitHub não conectado — conecte em Integrações.');
@@ -60,7 +76,35 @@ class GitHubClient
     }
 
     /**
-     * Repos que o token enxerga (seus, de colaboração e das orgs),
+     * Conta que enxerga owner/repo. Com uma conta só, ela (sem chamar a
+     * API); com várias, a primeira que acessa o repo; null se nenhuma.
+     */
+    public function accountForRepository(string $fullName): ?Integration
+    {
+        $accounts = $this->accounts();
+
+        if ($accounts->count() <= 1) {
+            return $accounts->first();
+        }
+
+        return $accounts->first(fn (Integration $a) => $this->api($a->credentials)->get(self::API."/repos/{$fullName}")->successful());
+    }
+
+    /** Conta que pode criar repo em $owner (o próprio login ou uma org dela); senão a padrão. */
+    public function accountForOwner(string $owner): ?Integration
+    {
+        $accounts = $this->accounts();
+
+        if ($accounts->count() <= 1) {
+            return $accounts->first();
+        }
+
+        return $accounts->first(fn (Integration $a) => in_array(strtolower($owner), array_map('strtolower', rescue(fn () => $this->ownersOf($a->credentials), [], false)), true))
+            ?? $accounts->first();
+    }
+
+    /**
+     * Repos que as contas enxergam (seus, de colaboração e das orgs),
      * mais recentes primeiro. Busca filtra por nome no lado de cá —
      * /search/repositories não cobre repo privado de org sem escopo extra.
      *
@@ -68,24 +112,9 @@ class GitHubClient
      */
     public function repositories(?string $query = null): array
     {
-        $repos = [];
-
-        for ($page = 1; $page <= 5; $page++) {
-            $response = $this->api()->get(self::API.'/user/repos', [
-                'per_page' => 100,
-                'page' => $page,
-                'sort' => 'pushed',
-                'affiliation' => 'owner,collaborator,organization_member',
-            ])->throw()->json();
-
-            $repos = array_merge($repos, $response);
-
-            if (count($response) < 100) {
-                break;
-            }
-        }
-
-        return collect($repos)
+        return $this->eachToken(fn (string $token) => $this->repositoriesOf($token))
+            ->unique('full_name')
+            ->sortByDesc('pushed_at')
             ->when($query, fn ($c) => $c->filter(fn ($r) => str_contains(strtolower($r['full_name']), strtolower($query))))
             ->map(fn ($r) => [
                 'full_name' => $r['full_name'],
@@ -104,20 +133,19 @@ class GitHubClient
      */
     public function branches(string $fullName): array
     {
-        return collect($this->api()->get(self::API."/repos/{$fullName}/branches", ['per_page' => 100])->throw()->json())
+        $token = ($this->account ?? $this->accountForRepository($fullName))?->credentials;
+
+        return collect($this->api($token)->get(self::API."/repos/{$fullName}/branches", ['per_page' => 100])->throw()->json())
             ->pluck('name')
             ->all();
     }
 
     /**
-     * @return array<int, string> login do usuário + orgs onde ele pode criar repo
+     * @return array<int, string> logins das contas + orgs onde elas podem criar repo
      */
     public function owners(): array
     {
-        $me = $this->api()->get(self::API.'/user')->throw()->json('login');
-        $orgs = $this->api()->get(self::API.'/user/orgs', ['per_page' => 100]);
-
-        return array_values(array_unique([$me, ...collect($orgs->successful() ? $orgs->json() : [])->pluck('login')->all()]));
+        return array_values(array_unique($this->eachToken(fn (string $token) => $this->ownersOf($token))->all()));
     }
 
     /**
@@ -125,10 +153,11 @@ class GitHubClient
      */
     public function createRepository(string $owner, string $name, bool $private, ?string $description = null): array
     {
-        $me = $this->api()->get(self::API.'/user')->throw()->json('login');
+        $token = ($this->account ?? $this->accountForOwner($owner))?->credentials ?? $this->token();
+        $me = $this->api($token)->get(self::API.'/user')->throw()->json('login');
         $endpoint = strcasecmp($owner, $me) === 0 ? '/user/repos' : "/orgs/{$owner}/repos";
 
-        $response = $this->api()->post(self::API.$endpoint, [
+        $response = $this->api($token)->post(self::API.$endpoint, [
             'name' => $name,
             'private' => $private,
             'description' => $description ?? '',
@@ -156,15 +185,18 @@ class GitHubClient
     public function cloneSpec(string $repository): array
     {
         $parsed = self::parse($repository);
+        $account = $parsed ? ($this->account ?? $this->accountForRepository("{$parsed[0]}/{$parsed[1]}")) : null;
 
         return [
             $parsed ? "https://github.com/{$parsed[0]}/{$parsed[1]}.git" : $repository,
-            $parsed && $this->connected() ? $this->gitAuthEnv() : ['GIT_TERMINAL_PROMPT' => '0'],
+            $account ? $this->gitAuthEnv($account->credentials) : ['GIT_TERMINAL_PROMPT' => '0'],
         ];
     }
 
     /**
      * "owner/repo", URL https ou SSH → [owner, repo]; null se não for GitHub.
+     * Aceita alias de host do ~/.ssh/config (git@github.com-trabalho:… ou
+     * git@github-trabalho:…), o jeito comum de usar duas contas pelo SSH.
      *
      * @return array{0: string, 1: string}|null
      */
@@ -176,10 +208,97 @@ class GitHubClient
             return [$m[1], $m[2]];
         }
 
-        if (preg_match('~github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$~', $repository, $m)) {
+        if (preg_match('~github\.com(?:-[\w.-]+)?[:/]([^/]+)/([^/]+?)(?:\.git)?/?$~', $repository, $m)) {
+            return [$m[1], $m[2]];
+        }
+
+        // SCP com alias que não leva ".com": git@github-trabalho:owner/repo
+        if (preg_match('~^[\w.-]+@github[\w.-]*:([^/]+)/([^/]+?)(?:\.git)?/?$~', $repository, $m)) {
             return [$m[1], $m[2]];
         }
 
         return null;
+    }
+
+    /** @return Collection<int, Integration> a padrão primeiro, depois por ordem de conexão */
+    private function accounts(): Collection
+    {
+        if ($this->account) {
+            return collect([$this->account]);
+        }
+
+        $defaultId = Integration::defaultGitHub()?->id;
+
+        return Integration::query()->github()->get()->sortBy(fn (Integration $a) => $a->id === $defaultId ? 0 : 1)->values();
+    }
+
+    /**
+     * Junta $fetch de cada conta. Com várias, conta que falha (token
+     * revogado, sem rede pra ela) é pulada — só erra se todas falharem.
+     */
+    private function eachToken(callable $fetch): Collection
+    {
+        $tokens = $this->tokens();
+
+        if ($tokens->count() === 1) {
+            return collect($fetch($tokens->first()));
+        }
+
+        $results = collect();
+        $error = null;
+
+        foreach ($tokens as $token) {
+            try {
+                $results = $results->merge($fetch($token));
+            } catch (\Throwable $e) {
+                $error = $e;
+            }
+        }
+
+        if ($results->isEmpty() && $error) {
+            throw $error;
+        }
+
+        return $results;
+    }
+
+    /** @return Collection<int, string> tokens a consultar; vazio cai no token() e no erro de "não conectado". */
+    private function tokens(): Collection
+    {
+        $tokens = $this->accounts()->pluck('credentials');
+
+        return $tokens->isEmpty() ? collect([$this->token()]) : $tokens;
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function repositoriesOf(string $token): array
+    {
+        $repos = [];
+
+        for ($page = 1; $page <= 5; $page++) {
+            $response = $this->api($token)->get(self::API.'/user/repos', [
+                'per_page' => 100,
+                'page' => $page,
+                'sort' => 'pushed',
+                'affiliation' => 'owner,collaborator,organization_member',
+            ])->throw()->json();
+
+            $repos = array_merge($repos, $response);
+
+            if (count($response) < 100) {
+                break;
+            }
+        }
+
+        return $repos;
+    }
+
+    /** @return array<int, string> */
+    private function ownersOf(string $token): array
+    {
+        $me = $this->api($token)->get(self::API.'/user')->throw()->json('login');
+        $orgs = $this->api($token)->get(self::API.'/user/orgs', ['per_page' => 100]);
+
+        return [$me, ...collect($orgs->successful() ? $orgs->json() : [])->pluck('login')->all()];
     }
 }

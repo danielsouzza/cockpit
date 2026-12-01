@@ -22,6 +22,7 @@ const DRIVER_HINTS = {
                 </a>{' '}
                 com <code>repo</code>, <code>read:org</code>, <code>read:user</code>, <code>user:email</code> e{' '}
                 <code>workflow</code>. Salvar reinicia o editor (abas abertas reconectam).
+                {' '}Dá pra conectar mais de uma conta (pessoal, trabalho): cada espaço escolhe a sua no terminal, e o editor usa a padrão.
             </>
         ),
         placeholder: 'ghp_...',
@@ -101,33 +102,96 @@ function ConnectDialog({ driver, onClose }) {
     );
 }
 
-function DriverItem({ driver, onConnect }) {
+// warning: texto de confirmação (conta em uso); sem ele desconecta direto.
+function DisconnectButton({ integrationId, warning = null }) {
     const [disconnecting, setDisconnecting] = useState(false);
-    const hint = DRIVER_HINTS[driver.driver] ?? DRIVER_HINTS.clickup;
+    const [confirming, setConfirming] = useState(false);
 
     const disconnect = () => {
         setDisconnecting(true);
-        router.delete(route('integrations.destroy', driver.integrationId), {
+        router.delete(route('integrations.destroy', integrationId), {
             preserveScroll: true,
-            onFinish: () => setDisconnecting(false),
+            onFinish: () => {
+                setDisconnecting(false);
+                setConfirming(false);
+            },
         });
     };
 
-    const account = driver.connected
-        ? `${driver.name}${driver.driver === 'github' && driver.account ? ` · @${driver.account}` : ''}${driver.driver === 'azure' && driver.account ? ` · ${driver.account}` : ''}`
-        : null;
+    return (
+        <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => (warning ? setConfirming(true) : disconnect())} disabled={disconnecting}>
+                {disconnecting ? <Spinner /> : 'Desconectar'}
+            </button>
+            {confirming && (
+                <Dialog title="Desconectar conta?" onClose={() => setConfirming(false)}>
+                    <p className="dialog-body">{warning}</p>
+                    <div className="dialog-actions">
+                        <button type="button" className="btn btn-secondary" onClick={() => setConfirming(false)} disabled={disconnecting}>Cancelar</button>
+                        <button type="button" className="btn btn-primary" onClick={disconnect} disabled={disconnecting}>
+                            {disconnecting ? <Spinner /> : 'Desconectar'}
+                        </button>
+                    </div>
+                </Dialog>
+            )}
+        </>
+    );
+}
+
+function MakeDefaultButton({ integrationId }) {
+    const [saving, setSaving] = useState(false);
+
+    return (
+        <button
+            type="button" className="btn btn-secondary btn-sm" disabled={saving}
+            onClick={() => {
+                setSaving(true);
+                router.post(route('integrations.default', integrationId), {}, { preserveScroll: true, onFinish: () => setSaving(false) });
+            }}
+        >
+            {saving ? <Spinner /> : 'Tornar padrão'}
+        </button>
+    );
+}
+
+// Quem perde a conta ao desconectar: espaços fixados nela e, se for a
+// padrão, todos os sem conta fixa (passam pra próxima).
+function disconnectWarning(account, accounts) {
+    const parts = [];
+    if (account.projects_count > 0) {
+        parts.push(`${account.projects_count} ${account.projects_count === 1 ? 'espaço usa' : 'espaços usam'} esta conta e ${account.projects_count === 1 ? 'volta' : 'voltam'} para a padrão.`);
+    }
+    if (account.is_default && accounts.length > 1) {
+        parts.push('Ela é a padrão: os espaços sem conta escolhida e o editor passam para outra conta.');
+    }
+    if (parts.length === 0) return null;
+
+    return `${parts.join(' ')} Terminais abertos mantêm a conta antiga até reiniciar.`;
+}
+
+function DriverItem({ driver, githubAccounts, onConnect }) {
+    const hint = DRIVER_HINTS[driver.driver] ?? DRIVER_HINTS.clickup;
+    const isGitHub = driver.driver === 'github';
+
+    const account = isGitHub
+        ? githubAccounts.map((a) => `@${a.login}${a.is_default && githubAccounts.length > 1 ? ' (padrão)' : ''}`).join(' · ') || null
+        : driver.connected
+            ? `${driver.name}${driver.driver === 'azure' && driver.account ? ` · ${driver.account}` : ''}`
+            : null;
+
+    const actions = isGitHub ? (
+        <button type="button" className={driver.connected ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'} onClick={() => onConnect(driver)}>
+            {driver.connected ? 'Adicionar conta' : 'Conectar'}
+        </button>
+    ) : driver.connected ? (
+        <DisconnectButton integrationId={driver.integrationId} />
+    ) : (
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => onConnect(driver)}>Conectar</button>
+    );
 
     return (
         <AccordionItem value={driver.driver}>
-            <AccordionTrigger
-                actions={driver.connected ? (
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={disconnect} disabled={disconnecting}>
-                        {disconnecting ? <Spinner /> : 'Desconectar'}
-                    </button>
-                ) : (
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => onConnect(driver)}>Conectar</button>
-                )}
-            >
+            <AccordionTrigger actions={actions}>
                 <span className="provider-logo">{driver.label.slice(0, 2)}</span>
                 <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
                     <span className="row">
@@ -141,12 +205,29 @@ function DriverItem({ driver, onConnect }) {
             </AccordionTrigger>
             <AccordionContent>
                 <p style={{ margin: 0, lineHeight: 1.6 }}>{hint.body}</p>
+                {isGitHub && githubAccounts.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '12px' }}>
+                        {githubAccounts.map((a) => (
+                            <div key={a.id} className="row" style={{ justifyContent: 'space-between' }}>
+                                <span>
+                                    @{a.login} <span className="muted">· {a.name}</span>
+                                    {a.is_default && githubAccounts.length > 1 && <span className="tag tag-neutral" style={{ marginLeft: '8px' }}>Padrão</span>}
+                                    {a.projects_count > 0 && <span className="muted" style={{ marginLeft: '8px', fontSize: '12px' }}>{a.projects_count} {a.projects_count === 1 ? 'espaço' : 'espaços'}</span>}
+                                </span>
+                                <span className="row" style={{ gap: '6px' }}>
+                                    {!a.is_default && <MakeDefaultButton integrationId={a.id} />}
+                                    <DisconnectButton integrationId={a.id} warning={disconnectWarning(a, githubAccounts)} />
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                )}
             </AccordionContent>
         </AccordionItem>
     );
 }
 
-export default function Integrations({ drivers }) {
+export default function Integrations({ drivers, githubAccounts = [] }) {
     const [connecting, setConnecting] = useState(null);
 
     return (
@@ -168,7 +249,7 @@ export default function Integrations({ drivers }) {
                 </h6>
                 <Accordion type="multiple" variant="bordered" defaultValue={drivers.filter((d) => !d.connected).map((d) => d.driver)}>
                     {drivers.map((driver) => (
-                        <DriverItem key={driver.driver} driver={driver} onConnect={setConnecting} />
+                        <DriverItem key={driver.driver} driver={driver} githubAccounts={githubAccounts} onConnect={setConnecting} />
                     ))}
                 </Accordion>
             </div>

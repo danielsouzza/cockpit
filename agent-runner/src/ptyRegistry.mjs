@@ -29,7 +29,7 @@ const pathOwners = new Map();
  * markers) so a spawned session is always a clean top-level one,
  * regardless of agent-runner's own ancestry.
  */
-function cleanEnv(configDir = null) {
+function cleanEnv(configDir = null, githubToken = undefined) {
     const env = { ...process.env };
     // Conta do Claude: pasta de config própria (ver accounts.mjs). Sem ela,
     // ~/.claude — a mesma conta do Claude do host.
@@ -40,11 +40,25 @@ function cleanEnv(configDir = null) {
     delete env.CLAUDECODE;
 
     // Token de Integrações → GitHub vira GH_TOKEN pro `gh` (criar repo,
-    // PR, issues...). Lido a cada spawn, então trocar o token na UI vale
-    // pra próxima sessão sem reiniciar o agent-runner.
-    const token = readGitHubToken();
-    if (token) env.GH_TOKEN = token;
-    else delete env.GH_TOKEN;
+    // PR, issues...). O Laravel manda o da conta do projeto no spawn
+    // (github_token, null = sem GitHub); sem o campo, o da conta padrão,
+    // lido a cada spawn — trocar na UI vale pra próxima sessão.
+    const token = githubToken === undefined ? readGitHubToken() : githubToken;
+    for (const key of Object.keys(env)) if (key.startsWith("GIT_CONFIG_")) delete env[key];
+    if (token) {
+        env.GH_TOKEN = token;
+        // `git` por https também com a conta do projeto (não só o `gh`):
+        // o 1º helper vazio descarta os do ~/.gitconfig do host (ex.:
+        // osxkeychain, que não existe aqui), o 2º pede a credencial ao
+        // `gh`, que responde com o GH_TOKEN. Remote SSH segue a chave do host.
+        env.GIT_CONFIG_COUNT = "2";
+        env.GIT_CONFIG_KEY_0 = "credential.https://github.com.helper";
+        env.GIT_CONFIG_VALUE_0 = "";
+        env.GIT_CONFIG_KEY_1 = "credential.https://github.com.helper";
+        env.GIT_CONFIG_VALUE_1 = "!gh auth git-credential";
+    } else {
+        delete env.GH_TOKEN;
+    }
 
     return env;
 }
@@ -187,7 +201,7 @@ function trustFolder(projectPath) {
     }
 }
 
-export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, trustFolder: trust = false, configDir = null, onExit, onLimit }) {
+export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, trustFolder: trust = false, configDir = null, githubToken = undefined, onExit, onLimit }) {
     const key = String(agentSessionId);
     const existing = sessions.get(key);
 
@@ -231,7 +245,7 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
         cols: 100,
         rows: 30,
         cwd: projectPath,
-        env: cleanEnv(configDir),
+        env: cleanEnv(configDir, githubToken),
     });
 
     const entry = { pty: ptyProcess, projectPath, logPath, logStream, clients: new Set(), buffer: "", spawnedAt: Date.now(), scan: "", lastLimit: null };

@@ -30,6 +30,7 @@ class Project extends Model
         'is_worktree',
         'vite_port',
         'claude_account_id',
+        'github_integration_id',
     ];
 
     protected $casts = [
@@ -82,6 +83,25 @@ class Project extends Model
 
         // Instância (worktree) sem conta própria herda a do projeto principal.
         return $this->fixedClaudeAccount ?? $this->parent?->fixedClaudeAccount ?? ClaudeAccount::primary();
+    }
+
+    /** Conta do GitHub fixa do projeto (null = padrão) — ver githubAccount(). */
+    public function fixedGitHubAccount(): BelongsTo
+    {
+        return $this->belongsTo(Integration::class, 'github_integration_id');
+    }
+
+    /**
+     * Conta do GitHub deste projeto (GH_TOKEN do `claude`, PR pela tela):
+     * a fixa, a do projeto principal (instância), senão a padrão.
+     */
+    public function githubAccount(): ?Integration
+    {
+        if ($this->isAssistant()) {
+            return Integration::defaultGitHub();
+        }
+
+        return $this->fixedGitHubAccount ?? $this->parent?->fixedGitHubAccount ?? Integration::defaultGitHub();
     }
 
     public function parent(): BelongsTo
