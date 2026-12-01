@@ -970,21 +970,48 @@ export default function Terminal({
         return () => channel.stopListening('.agent-session.updated', onUpdated);
     }, []);
 
+    // Arraste do divisor. Pointer capture prende os eventos no divisor e
+    // `is-col-resizing` desliga os iframes (preview/editor): antes, o
+    // mouse passando por cima de um iframe sumia com o mousemove (travava)
+    // e o mouseup (não parava mais de arrastar).
     const handleResizeStart = (e) => {
+        if (e.button !== 0) return;
         e.preventDefault();
+        const handle = e.currentTarget;
         const startX = e.clientX;
-        const startWidth = previewWidth;
+        const total = splitRef.current?.getBoundingClientRect().width ?? window.innerWidth;
+        const startWidth = previewWidth ?? 420;
+        const max = Math.max(280, total - 340 - 7); // terminal tem min 340px
+        let frame = 0;
+        let next = startWidth;
+
+        handle.setPointerCapture(e.pointerId);
+        document.body.classList.add('is-col-resizing');
 
         const onMove = (moveEvent) => {
-            const delta = startX - moveEvent.clientX;
-            setPreviewWidth(Math.max(280, startWidth + delta));
+            next = Math.min(max, Math.max(280, startWidth + startX - moveEvent.clientX));
+            if (!frame) {
+                frame = requestAnimationFrame(() => {
+                    frame = 0;
+                    setPreviewWidth(next);
+                });
+            }
         };
-        const onUp = () => {
-            document.removeEventListener('mousemove', onMove);
-            document.removeEventListener('mouseup', onUp);
+        const onEnd = () => {
+            cancelAnimationFrame(frame);
+            setPreviewWidth(next);
+            document.body.classList.remove('is-col-resizing');
+            handle.removeEventListener('pointermove', onMove);
+            handle.removeEventListener('pointerup', onEnd);
+            handle.removeEventListener('pointercancel', onEnd);
+            handle.removeEventListener('lostpointercapture', onEnd);
+            window.removeEventListener('blur', onEnd);
         };
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onUp);
+        handle.addEventListener('pointermove', onMove);
+        handle.addEventListener('pointerup', onEnd);
+        handle.addEventListener('pointercancel', onEnd);
+        handle.addEventListener('lostpointercapture', onEnd);
+        window.addEventListener('blur', onEnd);
     };
 
     // Conecta só depois que o servidor subiu o `claude`: conectar antes
@@ -1156,7 +1183,7 @@ export default function Terminal({
                         <>
                             <div
                                 className="resize-handle"
-                                onMouseDown={handleResizeStart}
+                                onPointerDown={handleResizeStart}
                             >
                                 <div></div>
                             </div>
