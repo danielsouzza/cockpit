@@ -69,7 +69,8 @@ command and open `http://cockpit.localhost`.
 
 ## Requirements
 
-- Linux or Windows with WSL2 (macOS is untested).
+- Linux, Windows with WSL2, or macOS with Docker Desktop or OrbStack
+  (see [macOS](#macos)).
 - Docker Engine with the `docker compose` plugin.
 - 8 GB of RAM at least; 16 GB is comfortable. Cockpit itself uses
   about 600 MB. Each running project and each open Claude Code session
@@ -112,6 +113,23 @@ following:
 To skip the question, set `COCKPIT_PROJECTS_DIR` before installing.
 The folder is mounted into the containers, so changing it later means
 editing `.env` and running `bin/cockpit up` again.
+
+### macOS
+
+The same command works on macOS with Docker Desktop or OrbStack. A few
+things differ from Linux:
+
+- The installer reads the Docker socket's group from inside a container
+  (it pulls `alpine` once). There the socket belongs to `root`, so the
+  app and agent-runner join group 0.
+- Claude Code keeps its macOS login in the Keychain, which the
+  containers can't read. Log in once in the embedded terminal; the
+  login is saved in `~/.claude/.credentials.json`.
+- `UseKeychain` in `~/.ssh/config` is ignored inside the containers, so
+  git over SSH works with your usual config.
+- Projects you add get a status hook (`php …/cockpit-hook.php`) in
+  `.claude/settings.json`. If you also run Claude Code on the Mac in
+  those projects, install PHP on the host (`brew install php`).
 
 ## Everyday commands
 
