@@ -15,6 +15,7 @@ import {
     stopSessionAndWait,
     claudeLoggedIn,
     onboardingDir,
+    seedDefaultConfig,
 } from "./ptyRegistry.mjs";
 
 const PORT = process.env.COCKPIT_AGENT_RUNNER_PORT ?? 8090;
@@ -154,7 +155,7 @@ app.delete("/accounts/:slug", (req, res) => {
 });
 
 app.post("/sessions/:id/spawn", async (req, res) => {
-    const { project_path, resume_session_id, permission_mode, initial_prompt, trust_folder, account, github_token, restart } = req.body ?? {};
+    const { project_path, resume_session_id, permission_mode, initial_prompt, account, github_token, restart } = req.body ?? {};
 
     if (!project_path) {
         return res.status(422).json({ message: "project_path is required." });
@@ -176,7 +177,6 @@ app.post("/sessions/:id/spawn", async (req, res) => {
             permissionMode: permission_mode || undefined,
             initialPrompt: initial_prompt || undefined,
             onLimit: reportLimit,
-            trustFolder: trust_folder === true,
             onExit: reportExit,
         });
 
@@ -281,6 +281,10 @@ server.on("upgrade", (req, socket, head) => {
 // this the same as any other localhost port). Every HTTP request still
 // needs the bearer token; every WS connection needs the token query
 // param — this isn't open to the internet, just the LAN/Docker bridge.
+// Já na subida: o status da conta default (Configurações, topo) lê o
+// .claude.json de ~/.claude antes de qualquer terminal abrir.
+seedDefaultConfig();
+
 server.listen(PORT, "0.0.0.0", () => {
     console.log(`agent-runner listening on http://0.0.0.0:${PORT}`);
 });

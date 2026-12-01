@@ -191,6 +191,39 @@ export function claudeConfigDir(configDir) {
 }
 
 /**
+ * Cópia do ~/.claude.json do host, montada só leitura no compose. Serve
+ * uma vez: quando a conta default ainda não tem o .claude.json dela em
+ * ~/.claude, ele nasce desta cópia — projetos, MCPs, ferramentas
+ * permitidas e a conta logada continuam como estavam antes da troca pra
+ * CLAUDE_CONFIG_DIR. Depois disso, só ~/.claude/.claude.json vale.
+ */
+const HOST_CLAUDE_JSON = "/cockpit/host-claude.json";
+
+export function seedDefaultConfig() {
+    const target = path.join(claudeConfigDir(null), ".claude.json");
+    if (fs.existsSync(target)) return;
+
+    try {
+        const raw = fs.readFileSync(HOST_CLAUDE_JSON, "utf8");
+        JSON.parse(raw); // inválido: não copia, o `claude` cria um do zero
+        writeFileAtomic(target, raw);
+        console.log(`[first-run] ${target} copiado do ~/.claude.json do host`);
+    } catch (err) {
+        if (err.code !== "ENOENT" && err.code !== "EISDIR") console.warn(`[first-run] não copiei o ~/.claude.json do host:`, err.message);
+    }
+}
+
+/**
+ * Grava num temporário da mesma pasta e renomeia: outro `claude` rodando
+ * lê o arquivo velho inteiro ou o novo inteiro, nunca pela metade.
+ */
+function writeFileAtomic(file, content) {
+    const tmp = `${file}.cockpit-${process.pid}-${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, content, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+}
+
+/**
  * Telas de primeira execução do `claude` (tema, "Security notes… Press
  * Enter", "Do you trust the files in this folder?") travam o terminal até
  * alguém apertar Enter — e quem manda instrução (assistente, outro
@@ -204,6 +237,7 @@ export function claudeConfigDir(configDir) {
  */
 export function prepareClaudeConfig(configDir, projectPath) {
     const file = path.join(claudeConfigDir(configDir), ".claude.json");
+    if (!configDir) seedDefaultConfig();
 
     try {
         let config = {};
@@ -221,13 +255,13 @@ export function prepareClaudeConfig(configDir, projectPath) {
         config.projects[projectPath].hasTrustDialogAccepted = true;
         config.projects[projectPath].hasCompletedProjectOnboarding = true;
 
-        if (JSON.stringify(config) !== before) fs.writeFileSync(file, JSON.stringify(config, null, 2));
+        if (JSON.stringify(config) !== before) writeFileAtomic(file, JSON.stringify(config, null, 2));
     } catch (err) {
         console.warn(`[first-run] could not prepare ${file} for ${projectPath}:`, err.message);
     }
 }
 
-export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, trustFolder: trust = false, configDir = null, githubToken = undefined, onExit, onLimit }) {
+export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, configDir = null, githubToken = undefined, onExit, onLimit }) {
     const key = String(agentSessionId);
     const existing = sessions.get(key);
 
@@ -251,9 +285,8 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
         );
     }
 
-    // Terminal de login (pasta de onboarding) passa pelas telas de propósito.
-    // `trust` (antigo: só o assistente) ficou implícito — todo projeto é preparado.
-    void trust;
+    // Terminal de login (pasta de onboarding) passa pelas telas de propósito;
+    // todo projeto do Cockpit é preparado (antes, só o do assistente).
     if (!projectPath.startsWith(onboardingDir())) prepareClaudeConfig(configDir, projectPath);
 
     // Prompt primeiro: --mcp-config/--allowedTools são variádicos e
