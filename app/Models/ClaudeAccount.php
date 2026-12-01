@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Conta do Claude Code. "default" é a ~/.claude (mesma do Claude do
@@ -32,5 +33,11 @@ class ClaudeAccount extends Model
     public function isDefault(): bool
     {
         return $this->slug === self::DEFAULT;
+    }
+
+    /** Espaços com esta conta fixa (os sem conta seguem a principal). */
+    public function projects(): HasMany
+    {
+        return $this->hasMany(Project::class, 'claude_account_id');
     }
 }

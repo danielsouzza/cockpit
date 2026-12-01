@@ -104,3 +104,31 @@ it('tornar principal troca a principal', function () {
     expect(ClaudeAccount::primary()->id)->toBe($empresa->id)
         ->and(ClaudeAccount::where('is_primary', true)->count())->toBe(1);
 });
+
+it('compartilha as contas pra barra do topo, a principal primeiro, sem chamar o agent-runner', function () {
+    $primary = ClaudeAccount::primary();
+    ClaudeAccount::create(['slug' => 'empresa', 'name' => 'Empresa', 'limited_until' => now()->addHour()]);
+    ClaudeAccount::create(['slug' => 'antiga', 'name' => 'Antiga', 'limited_until' => now()->subHour()]);
+
+    $this->get('/')->assertOk()->assertInertia(fn ($page) => $page
+        ->has('claudeAccountsNav', 3)
+        ->where('claudeAccountsNav.0.id', $primary->id)
+        ->where('claudeAccountsNav.0.is_primary', true)
+        ->where('claudeAccountsNav.0.limited_until', null)
+        ->where('claudeAccountsNav.1.name', 'Antiga')
+        ->where('claudeAccountsNav.1.limited_until', null)
+        ->where('claudeAccountsNav.2.name', 'Empresa')
+        ->where('claudeAccountsNav.2.limited_until', fn ($v) => $v !== null));
+
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/accounts/'));
+});
+
+it('lista de contas diz quantos espaços usam cada uma', function () {
+    $empresa = ClaudeAccount::create(['slug' => 'empresa', 'name' => 'Empresa']);
+    $this->project->update(['claude_account_id' => $empresa->id]);
+
+    $accounts = collect($this->getJson(route('claude-accounts.index'))->assertOk()->json('accounts'))->keyBy('slug');
+
+    expect($accounts['empresa']['projects_count'])->toBe(1)
+        ->and($accounts['default']['projects_count'])->toBe(0);
+});
