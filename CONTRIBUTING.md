@@ -31,7 +31,6 @@ docker compose exec app php artisan test
   i18n.
 - New service types in `app/Domain/Services/ServiceCatalog.php`.
 - New project templates in `templates/`.
-- macOS support for `bin/cockpit` (it uses GNU `stat`/`sed` today).
 
 ## Reporting bugs
 

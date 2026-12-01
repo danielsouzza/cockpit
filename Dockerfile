@@ -55,10 +55,15 @@ RUN usermod -o -u ${HOST_UID} www-data && groupmod -o -g ${HOST_GID} www-data
 
 # www-data needs to read/write /var/run/docker.sock (bind-mounted, see
 # docker-compose.override.yml) to run `docker compose` against the
-# HOST's daemon. DOCKER_GID = `stat -c '%g' /var/run/docker.sock` no
-# host — bin/cockpit install grava no .env, compose passa como build arg.
+# HOST's daemon. DOCKER_GID = gid do socket visto pelos containers
+# (bin/cockpit install grava no .env, compose passa como build arg).
+# Pode ser um gid que já existe na imagem — no macOS (Docker Desktop,
+# OrbStack) o socket aparece como root:root, gid 0 — então reaproveita
+# o grupo existente em vez de criar outro com o mesmo gid.
 ARG DOCKER_GID=989
-RUN groupadd -g ${DOCKER_GID} dockerhost && usermod -aG dockerhost www-data
+RUN group="$(getent group ${DOCKER_GID} | cut -d: -f1)" \
+    && if [ -z "$group" ]; then group=dockerhost && groupadd -g ${DOCKER_GID} "$group"; fi \
+    && usermod -aG "$group" www-data
 
 # WorktreeInstanceService runs `git` as www-data against repos owned by
 # uid 1000 on the HOST (bind-mounted, see docker-compose.override.yml).
