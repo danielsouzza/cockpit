@@ -2,7 +2,8 @@
 
 Thanks for helping! Cockpit is a small codebase. Read
 [docs/architecture.md](docs/architecture.md) first; it covers where
-things live.
+things live. [docs/headless.md](docs/headless.md) covers doing from a
+terminal what the UI does (useful when an agent sets Cockpit up).
 
 ## Setup
 

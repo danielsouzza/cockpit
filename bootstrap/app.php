@@ -22,6 +22,11 @@ return Application::configure(basePath: dirname(__DIR__))
             AddLinkHeadersForPreloadedAssets::class,
         ]);
 
+        // CLAUDE.md global vai como está (quebra de linha final, indentação).
+        $middleware->trimStrings(except: [
+            fn (Request $request) => $request->is('settings/instructions'),
+        ]);
+
         $middleware->alias([
             'cockpit.hook' => VerifyCockpitHookToken::class,
         ]);

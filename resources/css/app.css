@@ -967,3 +967,31 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .status-dot[data-status="account_switched"] { background: var(--color-accent); }
 .status-dot[data-status="account_limited"] { background: #e0a86a; }
 .toast[data-status="account_limited"] { border-left-color: #e0a86a; }
+
+/* — instruções dos agentes (Configurações + "Instruções do agente…") — */
+.instructions-editor { min-height: 220px; resize: vertical; font-size: 12.5px; line-height: 1.55; white-space: pre; }
+.instructions-list { gap: 8px; max-height: 60vh; overflow-y: auto; }
+.instructions-file { border: 1px solid var(--color-divider); border-radius: 8px; }
+.instructions-file > summary { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; font-size: 12.5px; min-width: 0; }
+.instructions-content { margin: 0; padding: 10px 12px; border-top: 1px solid var(--color-divider); max-height: 280px; overflow: auto; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+
+/* — markdown renderizado (MarkdownView: CLAUDE.md global etc.) — */
+.instructions-preview { min-height: 220px; max-height: 60vh; overflow-y: auto; padding: 12px 14px; border: 1px solid var(--color-divider); border-radius: 8px; }
+.markdown-view { font-size: 13.5px; line-height: 1.6; color: var(--color-text); overflow-wrap: anywhere; }
+.markdown-view > :first-child { margin-top: 0; }
+.markdown-view > :last-child { margin-bottom: 0; }
+.markdown-view h1, .markdown-view h2, .markdown-view h3, .markdown-view h4 { font-family: var(--font-heading); line-height: 1.3; margin: 1.2em 0 .5em; }
+.markdown-view h1 { font-size: 1.35em; }
+.markdown-view h2 { font-size: 1.18em; padding-bottom: .25em; border-bottom: 1px solid var(--color-divider); }
+.markdown-view h3 { font-size: 1.05em; }
+.markdown-view p, .markdown-view ul, .markdown-view ol, .markdown-view pre, .markdown-view table, .markdown-view blockquote { margin: 0 0 .8em; }
+.markdown-view ul, .markdown-view ol { padding-left: 1.4em; }
+.markdown-view li + li { margin-top: .2em; }
+.markdown-view code { font-family: var(--font-mono, ui-monospace, monospace); font-size: .9em; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--color-text) 8%, transparent); }
+.markdown-view pre { padding: 10px 12px; border-radius: 6px; overflow-x: auto; background: color-mix(in srgb, var(--color-text) 6%, transparent); }
+.markdown-view pre code { padding: 0; background: none; }
+.markdown-view blockquote { padding-left: 12px; border-left: 3px solid var(--color-divider); color: var(--color-neutral-400); }
+.markdown-view table { border-collapse: collapse; display: block; overflow-x: auto; }
+.markdown-view th, .markdown-view td { padding: 5px 10px; border: 1px solid var(--color-divider); text-align: left; }
+.markdown-view a { color: var(--color-accent-300); }
+.markdown-view hr { border: none; border-top: 1px solid var(--color-divider); margin: 1.2em 0; }
