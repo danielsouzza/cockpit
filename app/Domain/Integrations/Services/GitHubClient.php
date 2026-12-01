@@ -108,11 +108,17 @@ class GitHubClient
      * mais recentes primeiro. Busca filtra por nome no lado de cá —
      * /search/repositories não cobre repo privado de org sem escopo extra.
      *
-     * @return array<int, array{full_name: string, private: bool, default_branch: string, description: ?string, ssh_url: string, pushed_at: ?string}>
+     * Cada repo vem com a conta que o enxerga (account_id/account); repo
+     * que várias enxergam fica com a primeira (a padrão vem antes).
+     *
+     * @return array<int, array{full_name: string, private: bool, default_branch: string, description: ?string, ssh_url: string, pushed_at: ?string, account_id: ?int, account: ?string}>
      */
     public function repositories(?string $query = null): array
     {
-        return $this->eachToken(fn (string $token) => $this->repositoriesOf($token))
+        return $this->eachToken(fn (string $token, ?Integration $account) => array_map(
+            fn (array $r) => [...$r, 'account_id' => $account?->id, 'account' => $account?->external_user_id],
+            $this->repositoriesOf($token),
+        ))
             ->unique('full_name')
             ->sortByDesc('pushed_at')
             ->when($query, fn ($c) => $c->filter(fn ($r) => str_contains(strtolower($r['full_name']), strtolower($query))))
@@ -123,6 +129,8 @@ class GitHubClient
                 'description' => $r['description'] ?? null,
                 'ssh_url' => $r['ssh_url'],
                 'pushed_at' => $r['pushed_at'] ?? null,
+                'account_id' => $r['account_id'],
+                'account' => $r['account'],
             ])
             ->values()
             ->all();
@@ -233,23 +241,28 @@ class GitHubClient
     }
 
     /**
-     * Junta $fetch de cada conta. Com várias, conta que falha (token
-     * revogado, sem rede pra ela) é pulada — só erra se todas falharem.
+     * Junta $fetch($token, $conta) de cada conta. Com várias, conta que
+     * falha (token revogado, sem rede pra ela) é pulada — só erra se
+     * todas falharem. Sem conta nenhuma, token() dá o erro de "não conectado".
      */
     private function eachToken(callable $fetch): Collection
     {
-        $tokens = $this->tokens();
+        $accounts = $this->accounts();
 
-        if ($tokens->count() === 1) {
-            return collect($fetch($tokens->first()));
+        if ($accounts->isEmpty()) {
+            return collect($fetch($this->token(), null));
+        }
+
+        if ($accounts->count() === 1) {
+            return collect($fetch($accounts->first()->credentials, $accounts->first()));
         }
 
         $results = collect();
         $error = null;
 
-        foreach ($tokens as $token) {
+        foreach ($accounts as $account) {
             try {
-                $results = $results->merge($fetch($token));
+                $results = $results->merge($fetch($account->credentials, $account));
             } catch (\Throwable $e) {
                 $error = $e;
             }
@@ -260,14 +273,6 @@ class GitHubClient
         }
 
         return $results;
-    }
-
-    /** @return Collection<int, string> tokens a consultar; vazio cai no token() e no erro de "não conectado". */
-    private function tokens(): Collection
-    {
-        $tokens = $this->accounts()->pluck('credentials');
-
-        return $tokens->isEmpty() ? collect([$this->token()]) : $tokens;
     }
 
     /** @return array<int, array<string, mixed>> */

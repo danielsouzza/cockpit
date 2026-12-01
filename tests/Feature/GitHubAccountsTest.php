@@ -6,13 +6,15 @@ use App\Domain\Projects\Services\PullRequestService;
 use App\Models\AgentSession;
 use App\Models\Integration;
 use App\Models\Project;
+use App\Models\ProjectProvision;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 
-// Duas contas: "eu" (pessoal) e "firma". Cada token enxerga só os
-// próprios repos e owners.
+// Duas contas: "eu" (pessoal) e "firma". Cada token enxerga os próprios
+// repos e owners; acme/shared as duas enxergam.
 const GH_LOGINS = ['tok-eu' => 'eu', 'tok-firma' => 'firma', 'tok-eu-2' => 'eu'];
-const GH_REPOS = ['tok-eu' => ['eu/site'], 'tok-eu-2' => ['eu/site'], 'tok-firma' => ['acme/api']];
+const GH_REPOS = ['tok-eu' => ['eu/site', 'acme/shared'], 'tok-eu-2' => ['eu/site', 'acme/shared'], 'tok-firma' => ['acme/api', 'acme/shared']];
 const GH_ORGS = ['tok-eu' => [], 'tok-eu-2' => [], 'tok-firma' => ['acme']];
 
 function ghToken($request): ?string
@@ -186,7 +188,7 @@ it('lista repos e owners de todas as contas e acha a conta de cada repo', functi
     $firma = Integration::create(['driver' => 'github', 'name' => 'Firma', 'credentials' => 'tok-firma', 'external_user_id' => 'firma']);
     $github = app(GitHubClient::class);
 
-    expect(collect($github->repositories())->pluck('full_name')->sort()->values()->all())->toBe(['acme/api', 'eu/site'])
+    expect(collect($github->repositories())->pluck('full_name')->all())->toEqualCanonicalizing(['acme/api', 'acme/shared', 'eu/site'])
         ->and($github->owners())->toEqualCanonicalizing(['eu', 'firma', 'acme'])
         ->and($github->accountForRepository('acme/api')->id)->toBe($firma->id)
         ->and($github->accountForRepository('eu/site')->id)->toBe($eu->id)
@@ -265,7 +267,7 @@ it('token revogado numa conta não derruba a lista de repos e owners das outras'
     Integration::create(['driver' => 'github', 'name' => 'Velha', 'credentials' => 'tok-revogado', 'external_user_id' => 'velha']);
     $github = app(GitHubClient::class);
 
-    expect(collect($github->repositories())->pluck('full_name')->all())->toBe(['eu/site'])
+    expect(collect($github->repositories())->pluck('full_name')->all())->toEqualCanonicalizing(['eu/site', 'acme/shared'])
         ->and($github->owners())->toBe(['eu'])
         ->and($github->accountForOwner('eu')->external_user_id)->toBe('eu');
 });
@@ -319,4 +321,56 @@ it('fixar a mesma conta que já vale não reinicia o terminal', function () {
 it('parse aceita alias de host SCP que começa com github (git@github-trabalho:)', function () {
     expect(GitHubClient::parse('git@github-trabalho:acme/api.git'))->toBe(['acme', 'api'])
         ->and(GitHubClient::parse('git@gitlab.com:acme/api.git'))->toBeNull();
+});
+
+it('novo espaço filtra os repositórios por conta e marca a conta de cada um', function () {
+    $eu = Integration::create(['driver' => 'github', 'name' => 'Eu', 'credentials' => 'tok-eu', 'external_user_id' => 'eu']);
+    $firma = Integration::create(['driver' => 'github', 'name' => 'Firma', 'credentials' => 'tok-firma', 'external_user_id' => 'firma']);
+
+    $onlyFirma = collect($this->getJson(route('github.repositories', ['account' => $firma->id]))->assertOk()->json('repositories'));
+    $all = collect($this->getJson(route('github.repositories'))->json('repositories'))->keyBy('full_name');
+
+    expect($onlyFirma->pluck('full_name')->all())->toEqualCanonicalizing(['acme/api', 'acme/shared'])
+        ->and($onlyFirma->pluck('account')->unique()->all())->toBe(['firma'])
+        ->and($all->keys()->all())->toEqualCanonicalizing(['acme/api', 'acme/shared', 'eu/site'])
+        ->and($all['acme/api']['account_id'])->toBe($firma->id)
+        ->and($all['eu/site']['account_id'])->toBe($eu->id)
+        ->and($all['acme/shared']['account'])->toBe('eu'); // as duas enxergam: fica a padrão
+});
+
+it('filtro com id que não é conta do GitHub lista todas', function () {
+    Integration::create(['driver' => 'github', 'name' => 'Eu', 'credentials' => 'tok-eu', 'external_user_id' => 'eu']);
+    Integration::create(['driver' => 'github', 'name' => 'Firma', 'credentials' => 'tok-firma', 'external_user_id' => 'firma']);
+    $clickup = Integration::create(['driver' => 'clickup', 'name' => 'ClickUp', 'credentials' => 'pk_x']);
+
+    $repos = $this->getJson(route('github.repositories', ['account' => $clickup->id]))->json('repositories');
+
+    expect(collect($repos)->pluck('full_name')->all())->toEqualCanonicalizing(['acme/api', 'acme/shared', 'eu/site']);
+});
+
+it('clonar guarda a conta escolhida no filtro', function () {
+    Bus::fake();
+    config(['cockpit.projects_dir' => sys_get_temp_dir().'/projetos-'.uniqid()]);
+    Integration::create(['driver' => 'github', 'name' => 'Eu', 'credentials' => 'tok-eu', 'external_user_id' => 'eu']);
+    $firma = Integration::create(['driver' => 'github', 'name' => 'Firma', 'credentials' => 'tok-firma', 'external_user_id' => 'firma']);
+
+    $this->post(route('projects.new.store'), [
+        'source' => 'github', 'repository' => 'acme/shared', 'name' => 'Shared', 'folder' => 'shared',
+        'database' => 'none', 'github_account' => $firma->id,
+    ])->assertSessionHasNoErrors();
+
+    expect(ProjectProvision::latest('id')->first()->option('github.account'))->toBe($firma->id);
+});
+
+it('conta do clone: a escolhida no filtro vence; sem escolha, a que enxerga o repo', function () {
+    $eu = Integration::create(['driver' => 'github', 'name' => 'Eu', 'credentials' => 'tok-eu', 'external_user_id' => 'eu']);
+    $firma = Integration::create(['driver' => 'github', 'name' => 'Firma', 'credentials' => 'tok-firma', 'external_user_id' => 'firma']);
+    $provision = fn (?int $account) => ProjectProvision::create([
+        'source' => 'github', 'repository' => 'acme/shared', 'name' => 'Shared', 'slug' => 'shared-'.uniqid(), 'path' => '/tmp/shared-'.uniqid(),
+        'options' => ['github' => ['account' => $account]],
+    ]);
+    $provisioner = app(ProjectProvisioner::class);
+
+    expect($provisioner->cloneAccount($provision($firma->id))->id)->toBe($firma->id)
+        ->and($provisioner->cloneAccount($provision(null))->id)->toBe($eu->id);
 });

@@ -7,6 +7,7 @@ use App\Domain\Projects\Provisioning\RepoInspector;
 use App\Domain\Projects\Provisioning\TemplateCatalog;
 use App\Http\Requests\StoreProvisionRequest;
 use App\Jobs\ProvisionProject;
+use App\Models\Integration;
 use App\Models\ProjectProvision;
 use App\Models\Service;
 use Illuminate\Http\JsonResponse;
@@ -31,6 +32,12 @@ class NewProjectController extends Controller
             'templates' => $templates->all(),
             'projectsDir' => config('cockpit.projects_dir'),
             'githubConnected' => $this->github->connected(),
+            // Filtro "Seus repositórios" por conta (só aparece com mais de uma).
+            'githubAccounts' => Integration::query()->github()->get()->map(fn (Integration $a) => [
+                'id' => $a->id,
+                'login' => $a->external_user_id,
+                'is_default' => $a->id === Integration::defaultGitHub()?->id,
+            ])->values(),
             // Serviços pra ligar ao projeto (banco, redis, mail), por categoria.
             'services' => Service::orderBy('name')->get()->groupBy(fn (Service $s) => $s->category())
                 ->map(fn ($group) => $group->map(fn (Service $s) => ['id' => $s->id, 'name' => $s->name, 'label' => $s->definition()['label'], 'version' => $s->version])->values()),
@@ -72,6 +79,8 @@ class NewProjectController extends Controller
                     'create' => in_array($data['source'], ['template', 'ai'], true) && $request->boolean('github_create'),
                     'owner' => $data['github_owner'] ?? null,
                     'private' => $request->boolean('github_private', true),
+                    // Conta escolhida no filtro de repos (null = a que enxerga o repo).
+                    'account' => isset($data['github_account']) ? (int) $data['github_account'] : null,
                 ],
             ],
         ]);
@@ -97,10 +106,13 @@ class NewProjectController extends Controller
         return response()->json($this->present($provision, (int) $request->query('offset', 0)));
     }
 
+    /** ?account=<id>: só os repos daquela conta do GitHub; sem ele, de todas. */
     public function repositories(Request $request): JsonResponse
     {
+        $account = $request->integer('account') ? Integration::query()->github()->find($request->integer('account')) : null;
+
         try {
-            return response()->json(['repositories' => $this->github->repositories($request->query('q'))]);
+            return response()->json(['repositories' => $this->github->using($account)->repositories($request->query('q'))]);
         } catch (Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }

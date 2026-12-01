@@ -77,7 +77,7 @@ class ProjectProvisioner
             } else {
                 $run->step("Clonando {$provision->repository}");
                 $createdDir = true;
-                $cloneAccount = $this->clone($run, $provision->repository, $provision->branch, $path);
+                $cloneAccount = $this->clone($run, $provision, $path);
                 $frontend = LaravelStack::hasFrontend($path);
             }
 
@@ -296,12 +296,14 @@ class ProjectProvisioner
      * Repo do GitHub: clona por HTTPS com o token (o `app` não tem a
      * chave SSH do host) e acerta o origin (ver originFor).
      *
-     * @return Integration|null conta do GitHub que enxerga o repo
+     * @return Integration|null conta do GitHub usada (ver cloneAccount)
      */
-    private function clone(ProvisionRun $run, string $repository, ?string $branch, string $path): ?Integration
+    private function clone(ProvisionRun $run, ProjectProvision $provision, string $path): ?Integration
     {
+        $repository = $provision->repository;
+        $branch = $provision->branch;
         $parsed = GitHubClient::parse($repository);
-        $account = $parsed ? rescue(fn () => $this->github->accountForRepository("{$parsed[0]}/{$parsed[1]}"), null) : null;
+        $account = $this->cloneAccount($provision);
         [$url, $env] = $this->github->using($account)->cloneSpec($repository);
 
         $run->run(array_values(array_filter(['git', 'clone', $branch ? '--branch' : null, $branch, $url, $path])), timeout: 900, env: $env);
@@ -311,6 +313,23 @@ class ProjectProvisioner
         }
 
         return $account;
+    }
+
+    /**
+     * Conta do GitHub do clone: a escolhida no filtro de repos do Novo
+     * espaço; sem escolha, a que enxerga o repo (padrão primeiro).
+     */
+    public function cloneAccount(ProjectProvision $provision): ?Integration
+    {
+        $chosen = $provision->option('github.account');
+
+        if ($chosen && ($account = Integration::query()->github()->find($chosen))) {
+            return $account;
+        }
+
+        $parsed = GitHubClient::parse((string) $provision->repository);
+
+        return $parsed ? rescue(fn () => $this->github->accountForRepository("{$parsed[0]}/{$parsed[1]}"), null) : null;
     }
 
     /**
