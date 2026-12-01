@@ -77,7 +77,7 @@ export function onNotificationOpen(fn) {
  */
 export async function notify(title, { body, tag, data = {} } = {}) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const options = { body, tag, data, icon: '/icons/icon-192.png' };
+    const options = { body, tag, data, icon: '/app-icons/icon-192.png' };
 
     try {
         const registration = supported ? await navigator.serviceWorker.getRegistration() : null;
