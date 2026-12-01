@@ -18,13 +18,29 @@ die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 # Reads KEY from a .env file (quotes stripped).
 env_get() { { grep -E "^$2=" "$1" 2>/dev/null || true; } | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
 
+# In-place sed that works with both GNU and BSD (macOS) sed: BSD
+# needs a backup suffix right after -i, GNU accepts one attached.
+sed_inplace() { sed -i.bak -e "$2" "$1" && rm -f "$1.bak"; }
+
+# GID that owns /var/run/docker.sock as the CONTAINERS see it — that's
+# the group the app and agent-runner need. On Linux it's the host file.
+# On macOS (Docker Desktop, OrbStack) the daemon runs in a VM and the
+# host file is a symlink with an unrelated owner, so ask the daemon.
+docker_sock_gid() {
+    if [ "$(uname -s)" = Linux ]; then
+        stat -L -c '%g' /var/run/docker.sock
+    else
+        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine stat -c '%g' /var/run/docker.sock
+    fi
+}
+
 # Writes KEY=VALUE only when the key is missing or empty — never
 # overwrites what you already configured.
 env_default() {
     local file=$1 key=$2 value=$3
     if grep -qE "^$key=.+" "$file"; then return; fi
     if grep -qE "^$key=" "$file"; then
-        sed -i "s#^$key=.*#$key=$value#" "$file"
+        sed_inplace "$file" "s#^$key=.*#$key=$value#"
     else
         printf '%s=%s\n' "$key" "$value" >> "$file"
     fi
@@ -70,7 +86,8 @@ cmd_install() {
         fi
     fi
     case "$projects" in /*) ;; *) die "projects folder must be an absolute path: $projects" ;; esac
-    local gid; gid="$(stat -c '%g' /var/run/docker.sock)"
+    local gid; gid="$(env_get "$ROOT/.env" DOCKER_GID)"
+    [ -n "$gid" ] || gid="$(docker_sock_gid)" || die "could not read the group of /var/run/docker.sock — is Docker running?"
 
     say "Folders under $home/.cockpit"
     mkdir -p "$home/.cockpit/traefik" "$home/.cockpit/github" "$home/.cockpit/transcripts" "$home/.cockpit/jarvis" "$projects" "$home/.claude" "$home/.ssh"
@@ -96,7 +113,7 @@ cmd_install() {
     env_default "$ROOT/.env" REVERB_APP_SECRET "$(random 20)"
 
     [ -f "$ROOT/infra/.env" ] || { say "Creating infra/.env"; cp "$ROOT/infra/.env.example" "$ROOT/infra/.env"; }
-    sed -i "s#^COCKPIT_HOST_HOME=/home/your-user\$#COCKPIT_HOST_HOME=$home#" "$ROOT/infra/.env"
+    sed_inplace "$ROOT/infra/.env" "s#^COCKPIT_HOST_HOME=/home/your-user\$#COCKPIT_HOST_HOME=$home#"
     env_default "$ROOT/infra/.env" COCKPIT_HOST_HOME "$home"
 
     if [ "$(env_get "$ROOT/.env" DB_CONNECTION)" = "sqlite" ]; then
