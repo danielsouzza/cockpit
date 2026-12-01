@@ -15,6 +15,12 @@ use stdClass;
  */
 class ProjectOnboardingService
 {
+    /** Eventos em que o hook pode esperar a resposta do usuário no modal (ver Approvals). */
+    private const BLOCKING_EVENTS = ['PreToolUse', 'PermissionRequest'];
+
+    /** Segundos — o hook desiste um pouco antes (590s) e o terminal assume. */
+    private const BLOCKING_TIMEOUT = 600;
+
     /**
      * Registers a folder Cockpit itself just created (template / clone —
      * see ProjectProvisioner) as a project.
@@ -142,6 +148,7 @@ class ProjectOnboardingService
 
         // Evento => matcher (null = evento sem matcher). PreToolUse em
         // toda ferramenta: alimenta a atividade ao vivo ("Editando x").
+        // PermissionRequest: o pedido de permissão vai pro modal do Cockpit.
         $events = [
             'UserPromptSubmit' => null,
             'SessionEnd' => null,
@@ -149,17 +156,33 @@ class ProjectOnboardingService
             'PostToolUse' => '',
             'Notification' => '',
             'Stop' => '',
+            'PermissionRequest' => '',
         ];
 
         foreach ($events as $event => $matcher) {
             $entries = $settings->hooks->{$event} ?? [];
+            // Estes podem esperar a resposta do usuário no modal (permissão,
+            // AskUserQuestion, plano): 600s, o mesmo que o hook aguarda.
+            $command = in_array($event, self::BLOCKING_EVENTS, true)
+                ? (object) [...(array) $hookCommand, 'timeout' => self::BLOCKING_TIMEOUT]
+                : $hookCommand;
 
             if ($this->hasHook($entries)) {
-                // Matcher antigo (ex.: PreToolUse só AskUserQuestion) → atual.
                 foreach ($entries as $entry) {
-                    if ($matcher !== null && ($entry->matcher ?? null) !== $matcher && $this->hasHook([$entry])) {
+                    if (! $this->hasHook([$entry])) {
+                        continue;
+                    }
+                    // Matcher antigo (ex.: PreToolUse só AskUserQuestion) → atual.
+                    if ($matcher !== null && ($entry->matcher ?? null) !== $matcher) {
                         $entry->matcher = $matcher;
                         $changed = true;
+                    }
+                    // Hook antigo sem o timeout de quem espera o modal.
+                    foreach ($entry->hooks ?? [] as $hook) {
+                        if (isset($command->timeout) && self::isCockpitHook($hook) && ($hook->timeout ?? null) !== $command->timeout) {
+                            $hook->timeout = $command->timeout;
+                            $changed = true;
+                        }
                     }
                 }
 
@@ -167,8 +190,8 @@ class ProjectOnboardingService
             }
 
             $entries[] = $matcher !== null
-                ? (object) ['matcher' => $matcher, 'hooks' => [$hookCommand]]
-                : (object) ['hooks' => [$hookCommand]];
+                ? (object) ['matcher' => $matcher, 'hooks' => [$command]]
+                : (object) ['hooks' => [$command]];
             $settings->hooks->{$event} = $entries;
             $changed = true;
         }

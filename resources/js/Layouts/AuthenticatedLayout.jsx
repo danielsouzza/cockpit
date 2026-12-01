@@ -1,3 +1,4 @@
+import ApprovalModal from '@/Components/ApprovalModal';
 import ClaudeAccountsMenu from '@/Components/ClaudeAccountsMenu';
 import useCockpitRemote from '@/lib/useCockpitRemote';
 import { NotificationBell, Toaster, useAgentFeed } from '@/Components/notifications/NotificationCenter';
@@ -212,6 +213,7 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
 
             <CommandPalette spaces={spaces} open={paletteOpen} onClose={() => setPaletteOpen(false)} />
             <Toaster toasts={toasts} onDismiss={dismissToast} />
+            <ApprovalModal />
         </div>
     );
 }

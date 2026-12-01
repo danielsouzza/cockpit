@@ -119,32 +119,41 @@ class DispatchSessionService
      */
     public function deliver(AgentSession $agentSession, string $text): bool
     {
-        $status = $this->ensureSpawned($agentSession, trustFolder: true);
+        // Duas tentativas: o processo pode morrer entre "já está aberto" e a
+        // digitação (agent-runner reiniciado, `claude` saiu) — aí o texto
+        // cairia no vazio. Na segunda, ensureSpawned abre de novo.
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $status = $this->ensureSpawned($agentSession, trustFolder: true);
 
-        if ($status === null) {
-            return false;
+            if ($status === null) {
+                return false;
+            }
+
+            if ($status === 'spawned') {
+                Sleep::for(2)->seconds();
+            }
+
+            if ($this->type($agentSession, $text)) {
+                return true;
+            }
         }
 
-        if ($status === 'spawned') {
-            Sleep::for(2)->seconds();
-        }
-
-        return $this->type($agentSession, $text);
+        return false;
     }
 
     /**
      * Text and Enter go as two writes: `claude` treats a burst of input
      * as a paste, and a newline inside a paste is a line break, not
-     * "send".
+     * "send". false = no process got it (agent-runner answered ok:false)
+     * or agent-runner couldn't be reached.
      */
     public function type(AgentSession $agentSession, string $text): bool
     {
         try {
-            $this->input($agentSession, $text);
+            $wrote = $this->input($agentSession, $text);
             Sleep::for(150)->milliseconds();
-            $this->input($agentSession, "\r");
 
-            return true;
+            return $this->input($agentSession, "\r") && $wrote;
         } catch (Throwable $e) {
             Log::error('Failed to type into terminal.', ['agent_session_id' => $agentSession->id, 'error' => $e->getMessage()]);
 
@@ -152,12 +161,14 @@ class DispatchSessionService
         }
     }
 
-    private function input(AgentSession $agentSession, string $data): void
+    /** true = havia processo pra receber (agent-runner antigo sempre dizia ok). */
+    private function input(AgentSession $agentSession, string $data): bool
     {
-        Http::withToken(config('cockpit.hook_token'))
+        return (bool) Http::withToken(config('cockpit.hook_token'))
             ->timeout(10)
             ->post(config('cockpit.agent_runner_url')."/sessions/{$agentSession->id}/input", ['data' => $data])
-            ->throw();
+            ->throw()
+            ->json('ok', true);
     }
 
     /**

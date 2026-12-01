@@ -158,4 +158,77 @@ server.registerTool(
     },
 );
 
+// --- Cuidar dos terminais e do projeto sem o usuário (AssistantPowersController) ---
+
+/** Registra uma ferramenta que age num projeto: resolve o nome e chama a API. */
+function projectTool(name, title, description, inputSchema, call) {
+    server.registerTool(name, { title, description, inputSchema: { project: z.string().describe("id (de list_projects) ou nome do projeto"), ...inputSchema } }, async (args) => {
+        try {
+            const match = await resolveProject(args.project);
+            return text(await call(match, args));
+        } catch (err) {
+            return failure(err);
+        }
+    });
+}
+
+const KEY_NAMES = ["enter", "esc", "up", "down", "left", "right", "tab", "shift-tab", "ctrl-c", "backspace", "space", "y", "n", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
+projectTool(
+    "ver_terminal",
+    "Ver o terminal de um projeto",
+    "O que está na tela do terminal do Claude daquele projeto agora (texto), o status e os pedidos esperando o usuário (permissão/pergunta/plano). Use quando um projeto não responde ou pra ver se travou num menu.",
+    {},
+    (p) => api(`projects/${p.id}/screen`),
+);
+
+projectTool(
+    "teclar",
+    "Teclar no terminal de um projeto",
+    `Manda teclas pro terminal daquele projeto, em ordem — pra sair de um menu, fechar um aviso, interromper (esc, ctrl-c). Teclas: ${KEY_NAMES.join(", ")}. Recusado se houver pedido esperando o usuário: esse ele responde no Cockpit, não você. Veja a tela antes e depois.`,
+    { keys: z.array(z.enum(KEY_NAMES)).min(1).max(30).describe("ex.: [\"down\", \"enter\"]") },
+    async (p, { keys }) => (await api(`projects/${p.id}/keys`, { method: "POST", body: JSON.stringify({ keys }) }), `Teclas enviadas para ${p.name}: ${keys.join(" ")}.`),
+);
+
+projectTool(
+    "reiniciar",
+    "Reiniciar o terminal de um projeto",
+    "Fecha e reabre o terminal do Claude daquele projeto continuando a conversa (--resume). Para quando ele morreu ou travou de um jeito que teclas não resolvem.",
+    {},
+    async (p) => (await api(`projects/${p.id}/restart`, { method: "POST" }), `Terminal de ${p.name} reaberto.`),
+);
+
+projectTool(
+    "containers",
+    "Containers de um projeto",
+    "Sobe (up), para (stop) ou recria (recreate) os containers do projeto — o mesmo que os botões Rodar/Parar do Cockpit.",
+    { acao: z.enum(["up", "stop", "recreate"]) },
+    (p, { acao }) => api(`projects/${p.id}/containers/${acao}`, { method: "POST" }),
+);
+
+projectTool(
+    "logs",
+    "Logs dos containers de um projeto",
+    "Últimas linhas dos logs dos containers do projeto (ou de um serviço).",
+    { servico: z.string().optional(), linhas: z.number().int().min(10).max(500).optional() },
+    (p, { servico, linhas }) => api(`projects/${p.id}/logs?tail=${linhas ?? 100}${servico ? `&service=${encodeURIComponent(servico)}` : ""}`),
+);
+
+projectTool(
+    "abrir_pr",
+    "Abrir PR de um projeto",
+    "Faz push da branch atual do projeto e abre o PR no GitHub com a conta do GitHub daquele projeto. Base padrão: a branch padrão do repo.",
+    { titulo: z.string().min(1), corpo: z.string().optional(), base: z.string().optional(), rascunho: z.boolean().optional() },
+    (p, { titulo, corpo, base, rascunho }) =>
+        api(`projects/${p.id}/pull-request`, { method: "POST", body: JSON.stringify({ title: titulo, body: corpo, base, draft: rascunho ?? false }) }),
+);
+
+projectTool(
+    "trocar_conta",
+    "Trocar conta de um projeto",
+    "Troca a conta do Claude (tipo claude: nome da conta, ou 'principal') ou do GitHub (tipo github: login, ou 'padrão') daquele projeto. Com o terminal aberto, ele reinicia na conta nova continuando a conversa.",
+    { tipo: z.enum(["claude", "github"]), conta: z.string(), forcar: z.boolean().optional().describe("trocar mesmo se ele estiver no meio de uma resposta") },
+    (p, { tipo, conta, forcar }) => api(`projects/${p.id}/${tipo}-account`, { method: "POST", body: JSON.stringify({ account: conta, force: forcar ?? false }) }),
+);
+
 await server.connect(new StdioServerTransport());

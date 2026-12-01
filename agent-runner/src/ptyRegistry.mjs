@@ -377,8 +377,69 @@ export function attachClient(agentSessionId, ws) {
     return true;
 }
 
+/** Escreve no terminal; false = não há processo (morreu ou nunca abriu). */
 export function writeToSession(agentSessionId, data) {
-    sessions.get(String(agentSessionId))?.pty.write(data);
+    const entry = sessions.get(String(agentSessionId));
+    if (!entry) return false;
+    entry.pty.write(data);
+    return true;
+}
+
+/** Teclas que o assistente pode mandar, pelo nome → sequência do terminal. */
+export const KEYS = {
+    enter: "\r",
+    esc: "\x1b",
+    up: "\x1b[A",
+    down: "\x1b[B",
+    right: "\x1b[C",
+    left: "\x1b[D",
+    tab: "\t",
+    "shift-tab": "\x1b[Z",
+    "ctrl-c": "\x03",
+    backspace: "\x7f",
+    space: " ",
+    y: "y",
+    n: "n",
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => [String(d), String(d)])),
+};
+
+/**
+ * Manda teclas uma a uma (com uma pausa, como alguém digitando — o TUI do
+ * `claude` trata rajada como colagem). false = sem processo; erro se
+ * alguma tecla não existe.
+ */
+export async function sendKeys(agentSessionId, keys) {
+    const unknown = keys.filter((k) => !(k in KEYS));
+    if (unknown.length) throw new Error(`Teclas desconhecidas: ${unknown.join(", ")}`);
+    if (!sessions.has(String(agentSessionId))) return false;
+
+    for (const key of keys) {
+        writeToSession(agentSessionId, KEYS[key]);
+        await new Promise((r) => setTimeout(r, 120));
+    }
+    return true;
+}
+
+/**
+ * O que está na tela agora, em texto (sem ANSI): o fim do buffer da
+ * sessão. Aproximado — um TUI redesenha por cima —, mas suficiente pra
+ * ler um menu, uma pergunta ou um erro. null = sem processo.
+ */
+export function sessionScreen(agentSessionId, maxChars = 4000) {
+    const entry = sessions.get(String(agentSessionId));
+    if (!entry) return null;
+
+    const plain = entry.buffer
+        .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "") // OSC (título, links)
+        .replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "") // CSI (cor, cursor)
+        .replace(/\x1b[()][0-9A-Za-z]/g, "")
+        .replace(/\r(?!\n)/g, "\n")
+        .split("\n")
+        .map((l) => l.replace(/\s+$/, ""))
+        .filter((l, i, all) => l !== "" || (all[i - 1] ?? "") !== "")
+        .join("\n");
+
+    return plain.slice(-maxChars);
 }
 
 export function resizeSession(agentSessionId, cols, rows) {

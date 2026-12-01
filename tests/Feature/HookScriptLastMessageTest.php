@@ -50,3 +50,23 @@ it('sem nada pra ler, não manda o campo', function () {
     expect($body)->not->toHaveKey('last_message')
         ->and($body['status'])->toBe('awaiting_review');
 });
+
+it('pedido de permissão e plano marcam o projeto como esperando o usuário', function () {
+    expect(($this->run)(['hook_event_name' => 'PermissionRequest', 'tool_name' => 'Bash']))->toMatchArray(['status' => 'needs_input'])
+        ->and(($this->run)(['hook_event_name' => 'PreToolUse', 'tool_name' => 'ExitPlanMode']))->toMatchArray(['status' => 'needs_input']);
+});
+
+it('fora do container o hook nunca espera o modal; dentro, sem Cockpit no ar, desiste na hora', function () {
+    $payload = json_encode(['cwd' => $this->dir, 'session_id' => 's1', 'hook_event_name' => 'PermissionRequest', 'tool_name' => 'Bash', 'tool_input' => ['command' => 'ls']]);
+    $run = fn (array $env) => Process::path($this->dir)
+        ->env(['COCKPIT_URL' => 'http://127.0.0.1:9/api/agent-events', 'COCKPIT_HOOK_TOKEN' => 'x', ...$env])
+        ->timeout(20)->input($payload)->run(['php', base_path('scripts/cockpit-hook.php')]);
+
+    $start = microtime(true);
+    $host = $run([]);
+    $container = $run(['COCKPIT_IN_CONTAINER' => '1']);
+
+    expect($host->exitCode())->toBe(0)->and(trim($host->output()))->toBe('')
+        ->and($container->exitCode())->toBe(0)->and(trim($container->output()))->toBe('')
+        ->and(microtime(true) - $start)->toBeLessThan(15);
+});

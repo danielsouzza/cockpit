@@ -3,7 +3,9 @@
 use App\Http\Controllers\Api\AgentEventController;
 use App\Http\Controllers\Api\AgentSessionExitController;
 use App\Http\Controllers\Api\AgentSessionLimitController;
+use App\Http\Controllers\Api\ApprovalController;
 use App\Http\Controllers\Api\AssistantController;
+use App\Http\Controllers\Api\AssistantPowersController;
 use App\Http\Controllers\Api\ProjectSetupController;
 use Illuminate\Support\Facades\Route;
 
@@ -11,6 +13,12 @@ Route::middleware('cockpit.hook')->group(function () {
     Route::post('/agent-events', [AgentEventController::class, 'store']);
     Route::post('/agent-sessions/{agentSession}/exited', AgentSessionExitController::class);
     Route::post('/agent-sessions/{agentSession}/limit', AgentSessionLimitController::class);
+
+    // Pedidos que esperam o usuário no modal (hook bloqueante — cockpit-hook.php).
+    Route::post('/approvals', [ApprovalController::class, 'store']);
+    Route::post('/approvals/resolve', [ApprovalController::class, 'resolve']);
+    Route::get('/approvals/{approval}', [ApprovalController::class, 'show']);
+    Route::post('/approvals/{approval}/expire', [ApprovalController::class, 'expire']);
 
     // MCP `cockpit` (agent-runner/src/mcp/cockpit.mjs): projeto pelo `path`.
     Route::prefix('setup')->controller(ProjectSetupController::class)->group(function () {
@@ -34,4 +42,16 @@ Route::middleware('cockpit.hook')->group(function () {
     Route::get('/assistant/projects/{project}', [AssistantController::class, 'show']);
     Route::post('/assistant/projects/{project}/instructions', [AssistantController::class, 'instruct']);
     Route::get('/assistant/tasks/{task}', [AssistantController::class, 'task']);
+
+    // O que o assistente faz sozinho num projeto (ver AssistantPowersController).
+    Route::prefix('/assistant/projects/{project}')->controller(AssistantPowersController::class)->group(function () {
+        Route::get('/screen', 'screen');
+        Route::post('/keys', 'keys');
+        Route::post('/restart', 'restart');
+        Route::post('/containers/{action}', 'containers');
+        Route::get('/logs', 'logs');
+        Route::post('/pull-request', 'pullRequest');
+        Route::post('/claude-account', 'claudeAccount');
+        Route::post('/github-account', 'githubAccount');
+    });
 });

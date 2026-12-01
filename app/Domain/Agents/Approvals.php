@@ -1,0 +1,154 @@
+<?php
+
+namespace App\Domain\Agents;
+
+use App\Events\ApprovalUpdated;
+use App\Models\AgentSession;
+use App\Models\Approval;
+use App\Models\Project;
+use RuntimeException;
+
+/**
+ * Pedidos dos agentes que esperam o usuário, respondidos pelo modal do
+ * Cockpit em vez do terminal. O hook do projeto (scripts/cockpit-hook.php,
+ * só dentro do agent-runner) cria o pedido e fica consultando até ele
+ * sair de pending; aqui se monta o JSON que ele devolve ao Claude Code,
+ * no formato dos hooks:
+ *
+ * - permission (PermissionRequest): decision.behavior allow|deny,
+ *   updatedPermissions = a sugestão do Claude escolhida ("permitir sempre");
+ * - question (PreToolUse de AskUserQuestion): allow + updatedInput com
+ *   `answers` (pergunta → rótulo; múltipla separada por vírgula);
+ * - plan (PreToolUse de ExitPlanMode): allow com a entrada original, ou
+ *   deny com o comentário.
+ *
+ * hook_output null = o hook sai sem decidir e o terminal pergunta como
+ * sempre ("responder no terminal").
+ */
+class Approvals
+{
+    /** @param  array<string, mixed>  $payload */
+    public function create(Project $project, string $kind, string $toolName, array $payload): Approval
+    {
+        $approval = Approval::create([
+            'project_id' => $project->id,
+            'agent_session_id' => $project->agentSessions()->latest('id')->value('id'),
+            'kind' => $kind,
+            'tool_name' => $toolName,
+            'payload' => $payload,
+        ]);
+
+        ApprovalUpdated::broadcastFor($approval);
+
+        return $approval;
+    }
+
+    /**
+     * @param  array{decision?: string, message?: ?string, suggestion?: ?int, answers?: array<string, string|array<int, string>>}  $answer
+     *
+     * @throws RuntimeException pedido que não está mais pendente
+     */
+    public function answer(Approval $approval, array $answer): Approval
+    {
+        if ($approval->status !== Approval::PENDING) {
+            throw new RuntimeException('Esse pedido já foi resolvido.');
+        }
+
+        $approval->update([
+            'status' => Approval::ANSWERED,
+            'hook_output' => ($answer['decision'] ?? null) === 'terminal' ? null : $this->hookOutput($approval, $answer),
+            'answered_at' => now(),
+        ]);
+
+        ApprovalUpdated::broadcastFor($approval);
+
+        return $approval;
+    }
+
+    /** Hook desistiu de esperar (timeout): o terminal assume. */
+    public function expire(Approval $approval): void
+    {
+        $this->close(Approval::query()->whereKey($approval->id)->pending()->get(), Approval::EXPIRED);
+    }
+
+    /**
+     * Respondido no terminal: o PostToolUse da mesma ferramenta, com a mesma
+     * entrada, chegou — o pedido igual ainda pendente não vale mais.
+     *
+     * @param  array<string, mixed>  $toolInput
+     */
+    public function resolveFromTerminal(Project $project, string $toolName, array $toolInput): void
+    {
+        $matches = Approval::query()->pending()->where('project_id', $project->id)->where('tool_name', $toolName)->get()
+            ->filter(fn (Approval $a) => ($a->payload['tool_input'] ?? null) == $toolInput);
+
+        $this->close($matches, Approval::CANCELLED);
+    }
+
+    /** O `claude` da sessão saiu: nada mais espera os pedidos dela. */
+    public function cancelForSession(AgentSession $session): void
+    {
+        $this->close(Approval::query()->pending()->where('agent_session_id', $session->id)->get(), Approval::CANCELLED);
+    }
+
+    /** @return array<string, mixed> o que a tela precisa pra mostrar o card */
+    public static function present(Approval $approval): array
+    {
+        $approval->loadMissing('project');
+
+        return [
+            'id' => $approval->id,
+            'kind' => $approval->kind,
+            'status' => $approval->status,
+            'tool_name' => $approval->tool_name,
+            'payload' => $approval->payload,
+            'project' => ['id' => $approval->project->id, 'name' => $approval->project->name],
+            'created_at' => $approval->created_at?->toIso8601String(),
+        ];
+    }
+
+    /** @param  iterable<Approval>  $approvals */
+    private function close(iterable $approvals, string $status): void
+    {
+        foreach ($approvals as $approval) {
+            $approval->update(['status' => $status]);
+            ApprovalUpdated::broadcastFor($approval);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $answer
+     * @return array<string, mixed>
+     */
+    private function hookOutput(Approval $approval, array $answer): array
+    {
+        $allow = ($answer['decision'] ?? 'allow') === 'allow';
+        $message = trim((string) ($answer['message'] ?? ''));
+        $toolInput = $approval->payload['tool_input'] ?? [];
+
+        return match ($approval->kind) {
+            'permission' => ['hookSpecificOutput' => [
+                'hookEventName' => 'PermissionRequest',
+                'decision' => $allow
+                    ? array_filter([
+                        'behavior' => 'allow',
+                        'updatedPermissions' => isset($answer['suggestion'], ($approval->payload['permission_suggestions'] ?? [])[$answer['suggestion']])
+                            ? [$approval->payload['permission_suggestions'][$answer['suggestion']]]
+                            : null,
+                    ])
+                    : ['behavior' => 'deny', 'message' => $message !== '' ? $message : 'O usuário negou pelo Cockpit.'],
+            ]],
+            'question' => ['hookSpecificOutput' => [
+                'hookEventName' => 'PreToolUse',
+                'permissionDecision' => 'allow',
+                'updatedInput' => [
+                    ...$toolInput,
+                    'answers' => array_map(fn ($a) => is_array($a) ? implode(', ', $a) : (string) $a, $answer['answers'] ?? []),
+                ],
+            ]],
+            'plan' => ['hookSpecificOutput' => $allow
+                ? ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'allow', 'updatedInput' => $toolInput]
+                : ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => $message !== '' ? $message : 'O usuário rejeitou o plano pelo Cockpit.']],
+        };
+    }
+}

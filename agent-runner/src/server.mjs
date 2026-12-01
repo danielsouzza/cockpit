@@ -17,6 +17,8 @@ import {
     stopSessionAndWait,
     claudeLoggedIn,
     onboardingDir,
+    sendKeys,
+    sessionScreen,
     seedDefaultConfig,
 } from "./ptyRegistry.mjs";
 
@@ -226,8 +228,27 @@ app.post("/sessions/:id/input", (req, res) => {
         return res.status(422).json({ message: "data is required." });
     }
 
-    writeToSession(req.params.id, data);
-    res.json({ ok: true });
+    // ok:false = sem processo (morreu ou nunca abriu) — quem digitou reabre.
+    res.json({ ok: writeToSession(req.params.id, data) });
+});
+
+// Assistente: ler a tela de um terminal e mandar teclas (menu, Esc, Enter).
+app.get("/sessions/:id/screen", (req, res) => {
+    const screen = sessionScreen(req.params.id);
+    res.json({ live: screen !== null, screen: screen ?? "" });
+});
+
+app.post("/sessions/:id/keys", async (req, res) => {
+    const { keys } = req.body ?? {};
+    if (!Array.isArray(keys) || keys.length === 0 || keys.length > 30) {
+        return res.status(422).json({ message: "keys: lista de 1 a 30 teclas." });
+    }
+    try {
+        const ok = await sendKeys(req.params.id, keys);
+        res.status(ok ? 200 : 404).json(ok ? { ok } : { message: "Terminal fechado." });
+    } catch (err) {
+        res.status(422).json({ message: err.message });
+    }
 });
 
 app.post("/paste-image", (req, res) => {

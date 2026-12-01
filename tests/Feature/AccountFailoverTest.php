@@ -1,6 +1,7 @@
 <?php
 
 use App\Domain\Agents\Accounts\UsageLimit;
+use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
 use App\Models\ClaudeAccount;
 use App\Models\Project;
@@ -8,6 +9,7 @@ use App\Models\Setting;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Queue;
 
 const LIMIT_MSG = "You've hit your 5-hour limit · resets 5:30pm (UTC)";
 
@@ -87,4 +89,22 @@ it('liga e desliga a troca automática em Configurações', function () {
 
 it('exige o token do Cockpit', function () {
     $this->postJson('/api/agent-sessions/'.$this->session->id.'/limit', ['message' => LIMIT_MSG])->assertUnauthorized();
+});
+
+it('avisa o assistente qual projeto bateu no limite e pra qual conta foi', function () {
+    Queue::fake([NotifyAssistant::class]);
+    Setting::put('claude.auto_switch', true);
+
+    reportLimit()->assertOk();
+
+    Queue::assertPushed(NotifyAssistant::class, fn ($job) => $job->agentSessionId === $this->session->id
+        && str_contains((string) $job->notice, 'Loja') && str_contains((string) $job->notice, 'Pessoal'));
+});
+
+it('sem conta livre, o aviso ao assistente diz que o projeto parou', function () {
+    Queue::fake([NotifyAssistant::class]);
+
+    reportLimit()->assertOk();
+
+    Queue::assertPushed(NotifyAssistant::class, fn ($job) => str_contains((string) $job->notice, 'parou'));
 });
