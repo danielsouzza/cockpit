@@ -49,6 +49,8 @@ class StoreProvisionRequest extends FormRequest
             'github_create' => ['boolean'],
             'github_owner' => ['nullable', 'string', 'max:100'],
             'github_private' => ['boolean'],
+            // Conta do GitHub escolhida no filtro de repos (clone).
+            'github_account' => ['nullable', 'integer', Rule::exists('integrations', 'id')->where('driver', 'github')],
             // Projeto não-Laravel: compose escolhido + entrada + variáveis.
             'compose_file' => ['nullable', 'string', 'max:120', 'regex:/^[\w.-]+\.ya?ml$/'],
             'web_service' => ['required_with:compose_file', 'nullable', 'string', 'max:63', 'regex:'.ComposeStack::SERVICE_NAME],

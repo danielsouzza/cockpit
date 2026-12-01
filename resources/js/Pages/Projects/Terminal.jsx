@@ -8,7 +8,7 @@ import { branchOptions, localName as toLocal } from '@/Components/workspace/bran
 import ContainerLogs from '@/Components/workspace/ContainerLogs';
 import EnvironmentPanel from '@/Components/workspace/EnvironmentPanel';
 import FrontPicker from '@/Components/workspace/FrontPicker';
-import AccountPicker from '@/Components/workspace/AccountPicker';
+import AccountPicker, { GitHubIcon } from '@/Components/workspace/AccountPicker';
 import ProjectActionsMenu from '@/Components/workspace/ProjectActionsMenu';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { getJson, xsrfHeader } from '@/lib/http';
@@ -517,7 +517,8 @@ function PullRequestDialog({ project, onClose }) {
             {ctx && !result && !ctx.existing && (
                 <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <p className="dialog-body" style={{ margin: 0 }}>
-                        <code>{ctx.repository}</code> · <code>{ctx.branch}</code> → base. Faz push da branch antes de abrir.
+                        <code>{ctx.repository}</code> · <code>{ctx.branch}</code> → base. Faz push da branch antes de abrir
+                        {ctx.account && <> (como <code>@{ctx.account}</code>)</>}.
                     </p>
 
                     {ctx.uncommitted > 0 && (
@@ -1021,6 +1022,8 @@ export default function Terminal({
     codeServerUrl,
     claudeAccounts = [],
     claudeAccount,
+    githubAccounts = [],
+    githubAccount,
 }) {
     const [agentSession, setAgentSession] = useState(initialAgentSession);
     // Troca de conta sobe outro `claude` na mesma sessão: remonta o terminal.
@@ -1286,6 +1289,14 @@ export default function Terminal({
                                                 {claudeAccount && claudeAccounts.length > 1 && (
                                                     <AccountPicker
                                                         project={project} accounts={claudeAccounts} current={claudeAccount}
+                                                        onSwitched={() => { setTerminalState('connecting'); setReconnect((n) => n + 1); }}
+                                                    />
+                                                )}
+                                                {githubAccount && githubAccounts.length > 1 && (
+                                                    <AccountPicker
+                                                        project={project} accounts={githubAccounts} current={githubAccount}
+                                                        endpoint="projects.github-account" reloadKey="githubAccount"
+                                                        title="Conta do GitHub neste projeto (gh, PR)" primaryLabel="Padrão" icon={GitHubIcon}
                                                         onSwitched={() => { setTerminalState('connecting'); setReconnect((n) => n + 1); }}
                                                     />
                                                 )}

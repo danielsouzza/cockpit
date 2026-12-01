@@ -2,7 +2,7 @@
 
 namespace App\Domain\Projects\Services;
 
-use App\Models\Integration;
+use App\Domain\Integrations\Services\GitHubClient;
 use App\Models\Project;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
@@ -12,8 +12,8 @@ use RuntimeException;
 
 /**
  * Botão "Gerar PR" da página do projeto/instância — push da branch atual
- * + PR no GitHub + reviewers, sem passar pelo editor. Usa o token de
- * Integrações → GitHub (o mesmo que o code-server usa).
+ * + PR no GitHub + reviewers, sem passar pelo editor. Usa a conta do
+ * GitHub do projeto (Integrações → GitHub; sem conta fixa, a padrão).
  *
  * Push vai por HTTPS com o token, não pelo `origin` (que é SSH): a chave
  * SSH do host só está montada no agent-runner/code-server, não no `app`.
@@ -24,6 +24,8 @@ class PullRequestService
 {
     private const API = 'https://api.github.com';
 
+    public function __construct(private GitHubClient $github) {}
+
     /**
      * Tudo que o diálogo precisa pra abrir já preenchido.
      *
@@ -31,19 +33,29 @@ class PullRequestService
      */
     public function context(Project $project): array
     {
-        $token = $this->token();
+        $token = $this->token($project);
         [$owner, $repo] = $this->repository($project);
         $branch = $this->currentBranch($project);
 
         $repoResponse = $this->api($token)->get(self::API."/repos/{$owner}/{$repo}");
         if ($repoResponse->status() === 404 || $repoResponse->status() === 403) {
             // GitHub responde 404 (não 403) pra repo privado que o token
-            // não enxerga — caso típico: token fine-grained sem esse repo
-            // selecionado, ou de outro dono (org) sem aprovação.
-            throw new RuntimeException(
-                "O token do GitHub não tem acesso a {$owner}/{$repo}.\n".
-                'Token fine-grained: inclua esse repo (Resource owner certo) com Contents e Pull requests em Read and write. '.
-                'Ou troque por um token clássico com escopo repo em Integrações.'
+            // não enxerga. Com várias contas, outra pode enxergar: espaço
+            // sem conta fixa passa a usar ela; com conta fixa, só avisa.
+            $other = $this->github->accountForRepository("{$owner}/{$repo}");
+            $current = $project->githubAccount();
+
+            if ($other && ! $other->is($current) && $project->github_integration_id === null) {
+                $project->update(['github_integration_id' => $other->id]);
+
+                return $this->context($project->fresh());
+            }
+
+            throw new RuntimeException($other && ! $other->is($current)
+                ? "A conta @{$current?->external_user_id} deste espaço não tem acesso a {$owner}/{$repo}; @{$other->external_user_id} tem. Troque a conta do GitHub no terminal do espaço."
+                : "O token do GitHub não tem acesso a {$owner}/{$repo}.\n".
+                    'Token fine-grained: inclua esse repo (Resource owner certo) com Contents e Pull requests em Read and write. '.
+                    'Ou troque por um token clássico com escopo repo em Integrações.'
             );
         }
         $repoInfo = $repoResponse->throw()->json();
@@ -81,6 +93,8 @@ class PullRequestService
 
         return [
             'repository' => "{$owner}/{$repo}",
+            // Conta do GitHub com que o PR sai (o diálogo mostra "como @login").
+            'account' => $me,
             'branch' => $branch,
             'defaultBase' => $defaultBase,
             'bases' => $bases,
@@ -111,7 +125,7 @@ class PullRequestService
      */
     public function create(Project $project, string $title, ?string $body, string $base, array $reviewers, bool $draft): array
     {
-        $token = $this->token();
+        $token = $this->token($project);
         [$owner, $repo] = $this->repository($project);
         $branch = $this->currentBranch($project);
 
@@ -169,15 +183,15 @@ class PullRequestService
         $this->git($project, ['branch', "--set-upstream-to=origin/{$branch}", $branch]);
     }
 
-    private function token(): string
+    private function token(Project $project): string
     {
-        $integration = Integration::where('driver', 'github')->first();
+        $account = $project->githubAccount();
 
-        if (! $integration) {
+        if (! $account) {
             throw new RuntimeException('GitHub não conectado — conecte em Integrações.');
         }
 
-        return $integration->credentials;
+        return $account->credentials;
     }
 
     /**
@@ -187,12 +201,15 @@ class PullRequestService
     {
         $url = trim($this->git($project, ['remote', 'get-url', 'origin'])->output());
 
-        // git@github.com:owner/repo(.git) | https://github.com/owner/repo(.git) | ssh://git@github.com/owner/repo
-        if (! preg_match('~github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$~', $url, $m)) {
+        // git@github.com:owner/repo(.git) | https://github.com/owner/repo(.git) |
+        // ssh://git@github.com/owner/repo | alias do ~/.ssh/config (git@github.com-trabalho:owner/repo)
+        $parsed = str_contains($url, 'github.com') ? GitHubClient::parse($url) : null;
+
+        if (! $parsed) {
             throw new RuntimeException("Remote origin não é do GitHub: {$url}");
         }
 
-        return [$m[1], $m[2]];
+        return $parsed;
     }
 
     private function currentBranch(Project $project): string

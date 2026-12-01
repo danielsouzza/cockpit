@@ -8,6 +8,8 @@ use App\Domain\Projects\Services\ProjectOnboardingService;
 use App\Domain\Projects\Setup\SetupSession;
 use App\Domain\Services\ServiceDatabases;
 use App\Domain\Services\ServiceManager;
+use App\Models\Integration;
+use App\Models\Project;
 use App\Models\ProjectProvision;
 use App\Models\Service;
 use App\Models\ServiceDatabase;
@@ -75,7 +77,7 @@ class ProjectProvisioner
             } else {
                 $run->step("Clonando {$provision->repository}");
                 $createdDir = true;
-                $this->clone($run, $provision->repository, $provision->branch, $path);
+                $cloneAccount = $this->clone($run, $provision, $path);
                 $frontend = LaravelStack::hasFrontend($path);
             }
 
@@ -193,9 +195,12 @@ class ProjectProvisioner
                 $this->services->link($project, $service, $database);
             }
 
+            // Clone: o projeto fica com a conta do GitHub que enxerga o repo.
+            $this->pinGitHubAccount($project, $cloneAccount ?? null);
+
             if ($provision->source === 'template' && $provision->option('github.create')) {
                 $run->step('Repositório no GitHub');
-                $this->publishToGitHub($run, $path, $provision);
+                $this->publishToGitHub($run, $path, $provision, $project);
             }
 
             if ($claude) {
@@ -239,6 +244,11 @@ class ProjectProvisioner
         $github = $provision->option('github.create')
             ? ['owner' => $provision->option('github.owner'), 'private' => (bool) $provision->option('github.private', true)]
             : null;
+        // O Claude cria o repo com `gh` — o GH_TOKEN da sessão tem de ser da
+        // conta dona do owner. Falha aqui (rede, token) só deixa a padrão.
+        if ($github && $github['owner']) {
+            $this->pinGitHubAccount($project, rescue(fn () => $this->github->accountForOwner($github['owner']), null));
+        }
         $this->setup->create($project, (string) $provision->option('prompt'), $services, $github);
 
         $run->info("\n✓ Pronto — o Claude está criando o projeto no terminal do espaço.");
@@ -284,18 +294,65 @@ class ProjectProvisioner
 
     /**
      * Repo do GitHub: clona por HTTPS com o token (o `app` não tem a
-     * chave SSH do host) e deixa o origin em SSH — o padrão dos outros
-     * projetos, que agent-runner/code-server usam com a chave montada.
+     * chave SSH do host) e acerta o origin (ver originFor).
+     *
+     * @return Integration|null conta do GitHub usada (ver cloneAccount)
      */
-    private function clone(ProvisionRun $run, string $repository, ?string $branch, string $path): void
+    private function clone(ProvisionRun $run, ProjectProvision $provision, string $path): ?Integration
     {
-        [$url, $env] = $this->github->cloneSpec($repository);
+        $repository = $provision->repository;
+        $branch = $provision->branch;
+        $parsed = GitHubClient::parse($repository);
+        $account = $this->cloneAccount($provision);
+        [$url, $env] = $this->github->using($account)->cloneSpec($repository);
 
         $run->run(array_values(array_filter(['git', 'clone', $branch ? '--branch' : null, $branch, $url, $path])), timeout: 900, env: $env);
 
-        if ($parsed = GitHubClient::parse($repository)) {
-            $run->run(['git', '-C', $path, 'remote', 'set-url', 'origin', "git@github.com:{$parsed[0]}/{$parsed[1]}.git"]);
+        if ($parsed) {
+            $run->run(['git', '-C', $path, 'remote', 'set-url', 'origin', self::originFor($repository, $account)]);
         }
+
+        return $account;
+    }
+
+    /**
+     * Conta do GitHub do clone: a escolhida no filtro de repos do Novo
+     * espaço; sem escolha, a que enxerga o repo (padrão primeiro).
+     */
+    public function cloneAccount(ProjectProvision $provision): ?Integration
+    {
+        $chosen = $provision->option('github.account');
+
+        if ($chosen && ($account = Integration::query()->github()->find($chosen))) {
+            return $account;
+        }
+
+        $parsed = GitHubClient::parse((string) $provision->repository);
+
+        return $parsed ? rescue(fn () => $this->github->accountForRepository("{$parsed[0]}/{$parsed[1]}"), null) : null;
+    }
+
+    /**
+     * `origin` de um repo do GitHub clonado/criado pelo Cockpit:
+     * - URL SSH que o usuário deu (com alias do ~/.ssh/config ou não) fica
+     *   como veio — é assim que ele escolhe a chave de cada conta;
+     * - conta padrão (ou nenhuma): git@github.com, a chave SSH do host;
+     * - outra conta: https — o `claude` do espaço autentica pelo token da
+     *   conta do projeto (helper de credencial, ver agent-runner cleanEnv).
+     */
+    public static function originFor(string $repository, ?Integration $account): string
+    {
+        $repository = trim($repository);
+
+        if (preg_match('~^(ssh://|[\w.-]+@[\w.-]+:)~', $repository)) {
+            return $repository;
+        }
+
+        [$owner, $repo] = GitHubClient::parse($repository);
+
+        return $account && ! $account->is(Integration::defaultGitHub())
+            ? "https://github.com/{$owner}/{$repo}.git"
+            : "git@github.com:{$owner}/{$repo}.git";
     }
 
     private function initialCommit(ProvisionRun $run, string $path, string $template): void
@@ -314,20 +371,33 @@ class ProjectProvisioner
      * Opcional e no fim: falhar aqui não desfaz o projeto (já funciona
      * local), só avisa.
      */
-    private function publishToGitHub(ProvisionRun $run, string $path, ProjectProvision $provision): void
+    private function publishToGitHub(ProvisionRun $run, string $path, ProjectProvision $provision, Project $project): void
     {
         try {
             $owner = $provision->option('github.owner') ?: $this->github->owners()[0];
-            $repo = $this->github->createRepository($owner, $provision->slug, (bool) $provision->option('github.private', true), $provision->name);
+            // Várias contas: cria e faz push pela conta dona do owner.
+            $account = $this->github->accountForOwner($owner);
+            $github = $this->github->using($account);
+            $repo = $github->createRepository($owner, $provision->slug, (bool) $provision->option('github.private', true), $provision->name);
             $run->info("Criado {$repo['full_name']}");
+            $this->pinGitHubAccount($project, $account);
 
-            $env = [...$this->gitEnv(), ...$this->github->gitAuthEnv()];
+            $env = [...$this->gitEnv(), ...$github->gitAuthEnv()];
             $run->run(['git', '-C', $path, 'push', "https://github.com/{$repo['full_name']}.git", 'HEAD:refs/heads/main'], timeout: 300, env: $env);
-            $run->run(['git', '-C', $path, 'remote', 'add', 'origin', $repo['ssh_url']]);
+            // Mesma regra do clone: conta padrão por SSH, outra conta por https.
+            $run->run(['git', '-C', $path, 'remote', 'add', 'origin', self::originFor($repo['full_name'], $account)]);
             $run->run(['git', '-C', $path, 'update-ref', 'refs/remotes/origin/main', 'HEAD']);
             $run->run(['git', '-C', $path, 'branch', '--set-upstream-to=origin/main', 'main']);
         } catch (Throwable $e) {
             $run->info('⚠ GitHub: '.$e->getMessage().' — projeto local criado normalmente.');
+        }
+    }
+
+    /** Fixa a conta do GitHub no projeto só quando não é a padrão (null já segue a padrão). */
+    private function pinGitHubAccount(Project $project, ?Integration $account): void
+    {
+        if ($account && ! $account->is(Integration::defaultGitHub())) {
+            $project->update(['github_integration_id' => $account->id]);
         }
     }
 

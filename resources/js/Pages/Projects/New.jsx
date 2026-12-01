@@ -104,18 +104,46 @@ function TemplatePicker({ templates, value, onChange }) {
     );
 }
 
-function RepoPicker({ connected, value, onPick, branch, onBranch, error }) {
-    const [repos, setRepos] = useState(null);
+const ACCOUNT_KEY = 'cockpit.newProject.githubAccount';
+
+// Conta do filtro guardada por navegador; inválida/ausente → a padrão.
+function initialAccount(accounts) {
+    let saved = null;
+    try {
+        saved = window.localStorage.getItem(ACCOUNT_KEY);
+    } catch {
+        // sem storage (aba privada, bloqueado): segue com a padrão
+    }
+    if (saved === 'all') return 'all';
+    const found = accounts.find((a) => String(a.id) === saved);
+    return (found ?? accounts.find((a) => a.is_default) ?? accounts[0])?.id ?? 'all';
+}
+
+function RepoPicker({ connected, accounts = [], value, onPick, branch, onBranch, error }) {
+    const multi = accounts.length > 1;
+    const [account, setAccount] = useState(() => (multi ? initialAccount(accounts) : 'all'));
+    const [cache, setCache] = useState({}); // conta → repos
     const [loadError, setLoadError] = useState(null);
     const [query, setQuery] = useState('');
     const [branches, setBranches] = useState([]);
+    const repos = cache[account] ?? null;
 
     useEffect(() => {
-        if (!connected) return;
-        getJson(route('github.repositories'))
-            .then((data) => setRepos(data.repositories))
+        if (!connected || cache[account]) return;
+        setLoadError(null);
+        getJson(route('github.repositories', account === 'all' ? {} : { account }))
+            .then((data) => setCache((c) => ({ ...c, [account]: data.repositories })))
             .catch((e) => setLoadError(e.message || 'Falha ao listar repositórios.'));
-    }, [connected]);
+    }, [connected, account]);
+
+    const chooseAccount = (id) => {
+        setAccount(id);
+        try {
+            window.localStorage.setItem(ACCOUNT_KEY, String(id));
+        } catch {
+            // sem storage: o filtro só não fica lembrado
+        }
+    };
 
     useEffect(() => {
         setBranches([]);
@@ -139,6 +167,16 @@ function RepoPicker({ connected, value, onPick, branch, onBranch, error }) {
             {connected && (
                 <div className="field">
                     <label>Seus repositórios</label>
+                    {multi && (
+                        <div className="segmented" role="tablist" style={{ alignSelf: 'flex-start', marginBottom: '6px' }}>
+                            {accounts.map((a) => (
+                                <button key={a.id} type="button" className="segmented-item" data-active={account === a.id} onClick={() => chooseAccount(a.id)}>
+                                    @{a.login}
+                                </button>
+                            ))}
+                            <button type="button" className="segmented-item" data-active={account === 'all'} onClick={() => chooseAccount('all')}>Todas</button>
+                        </div>
+                    )}
                     <input className="input" placeholder="Buscar nos seus repositórios…" value={query} onChange={(e) => setQuery(e.target.value)} />
                     {loadError && <FieldError message={loadError} />}
                     <div className="list-picker">
@@ -149,11 +187,12 @@ function RepoPicker({ connected, value, onPick, branch, onBranch, error }) {
                                 type="button"
                                 className="list-picker-item"
                                 data-active={value === repo.full_name}
-                                onClick={() => onPick(repo.full_name, repo.default_branch)}
+                                onClick={() => onPick(repo.full_name, repo.default_branch, multi ? (account === 'all' ? repo.account_id : account) : null)}
                             >
                                 <span className="row" style={{ fontSize: '13.5px' }}>
                                     <span className="truncate-1">{repo.full_name}</span>
                                     {repo.private && <span className="tag tag-neutral" style={{ padding: '1px 6px' }}>privado</span>}
+                                    {multi && account === 'all' && repo.account && <span className="tag tag-neutral" style={{ padding: '1px 6px' }}>@{repo.account}</span>}
                                 </span>
                                 {repo.description && <span className="muted truncate-1" style={{ fontSize: '12px' }}>{repo.description}</span>}
                             </button>
@@ -476,7 +515,7 @@ function ServiceSelect({ label, options = [], value, onChange, error }) {
     );
 }
 
-export default function New({ templates, projectsDir, githubConnected, recent, services = {} }) {
+export default function New({ templates, projectsDir, githubConnected, githubAccounts = [], recent, services = {} }) {
     const databases = databaseOptions(services);
     const { data, setData, post, processing, errors } = useForm({
         source: 'github',
@@ -489,6 +528,7 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
         redis: services.cache?.[0] ? String(services.cache[0].id) : '',
         mail: services.mail?.[0] ? String(services.mail[0].id) : '',
         migrate: true,
+        github_account: null, // conta do filtro de repos (null = a que enxerga o repo)
         github_create: false,
         github_owner: '',
         github_private: true,
@@ -560,11 +600,13 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
         if (withErrors.length) setOpenSections((current) => [...new Set([...current, ...withErrors])]);
     }, [errors]);
 
-    function pickRepo(fullName, defaultBranch) {
+    // account: conta do GitHub de onde o repo foi escolhido; digitado à mão = null.
+    function pickRepo(fullName, defaultBranch, account = null) {
         const repoName = lastRepoName(fullName);
         setData((current) => ({
             ...current,
             repository: fullName,
+            github_account: account,
             branch: defaultBranch ?? current.branch,
             name: !current.name || current.name === lastRepoName(current.repository) ? repoName : current.name,
         }));
@@ -649,6 +691,7 @@ export default function New({ templates, projectsDir, githubConnected, recent, s
                             ) : (
                                 <RepoPicker
                                     connected={githubConnected}
+                                    accounts={githubAccounts}
                                     value={data.repository}
                                     onPick={pickRepo}
                                     branch={data.branch}

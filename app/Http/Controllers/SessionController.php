@@ -66,6 +66,19 @@ class SessionController extends Controller
                 'fixed_id' => $project->claude_account_id,
                 'effective_id' => $project->claudeAccount()->id,
                 'session_id' => $project->agentSessions()->latest('id')->value('claude_account_id'),
+                'inherited' => $project->claude_account_id === null && $project->parent?->claude_account_id !== null,
+            ],
+            // Conta do GitHub (GH_TOKEN e git https do `claude`, PR pela tela).
+            'githubAccounts' => fn () => Integration::query()->github()->get()->map(fn (Integration $a) => [
+                'id' => $a->id,
+                'name' => '@'.$a->external_user_id,
+                'is_primary' => $a->id === Integration::defaultGitHub()?->id,
+            ])->values(),
+            'githubAccount' => fn () => [
+                'fixed_id' => $project->github_integration_id,
+                'effective_id' => $project->githubAccount()?->id,
+                // Instância sem conta própria usando a do projeto principal.
+                'inherited' => $project->github_integration_id === null && $project->parent?->github_integration_id !== null,
             ],
             'agentRunnerWsUrl' => config('cockpit.agent_runner_ws_url'),
             'hookToken' => config('cockpit.hook_token'),

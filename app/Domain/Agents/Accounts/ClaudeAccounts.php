@@ -122,8 +122,8 @@ class ClaudeAccounts
         }
     }
 
-    /** @return array<int, string> */
-    private function liveSessions(): array
+    /** @return array<int, string> ids das sessões com `claude` vivo no agent-runner */
+    public function liveSessions(): array
     {
         try {
             return array_map('strval', $this->runner()->get('/sessions')->json('live', []));

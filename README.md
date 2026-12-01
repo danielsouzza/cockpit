@@ -66,6 +66,26 @@ command and open `http://cockpit.localhost`.
   create GitHub pull requests from the workspace. The GitHub token is
   also given to Claude as `GH_TOKEN`, and the `gh` CLI is installed, so
   you can ask Claude to create a repository and push, or open a PR.
+  You can connect several GitHub accounts (personal and work, for
+  example). See [Several GitHub accounts](#several-github-accounts).
+
+### Several GitHub accounts
+
+- Each project uses one account: the one you pick in its terminal, or
+  the default. When you connect a second account, projects whose
+  `origin` only that account can see switch to it automatically.
+- Inside the project's terminal, the account's token is `GH_TOKEN` for
+  `gh` and the credential for `git` over HTTPS. `git` over SSH still
+  uses your host's SSH keys, so per-account SSH needs host aliases in
+  `~/.ssh/config` (`git@github.com-work:org/repo`). Repos that Cockpit
+  clones or creates for a non-default account get an HTTPS `origin`.
+- The embedded editor is one process for every folder, so it always
+  uses the default account.
+- Commit author comes from your `~/.gitconfig`. To commit as a
+  different person per account, set `user.email` in the repo or use
+  `includeIf` (paths are the same inside the containers).
+- The per-project account is a convenience, not a security boundary:
+  agent-runner has the Docker socket and `~/.cockpit`.
 
 ## Requirements
 
