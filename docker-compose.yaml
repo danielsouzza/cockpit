@@ -98,7 +98,10 @@ services:
                             # calls (src/mcp/backendApi.mjs), not the shell
                             # feature anymore (that's plain bash now)
       - ${COCKPIT_HOST_HOME}/.claude:${COCKPIT_HOST_HOME}/.claude
-      - ${COCKPIT_HOST_HOME}/.claude.json:${COCKPIT_HOST_HOME}/.claude.json
+                            # ~/.claude.json do host NÃO é montado: o Claude do host
+                            # o regrava trocando o arquivo, e o bind de arquivo fica
+                            # preso ao inode antigo (vira "?????????" aqui). O `claude`
+                            # daqui usa CLAUDE_CONFIG_DIR=~/.claude (ptyRegistry).
       - ${COCKPIT_HOST_HOME}/.cockpit:${COCKPIT_HOST_HOME}/.cockpit
       - ${COCKPIT_HOST_HOME}/.gitconfig:${COCKPIT_HOST_HOME}/.gitconfig # sem isso, git dentro
                             # do Terminal puro/claude não tem user.name/email
