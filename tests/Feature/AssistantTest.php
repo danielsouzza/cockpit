@@ -307,6 +307,16 @@ describe('voz', function () {
         $this->postJson('/assistant/start')->assertOk()->assertJson(['native_voice' => $native]);
     })->with([true, false]);
 
+    it('start passa o endereço do ditado pelo reconhecimento do Claude, do terminal do assistente', function () {
+        config(['cockpit.agent_runner_ws_url' => 'ws://runner-ws']);
+        Http::fake(['runner/*' => Http::response(['status' => 'already_running', 'ok' => true, 'native' => false])]);
+
+        $response = $this->postJson('/assistant/start')->assertOk();
+
+        $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
+        expect($response->json('dictate_url'))->toBe("ws://runner-ws/ws/dictate/{$assistant->id}?token=".config('cockpit.hook_token'));
+    });
+
     it('agent-runner sem resposta: ditado do navegador', function () {
         Http::fake([
             'runner/voice/status' => Http::response('', 500),

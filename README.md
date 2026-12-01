@@ -55,7 +55,9 @@ command and open `http://cockpit.localhost`.
   bar and you can have several isolated sessions, for example admin and
   customer at the same time.
 - **Voice assistant (optional).** Turn on the microphone in the top
-  bar, hold Ctrl+Space and talk. The assistant is a Claude
+  bar, hold Ctrl+Space (or the microphone) and talk; release to send.
+  Or click the microphone to dictate without holding, then send (Enter)
+  or cancel (Esc). The assistant is a Claude
   Code session of its own that knows every project: it sends your
   instruction to the right project's Claude and tells you, out loud,
   when that project finishes or needs you. It never edits code itself.

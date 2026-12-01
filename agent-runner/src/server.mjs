@@ -5,6 +5,7 @@ import { WebSocketServer } from "ws";
 import { loadToken } from "./token.mjs";
 import { accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
 import { attachPage, attachPreview, sendPreviewCommand } from "./previewBridge.mjs";
+import { attachDictation, readAccessToken } from "./dictate.mjs";
 import {
     spawnSession,
     attachClient,
@@ -17,6 +18,8 @@ import {
     claudeLoggedIn,
     onboardingDir,
     seedDefaultConfig,
+    getSession,
+    claudeConfigDir,
 } from "./ptyRegistry.mjs";
 
 const PORT = process.env.COCKPIT_AGENT_RUNNER_PORT ?? 8090;
@@ -273,6 +276,17 @@ server.on("upgrade", (req, socket, head) => {
                 if (msg.type === "resize") resizeSession(agentSessionId, msg.cols, msg.rows);
             });
         });
+        return;
+    }
+
+    // Ditado do dock pelo reconhecimento do Claude (dictate.mjs), com o
+    // login da conta do terminal do assistente.
+    const dictateMatch = url.pathname.match(/^\/ws\/dictate\/(\d+)$/);
+    if (dictateMatch) {
+        const configDir = getSession(dictateMatch[1])?.configDir ?? claudeConfigDir(null);
+        wss.handleUpgrade(req, socket, head, (ws) =>
+            attachDictation(ws, { token: readAccessToken(configDir), language: url.searchParams.get("language") || "pt" }),
+        );
         return;
     }
 
