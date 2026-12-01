@@ -83,6 +83,10 @@ services:
       # directly. Inherited by every `claude` process this spawns, so
       # scripts/cockpit-hook.php picks it up too. See that file.
       COCKPIT_URL: http://app/api/agent-events
+      # ~/.ssh/config do macOS costuma ter `UseKeychain`, que o ssh do
+      # Linux não conhece e recusa ("Bad configuration option"). Opção
+      # da linha de comando é lida antes do arquivo, então isso basta.
+      GIT_SSH_COMMAND: ssh -o IgnoreUnknown=UseKeychain
     volumes:
       - ./agent-runner:/app:ro # idem: fonte do agent-runner/MCP só leitura
       - /app/node_modules # anonymous volume: shadows the bind mount above so the
@@ -141,6 +145,8 @@ services:
   code-server:
     image: codercom/code-server:latest
     user: "${COCKPIT_UID:-1000}:${COCKPIT_GID:-1000}"
+    environment:
+      GIT_SSH_COMMAND: ssh -o IgnoreUnknown=UseKeychain # ver agent-runner
     # Entrypoint embrulhado só pra exportar GITHUB_TOKEN do arquivo que
     # Integrações → GitHub grava (ver GitHubEditorAuthService) — o
     # code-server usa essa env como sessão do login "github" do VS Code
