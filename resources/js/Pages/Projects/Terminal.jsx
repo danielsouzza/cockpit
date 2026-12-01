@@ -652,6 +652,12 @@ function PreviewPanel({ project, actions }) {
     const [urls, setUrls] = useState(() => loadPreviewUrls(project));
     const [srcs, setSrcs] = useState(urls);
     const frames = useRef({});
+    // Voltar/avançar com histórico próprio por aba (das URLs que o iframe
+    // avisa): `history.back()` dentro do iframe mexe no histórico conjunto
+    // da página — com várias abas montadas e iframe remontado a cada
+    // navegação pela barra, não voltava (ou voltava a aba errada).
+    const navHistory = useRef({});
+    const [, setHistoryVersion] = useState(0);
 
     useEffect(() => {
         try {
@@ -665,7 +671,20 @@ function PreviewPanel({ project, actions }) {
         const onMessage = (e) => {
             if (e.data?.cockpit !== 'nav' || typeof e.data.url !== 'string') return;
             const id = Object.keys(frames.current).find((k) => frames.current[k]?.contentWindow === e.source);
-            if (id) setUrls((current) => (current[id] === e.data.url ? current : { ...current, [id]: e.data.url }));
+            if (!id) return;
+            const url = e.data.url;
+            const h = (navHistory.current[id] ??= { stack: [], index: -1, stepping: false });
+            if (h.stack[h.index] !== url) {
+                if (h.stepping) {
+                    h.stack[h.index] = url; // redirecionou depois do voltar/avançar
+                } else {
+                    h.stack = [...h.stack.slice(0, h.index + 1), url];
+                    h.index = h.stack.length - 1;
+                }
+                setHistoryVersion((v) => v + 1);
+            }
+            h.stepping = false;
+            setUrls((current) => (current[id] === url ? current : { ...current, [id]: url }));
         };
         window.addEventListener('message', onMessage);
         return () => window.removeEventListener('message', onMessage);
@@ -711,6 +730,7 @@ function PreviewPanel({ project, actions }) {
     const closeSession = (id) => {
         setSessions((current) => current.filter((session) => session.id !== id));
         setUrls(({ [id]: _, ...rest }) => rest);
+        delete navHistory.current[id];
         setSrcs(({ [id]: _, ...rest }) => rest);
         if (active === id) setActive('default');
     };
@@ -734,7 +754,19 @@ function PreviewPanel({ project, actions }) {
         load(/^https?:\/\//i.test(value) ? value : activeTab.url + (value.startsWith('/') ? value : `/${value}`));
     };
 
-    const step = (dir) => frames.current[activeTab.id]?.contentWindow?.postMessage({ cockpit: dir }, '*');
+    const activeHistory = navHistory.current[activeTab.id];
+    const canBack = (activeHistory?.index ?? 0) > 0;
+    const canForward = !!activeHistory && activeHistory.index < activeHistory.stack.length - 1;
+
+    const step = (delta) => {
+        const h = navHistory.current[activeTab.id];
+        const url = h?.stack[h.index + delta];
+        if (!url) return;
+        h.index += delta;
+        h.stepping = true;
+        setHistoryVersion((v) => v + 1);
+        load(url);
+    };
 
     return (
         <>
@@ -794,8 +826,8 @@ function PreviewPanel({ project, actions }) {
             </div>
 
             <div className="preview-bar">
-                <button type="button" className="btn btn-ghost btn-ghost-muted btn-xs" onClick={() => step('back')} title="Voltar">←</button>
-                <button type="button" className="btn btn-ghost btn-ghost-muted btn-xs" onClick={() => step('forward')} title="Avançar">→</button>
+                <button type="button" className="btn btn-ghost btn-ghost-muted btn-xs" onClick={() => step(-1)} disabled={!canBack} title="Voltar">←</button>
+                <button type="button" className="btn btn-ghost btn-ghost-muted btn-xs" onClick={() => step(1)} disabled={!canForward} title="Avançar">→</button>
                 <button type="button" className="btn btn-ghost btn-ghost-muted btn-xs" onClick={reload} title="Recarregar">⟳</button>
                 <input
                     key={`${activeTab.id}-${currentUrl}`}

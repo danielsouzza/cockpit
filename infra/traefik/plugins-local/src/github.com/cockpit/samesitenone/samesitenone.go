@@ -59,7 +59,7 @@ func (m *Middleware) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	if req.Method == http.MethodGet && req.Header.Get("Sec-Fetch-Dest") == "iframe" {
+	if req.Method == http.MethodGet && framed(req) {
 		// Sem compressão pra conseguir mexer no HTML; resto passa direto.
 		// Sem cache condicional: um 304 reusaria HTML guardado sem o script.
 		req.Header.Del("Accept-Encoding")
@@ -73,6 +73,16 @@ func (m *Middleware) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 
 	m.next.ServeHTTP(&writer{rw: rw}, req)
+}
+
+// framed: navegação que pode estar no iframe. Com service worker (PWA) no
+// app, a página chega pelo fetch() do SW: Dest vira "empty" (Mode segue
+// "navigate") — sem isso o script não ia e voltar/avançar/URL paravam.
+// Pode ser aba normal também; o FrameScript sai sozinho fora de iframe.
+func framed(req *http.Request) bool {
+	dest := req.Header.Get("Sec-Fetch-Dest")
+
+	return dest == "iframe" || (dest == "empty" && req.Header.Get("Sec-Fetch-Mode") == "navigate")
 }
 
 // FrameScript roda só quando a página está num iframe (o preview).
