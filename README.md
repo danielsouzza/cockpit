@@ -62,6 +62,15 @@ command and open `http://cockpit.localhost`.
   Voice output uses ElevenLabs if you connect it under Integrations,
   otherwise the browser's own voice. Speech recognition needs Chrome or
   Edge. See [app/Domain/Assistant/README.md](app/Domain/Assistant/README.md).
+- **Installable app.** In Chrome or Edge (Linux, Windows, macOS), the
+  install button in the top bar (or the browser's own install icon)
+  turns Cockpit into an app with its own window and icon.
+  `http://cockpit.localhost` already counts as a secure origin, so no
+  HTTPS is needed. On macOS Safari, use File > Add to Dock. The app icon
+  shows how many notifications are unread. With notifications turned on
+  (bell menu), clicking one focuses the app and opens the project. When
+  the containers are down, the app shows a page with the command to
+  start them and reloads by itself once they are back.
 - **Integrations.** ClickUp boards as a task list per project. You can
   create GitHub pull requests from the workspace. The GitHub token is
   also given to Claude as `GH_TOKEN`, and the `gh` CLI is installed, so

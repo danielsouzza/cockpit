@@ -3,6 +3,7 @@ import { STATUS_LABEL, applySessionUpdate, findFolder } from '@/Components/sideb
 import * as Popover from '@radix-ui/react-popover';
 import { router } from '@inertiajs/react';
 import { getJson, xsrfHeader } from '@/lib/http';
+import { notify, onNotificationOpen } from '@/pwa';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { clearNotifications, markAllRead, markRead, pushNotification, useNotifications } from './store';
 
@@ -85,16 +86,12 @@ export function useAgentFeed(initialSpaces, currentId) {
             setToasts((t) => [n, ...t].slice(0, 4));
             window.setTimeout(() => dismissToast(n.id), 9000);
 
-            if (n.fresh && 'Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
-                const native = new Notification(`${spaceName} · ${where}`, {
+            if (n.fresh && document.visibilityState !== 'visible') {
+                notify(`${spaceName} · ${where}`, {
                     body: `Agente ${NOTIFY[status]}${n.summary ? ` — ${n.summary}` : ''}`,
                     tag: `cockpit-${event.project_id}`,
+                    data: { id: n.id, projectId: n.projectId, url: route('projects.show', n.projectId) },
                 });
-                native.onclick = () => {
-                    window.focus();
-                    go(n);
-                    native.close();
-                };
             }
         };
 
@@ -118,7 +115,10 @@ export function useAgentFeed(initialSpaces, currentId) {
 
         channel.listen('.agent-session.updated', onUpdated);
         channel.listen('.claude-account.limited', onLimited);
+        // Clicou na notificação do sistema: abre o projeto e marca como lida.
+        const offOpen = onNotificationOpen((data) => data.projectId && go({ id: data.id, projectId: data.projectId }));
         return () => {
+            offOpen();
             channel.stopListening('.agent-session.updated', onUpdated);
             channel.stopListening('.claude-account.limited', onLimited);
         };
