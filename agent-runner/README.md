@@ -32,7 +32,7 @@ entre host e container só porque o caminho existe nos dois.
 docker compose up -d --build agent-runner   # ou só `docker compose up -d`, sobe junto
 ```
 
-`restart: unless-stopped` no compose — não precisa lembrar de manter
+`restart: always` no compose — não precisa lembrar de manter
 vivo, sobrevive reboot. Pra debugar fora do Docker (mais lento pra
 iterar em algumas coisas, mais rápido pra outras):
 

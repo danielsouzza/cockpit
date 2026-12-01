@@ -10,7 +10,7 @@ services:
   traefik:
     image: traefik:v3.7
     container_name: traefik
-    restart: unless-stopped
+    restart: always
     environment:
       - DOCKER_API_VERSION=1.44
     command:

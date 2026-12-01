@@ -40,7 +40,7 @@ services:
       # listens on 8080.
       REVERB_PORT: 8080
       COCKPIT_AGENT_RUNNER_URL: http://agent-runner:8090
-    restart: unless-stopped
+    restart: always
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.cockpit.rule=Host(`cockpit.localhost`)"
@@ -59,7 +59,7 @@ services:
     ports:
       - "127.0.0.1:5175:5175"
     command: ["npm", "run", "dev"]
-    restart: unless-stopped
+    restart: always
 
   agent-runner:
     build:
@@ -127,7 +127,7 @@ services:
                                                      # no translation
     ports:
       - "127.0.0.1:8090:8090"
-    restart: unless-stopped
+    restart: always
 
   # Fase 7 — editor embutido (VS Code no navegador). Divergência
   # deliberada do plano escrito: lá é um code-server POR projeto/
@@ -178,7 +178,7 @@ services:
                             # /etc/passwd
     ports:
       - "127.0.0.1:8092:8080"
-    restart: unless-stopped
+    restart: always
     # --auth none: sem senha nenhuma. Aceitável aqui pelo mesmo motivo
     # que agent-runner não pede token pra WS — ferramenta local
     # single-user, porta só alcançável de quem já tem acesso à
