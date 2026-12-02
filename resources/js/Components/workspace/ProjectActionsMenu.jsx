@@ -24,7 +24,8 @@ function MenuItem({ icon, label, danger, onClick }) {
 }
 
 // Só o nome de exibição — pasta, subdomínio, containers e git não mudam.
-function RenameDialog({ project, onClose }) {
+// Exportado: a lista de espaços (Dashboard) renomeia sem abrir o espaço.
+export function RenameDialog({ project, onClose }) {
     const [name, setName] = useState(project.name);
     const [error, setError] = useState(null);
     const [busy, setBusy] = useState(false);
@@ -48,7 +49,7 @@ function RenameDialog({ project, onClose }) {
                     <label>Nome</label>
                     <input className="input" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.target.select()} />
                     {error && <p className="form-error">{error}</p>}
-                    <p className="form-hint mono" style={{ margin: 0 }}>{project.path} · {project.preview_host ?? `${project.slug}.localhost`}</p>
+                    <p className="form-hint mono" style={{ margin: 0 }}>{[project.path, project.preview_host ?? `${project.slug}.localhost`].filter(Boolean).join(' · ')}</p>
                 </div>
                 <div className="dialog-actions">
                     <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Cancelar</button>
