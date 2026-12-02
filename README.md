@@ -94,6 +94,13 @@ command and open `http://cockpit.localhost`.
   uses an unofficial WhatsApp API (Baileys), so your number may be
   banned. See the "Canal WhatsApp" section in
   [app/Domain/Assistant/README.md](app/Domain/Assistant/README.md).
+- **Keep the computer awake.** Ask the assistant ("mantenha-se
+  acordado", "pode dormir") or use **Settings → Manter o computador
+  acordado**. A small helper on the host holds it awake: `caffeinate`
+  on macOS, `systemd-inhibit` on Linux, `SetThreadExecutionState` on
+  Windows (WSL). `bin/cockpit install` sets it up as a login service;
+  on its own, `bin/cockpit awake install`. See
+  [app/Domain/Host/README.md](app/Domain/Host/README.md).
 - **Integrations.** ClickUp boards as a task list per project. You can
   create GitHub pull requests from the workspace. The GitHub token is
   also given to Claude as `GH_TOKEN`, and the `gh` CLI is installed, so

@@ -26,6 +26,9 @@ services:
       # Voice assistant's own folder — see AssistantWorkspace. agent-runner
       # sees it through its ~/.cockpit mount.
       - ${COCKPIT_HOST_HOME}/.cockpit/assistant:${COCKPIT_HOST_HOME}/.cockpit/assistant
+      # Manter o computador acordado: o pedido vai por aqui pro ajudante do
+      # host (bin/cockpit-awake), que é quem segura de verdade.
+      - ${COCKPIT_HOST_HOME}/.cockpit/awake:${COCKPIT_HOST_HOME}/.cockpit/awake
       # Initial commits of new projects use your git identity.
       - ${COCKPIT_HOST_HOME}/.gitconfig:${COCKPIT_HOST_HOME}/.gitconfig:ro
     # Reverb (8080 inside). Browsers reach it through Traefik

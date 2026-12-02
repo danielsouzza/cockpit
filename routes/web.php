@@ -7,6 +7,7 @@ use App\Http\Controllers\ClaudeAccountController;
 use App\Http\Controllers\ClaudeLoginController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\IntegrationController;
+use App\Http\Controllers\KeepAwakeController;
 use App\Http\Controllers\NewProjectController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectDockerController;
@@ -93,6 +94,8 @@ Route::post('/assistant/whatsapp/conversation', [AssistantWhatsAppController::cl
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');
 Route::put('/settings/assistant', [SettingsController::class, 'updateAssistant'])->name('settings.assistant.update');
+Route::get('/settings/keep-awake', [KeepAwakeController::class, 'status'])->name('settings.keep-awake');
+Route::post('/settings/keep-awake', [KeepAwakeController::class, 'update'])->name('settings.keep-awake.update');
 Route::get('/settings/voices', [SettingsController::class, 'voices'])->name('settings.voices');
 Route::get('/settings/instructions', [AgentInstructionsController::class, 'show'])->name('settings.instructions');
 Route::put('/settings/instructions', [AgentInstructionsController::class, 'update'])->name('settings.instructions.update');

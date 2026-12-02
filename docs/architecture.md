@@ -25,6 +25,7 @@ without translation.
 app/Domain/
   Agents/        terminal sessions, hook ingestion (status badges)
   Assistant/     voice assistant: a master Claude session that delegates to projects
+  Host/          things that must run on the host itself (keep the computer awake)
   Integrations/  ClickUp boards, GitHub client (clone, PRs, editor login)
   Projects/      onboarding, worktrees, docker, previews
     Provisioning/  "new project" pipeline (templates, clone, compose)

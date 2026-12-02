@@ -5,6 +5,8 @@
 #                                     --minimal: no default services
 #   bin/cockpit up | down             start/stop Cockpit itself
 #   bin/cockpit infra up|down|ps      start/stop Traefik
+#   bin/cockpit awake install|uninstall|status
+#                                     host helper that keeps the computer awake
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -92,7 +94,7 @@ cmd_install() {
     say "Folders under $home/.cockpit"
     # A pasta do assistente se chamava "jarvis".
     if [ -d "$home/.cockpit/jarvis" ] && [ ! -e "$home/.cockpit/assistant" ]; then mv "$home/.cockpit/jarvis" "$home/.cockpit/assistant"; fi
-    mkdir -p "$home/.cockpit/traefik" "$home/.cockpit/github" "$home/.cockpit/transcripts" "$home/.cockpit/assistant" "$projects" "$home/.claude" "$home/.ssh"
+    mkdir -p "$home/.cockpit/traefik" "$home/.cockpit/github" "$home/.cockpit/transcripts" "$home/.cockpit/assistant" "$home/.cockpit/awake" "$projects" "$home/.claude" "$home/.ssh"
     # A bind mount of a missing file becomes a DIRECTORY — make sure they exist.
     [ -e "$home/.claude.json" ] || echo '{}' > "$home/.claude.json"
     [ -e "$home/.gitconfig" ] || touch "$home/.gitconfig"
@@ -148,7 +150,106 @@ cmd_install() {
         artisan services:install "${DEFAULT_SERVICES[@]}"
     fi
 
+    awake_install
+
     say "Ready → http://cockpit.localhost"
+}
+
+# --- Ajudante do host que mantém o computador acordado (bin/cockpit-awake) ---
+# Um container não impede o host de dormir: quem segura é este ajudante,
+# como serviço de login. O Cockpit só grava o pedido em ~/.cockpit/awake.
+AWAKE_LABEL=com.cockpit.awake
+
+awake_dir() { echo "${COCKPIT_HOST_HOME:-$HOME}/.cockpit/awake"; }
+awake_plist() { echo "$HOME/Library/LaunchAgents/$AWAKE_LABEL.plist"; }
+awake_unit() { echo "$HOME/.config/systemd/user/cockpit-awake.service"; }
+has_user_systemd() { command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; }
+
+awake_install() {
+    local dir; dir="$(awake_dir)"
+    mkdir -p "$dir"
+    case "$(uname -s)" in
+        Darwin)
+            local plist; plist="$(awake_plist)"
+            mkdir -p "$(dirname "$plist")"
+            cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>$AWAKE_LABEL</string>
+    <key>ProgramArguments</key>
+    <array><string>/bin/bash</string><string>$ROOT/bin/cockpit-awake</string></array>
+    <key>EnvironmentVariables</key>
+    <dict><key>COCKPIT_AWAKE_DIR</key><string>$dir</string></dict>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>StandardOutPath</key><string>$dir/helper.log</string>
+    <key>StandardErrorPath</key><string>$dir/helper.log</string>
+</dict>
+</plist>
+PLIST
+            launchctl bootout "gui/$(id -u)/$AWAKE_LABEL" 2>/dev/null || true
+            launchctl bootstrap "gui/$(id -u)" "$plist"
+            say "Keep-awake helper: LaunchAgent $AWAKE_LABEL (caffeinate)" ;;
+        Linux)
+            if has_user_systemd; then
+                local unit; unit="$(awake_unit)"
+                mkdir -p "$(dirname "$unit")"
+                cat > "$unit" <<UNIT
+[Unit]
+Description=Cockpit: keep the computer awake when asked
+
+[Service]
+Environment=COCKPIT_AWAKE_DIR=$dir
+ExecStart=/usr/bin/env bash "$ROOT/bin/cockpit-awake"
+Restart=always
+
+[Install]
+WantedBy=default.target
+UNIT
+                systemctl --user daemon-reload
+                systemctl --user enable --now cockpit-awake.service
+                say "Keep-awake helper: systemd user service cockpit-awake"
+            else
+                say "Keep-awake helper: no user systemd, bin/cockpit up starts it"
+                awake_start_background
+            fi ;;
+        *) say "Keep-awake helper: $(uname -s) not supported, skipped" ;;
+    esac
+}
+
+awake_uninstall() {
+    case "$(uname -s)" in
+        Darwin)
+            launchctl bootout "gui/$(id -u)/$AWAKE_LABEL" 2>/dev/null || true
+            rm -f "$(awake_plist)" ;;
+        Linux)
+            if [ -f "$(awake_unit)" ]; then
+                systemctl --user disable --now cockpit-awake.service 2>/dev/null || true
+                rm -f "$(awake_unit)"
+                systemctl --user daemon-reload 2>/dev/null || true
+            fi ;;
+    esac
+    local pidfile; pidfile="$(awake_dir)/helper.pid"
+    if [ -f "$pidfile" ]; then kill "$(cat "$pidfile")" 2>/dev/null || true; rm -f "$pidfile"; fi
+    say "Keep-awake helper removed"
+}
+
+awake_service_installed() { [ -f "$(awake_plist)" ] || [ -f "$(awake_unit)" ]; }
+
+# Sem serviço de login (WSL sem systemd): sobe em segundo plano, uma vez.
+awake_start_background() {
+    local dir; dir="$(awake_dir)"
+    mkdir -p "$dir"
+    if [ -f "$dir/helper.pid" ] && kill -0 "$(cat "$dir/helper.pid")" 2>/dev/null; then return; fi
+    COCKPIT_AWAKE_DIR="$dir" nohup bash "$ROOT/bin/cockpit-awake" >> "$dir/helper.log" 2>&1 &
+    echo $! > "$dir/helper.pid"
+}
+
+awake_status() {
+    local status; status="$(awake_dir)/status.json"
+    if [ -f "$status" ]; then cat "$status"; else echo "keep-awake helper never ran (bin/cockpit awake install)"; fi
 }
 
 case "${1:-}" in
@@ -160,7 +261,18 @@ case "${1:-}" in
             ps) "${INFRA_COMPOSE[@]}" ps ;;
             *) die "usage: bin/cockpit infra up|down|ps" ;;
         esac ;;
-    up) ensure_network; "${APP_COMPOSE[@]}" up -d ;;
+    up)
+        ensure_network
+        mkdir -p "$(awake_dir)"
+        awake_service_installed || awake_start_background
+        "${APP_COMPOSE[@]}" up -d ;;
+    awake)
+        case "${2:-}" in
+            install) awake_install ;;
+            uninstall) awake_uninstall ;;
+            status) awake_status ;;
+            *) die "usage: bin/cockpit awake install|uninstall|status" ;;
+        esac ;;
     down) "${APP_COMPOSE[@]}" down ;;
-    *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

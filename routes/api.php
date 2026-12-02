@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\AssistantAudioController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\AssistantPowersController;
 use App\Http\Controllers\Api\ProjectSetupController;
+use App\Http\Controllers\KeepAwakeController;
 use App\Http\Controllers\VoiceAssistantController;
 use Illuminate\Support\Facades\Route;
 
@@ -44,6 +45,9 @@ Route::middleware('cockpit.hook')->group(function () {
     Route::get('/assistant/projects/{project}', [AssistantController::class, 'show']);
     Route::post('/assistant/projects/{project}/instructions', [AssistantController::class, 'instruct']);
     Route::get('/assistant/tasks/{task}', [AssistantController::class, 'task']);
+
+    // "Mantém a tela acesa" (ferramenta keep_awake do MCP projects).
+    Route::post('/assistant/keep-awake', [KeepAwakeController::class, 'update']);
 
     // O que o assistente faz sozinho num projeto (ver AssistantPowersController).
     Route::prefix('/assistant/projects/{project}')->controller(AssistantPowersController::class)->group(function () {
