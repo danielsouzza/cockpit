@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "node:fs";
 import http from "node:http";
 import { WebSocketServer } from "ws";
 import { loadToken } from "./token.mjs";
@@ -101,6 +102,16 @@ app.post("/preview/command", async (req, res) => {
 // Primeiro acesso: terminal com `claude` numa pasta neutra só pra logar.
 // WS em /ws/sessions/login, igual a uma sessão normal.
 app.get("/claude/status", (req, res) => res.json({ logged_in: claudeLoggedIn() }));
+
+// Ditado nativo do `claude` (/voice) precisa de microfone aqui dentro: o
+// PulseAudio do host (WSLg, ver docker-compose.override.yml) ou um ALSA, e
+// um gravador (sox `rec` ou `arecord`). Sem isso o dock usa a voz do navegador.
+app.get("/voice/status", (req, res) => {
+    const pulse = (process.env.PULSE_SERVER ?? "").replace(/^unix:/, "");
+    const device = (pulse !== "" && fs.existsSync(pulse)) || fs.existsSync("/dev/snd");
+    const recorder = ["/usr/bin/rec", "/usr/bin/arecord"].some((bin) => fs.existsSync(bin));
+    res.json({ native: device && recorder });
+});
 
 app.post("/claude/login", (req, res) => {
     try {

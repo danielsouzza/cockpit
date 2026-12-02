@@ -8,11 +8,12 @@ use App\Domain\Assistant\VoiceSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Browser side of the voice assistant (resources/js/jarvis): boot its
+ * Browser side of the voice assistant (resources/js/assistant): boot its
  * terminal, hand it what the user said, and turn its replies into audio.
  */
 class VoiceAssistantController extends Controller
@@ -45,7 +46,24 @@ class VoiceAssistantController extends Controller
             'agent_session_id' => $session->id,
             'ws_url' => config('cockpit.agent_runner_ws_url')."/ws/sessions/{$session->id}?token=".config('cockpit.hook_token'),
             'spawned' => $status === 'spawned',
+            'native_voice' => $this->nativeVoice(),
         ]);
+    }
+
+    /**
+     * Ctrl+Espaço usa o ditado do próprio `claude` quando o agent-runner
+     * tem microfone; senão, o reconhecimento do navegador.
+     */
+    private function nativeVoice(): bool
+    {
+        try {
+            return (bool) Http::withToken(config('cockpit.hook_token'))
+                ->timeout(3)
+                ->get(config('cockpit.agent_runner_url').'/voice/status')
+                ->json('native');
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     public function message(Request $request): JsonResponse

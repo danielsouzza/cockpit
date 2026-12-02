@@ -876,39 +876,50 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .space-folder-activity { color: #8fdcb0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 /* ══════════════════════════════════════════════════════════════════════════
-   Assistente de voz (resources/js/jarvis/JarvisDock.jsx)
+   Assistente de voz (resources/js/assistant/AssistantDock.jsx)
    ══════════════════════════════════════════════════════════════════════ */
-.jarvis-mic[data-enabled] { color: var(--color-accent-300); }
-.jarvis-mic[data-phase="listening"] { background: color-mix(in srgb, #e08a8a 22%, transparent); color: #f2b8b8; animation: soft-pulse 1.2s ease-in-out infinite; }
-.jarvis-mic { touch-action: none; user-select: none; }
-.jarvis-toggle { width: 22px; }
-.jarvis-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--color-neutral-600); flex: none; }
-.jarvis-dot[data-phase="listening"] { background: #e08a8a; }
-.jarvis-dot[data-phase="sending"], .jarvis-dot[data-phase="thinking"] { background: var(--color-accent); animation: soft-pulse 1.2s ease-in-out infinite; }
-.jarvis-dot[data-phase="speaking"] { background: #6fcf97; animation: soft-pulse .8s ease-in-out infinite; }
-.jarvis-bubble {
+.assistant-mic[data-enabled] { color: var(--color-accent-300); }
+.assistant-mic[data-phase="listening"] { background: color-mix(in srgb, #e08a8a 22%, transparent); color: #f2b8b8; }
+.assistant-mic { touch-action: none; user-select: none; }
+.assistant-toggle { position: relative; color: var(--color-neutral-400); }
+.assistant-toggle:hover, .assistant-toggle[data-phase="speaking"], .assistant-toggle[data-phase="thinking"] { color: var(--color-text); }
+.assistant-toggle .assistant-dot { position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--color-bg); }
+.assistant-mic[data-phase="speaking"] { color: #6fcf97; background: color-mix(in srgb, #6fcf97 14%, transparent); }
+/* barrinhas de voz (AssistantDock VoiceBars): escala vem do volume medido */
+.voice-bars { display: inline-flex; align-items: center; gap: 2px; height: 15px; }
+.voice-bars > span { width: 2.5px; height: 100%; border-radius: 2px; background: currentColor; transform: scaleY(.2); transform-origin: center; transition: transform 70ms linear; }
+.voice-bars[data-synthetic] > span { animation: voice-bar .9s ease-in-out infinite; }
+.voice-bars[data-synthetic] > span:nth-child(2) { animation-delay: -.3s; }
+.voice-bars[data-synthetic] > span:nth-child(3) { animation-delay: -.6s; }
+.voice-bars[data-synthetic] > span:nth-child(4) { animation-delay: -.15s; }
+@keyframes voice-bar { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(.95); } }
+@media (prefers-reduced-motion: reduce) { .voice-bars[data-synthetic] > span { animation: none; transform: scaleY(.6); } }
+.assistant-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--color-neutral-600); flex: none; }
+.assistant-dot[data-phase="listening"] { background: #e08a8a; }
+.assistant-dot[data-phase="sending"], .assistant-dot[data-phase="thinking"] { background: var(--color-accent); animation: soft-pulse 1.2s ease-in-out infinite; }
+.assistant-dot[data-phase="speaking"] { background: #6fcf97; animation: soft-pulse .8s ease-in-out infinite; }
+.assistant-bubble {
   position: fixed; top: 52px; right: 18px; z-index: 75; width: min(380px, calc(100vw - 36px));
   display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; font-size: 13px; line-height: 1.45;
   background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-md); box-shadow: var(--shadow-md);
   animation: toast-in .2s ease-out;
 }
-.jarvis-bubble p { margin: 0; }
-.jarvis-you { color: var(--color-neutral-300); font-style: italic; }
-.jarvis-reply { color: var(--color-text); }
-.jarvis-phase { color: var(--color-neutral-500); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.jarvis-error { color: #f2b8b8; font-size: 12px; }
-.jarvis-panel {
+.assistant-bubble p { margin: 0; }
+.assistant-reply { color: var(--color-text); }
+.assistant-phase { color: var(--color-neutral-500); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.assistant-error { color: #f2b8b8; font-size: 12px; }
+.assistant-panel {
   position: fixed; right: 18px; bottom: 18px; z-index: 72; width: min(560px, calc(100vw - 36px)); height: min(380px, calc(100vh - 90px));
   display: flex; flex-direction: column; background: var(--color-surface); border: 1px solid var(--color-divider);
   border-radius: var(--radius-md); box-shadow: var(--shadow-lg); overflow: hidden;
 }
-.jarvis-panel[hidden] { display: none; }
-.jarvis-panel-head { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--color-divider); font-size: 13px; }
-.jarvis-spacer { flex: 1; }
-.jarvis-head-btn { background: none; border: none; color: var(--color-neutral-400); font: inherit; font-size: 12px; padding: 3px 7px; border-radius: 5px; cursor: pointer; }
-.jarvis-head-btn:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); color: var(--color-text); }
-.jarvis-panel-error { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--color-divider); }
-.jarvis-terminal { flex: 1; min-height: 0; padding: 4px; background: #12151b; }
+.assistant-panel[hidden] { display: none; }
+.assistant-panel-head { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--color-divider); font-size: 13px; }
+.assistant-spacer { flex: 1; }
+.assistant-head-btn { background: none; border: none; color: var(--color-neutral-400); font: inherit; font-size: 12px; padding: 3px 7px; border-radius: 5px; cursor: pointer; }
+.assistant-head-btn:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); color: var(--color-text); }
+.assistant-panel-error { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--color-divider); }
+.assistant-terminal { flex: 1; min-height: 0; padding: 4px; background: #12151b; }
 
 /* — contador de notificações: bolinha no canto superior direito do sino — */
 .nav-icon-wrap { position: relative; display: inline-flex; }

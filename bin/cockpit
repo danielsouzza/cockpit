@@ -90,7 +90,9 @@ cmd_install() {
     [ -n "$gid" ] || gid="$(docker_sock_gid)" || die "could not read the group of /var/run/docker.sock — is Docker running?"
 
     say "Folders under $home/.cockpit"
-    mkdir -p "$home/.cockpit/traefik" "$home/.cockpit/github" "$home/.cockpit/transcripts" "$home/.cockpit/jarvis" "$projects" "$home/.claude" "$home/.ssh"
+    # A pasta do assistente se chamava "jarvis".
+    if [ -d "$home/.cockpit/jarvis" ] && [ ! -e "$home/.cockpit/assistant" ]; then mv "$home/.cockpit/jarvis" "$home/.cockpit/assistant"; fi
+    mkdir -p "$home/.cockpit/traefik" "$home/.cockpit/github" "$home/.cockpit/transcripts" "$home/.cockpit/assistant" "$projects" "$home/.claude" "$home/.ssh"
     # A bind mount of a missing file becomes a DIRECTORY — make sure they exist.
     [ -e "$home/.claude.json" ] || echo '{}' > "$home/.claude.json"
     [ -e "$home/.gitconfig" ] || touch "$home/.gitconfig"

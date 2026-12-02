@@ -2,7 +2,7 @@ import Spinner from '@/Components/Spinner';
 import Terminal from '@/Components/Terminal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { getJson, xsrfHeader } from '@/lib/http';
-import { speak, stopSpeaking } from '@/jarvis/speak';
+import { speak, stopSpeaking } from '@/assistant/speak';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 

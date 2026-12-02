@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * "projects" MCP server — the voice assistant's (Jarvis's) tools for
+ * "projects" MCP server — the voice assistant's tools for
  * the other projects. Not to be confused with `cockpit` (cockpit.mjs),
  * which sets up the ONE project a session runs in.
  * It runs as a child of the assistant's `claude` process inside

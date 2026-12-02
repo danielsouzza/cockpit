@@ -2,18 +2,22 @@ import Terminal from '@/Components/Terminal';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { setBrowserVoice, speak, stopSpeaking } from './speak';
+import { currentSpeechAnalyser, setBrowserVoice, speak, stopSpeaking, unlockAudio } from './speak';
 import { speechInputSupported, useSpeechInput } from './useSpeechInput';
+import { useNativeVoice } from './useNativeVoice';
 
 /**
- * Assistente de voz ("Jarvis"): segura Ctrl+Espaço (ou o microfone) e
- * fala; o texto vai pro terminal do assistente — uma sessão `claude`
- * própria que repassa a instrução pro projeto certo (MCP `projects`).
- * Quando ele responde (hook Stop), esta aba fala a resposta.
- * Desligado por padrão; ligado/desligado fica no localStorage.
+ * Assistente de voz: segura Ctrl+Espaço (ou o microfone) e fala pro
+ * terminal do assistente — uma sessão `claude` própria que repassa a
+ * instrução pro projeto certo (MCP `projects`). Quem transcreve é o
+ * ditado do próprio `claude` (useNativeVoice) quando o agent-runner tem
+ * microfone; senão, o reconhecimento do navegador. Quando ele responde
+ * (hook Stop), esta aba fala a resposta. Desligado por padrão;
+ * ligado/desligado fica no localStorage.
  */
-const ENABLED_KEY = 'cockpit:jarvis:enabled';
-const SPOKEN_KEY = 'cockpit:jarvis:spoken';
+const ENABLED_KEY = 'cockpit:assistant:enabled';
+const SPOKEN_KEY = 'cockpit:assistant:spoken';
+const LEGACY_ENABLED_KEY = 'cockpit:jarvis:enabled';
 
 const PHASE_LABEL = {
     idle: 'Pronto',
@@ -25,7 +29,8 @@ const PHASE_LABEL = {
 
 function readEnabled() {
     try {
-        return window.localStorage.getItem(ENABLED_KEY) === '1';
+        const value = window.localStorage.getItem(ENABLED_KEY) ?? window.localStorage.getItem(LEGACY_ENABLED_KEY);
+        return value === '1';
     } catch {
         return false;
     }
@@ -58,6 +63,92 @@ function MicIcon() {
             <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
         </svg>
     );
+}
+
+function RobotIcon() {
+    return (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 3v3" />
+            <circle cx="12" cy="2.6" r="0.9" fill="currentColor" stroke="none" />
+            <rect x="4.5" y="6.5" width="15" height="12" rx="3.5" />
+            <circle cx="9.3" cy="12" r="1.3" fill="currentColor" stroke="none" />
+            <circle cx="14.7" cy="12" r="1.3" fill="currentColor" stroke="none" />
+            <path d="M9.5 15.6h5M2.5 11v3M21.5 11v3" />
+        </svg>
+    );
+}
+
+// Peso de cada barra: o meio sobe mais, como um equalizador.
+const BAR_WEIGHTS = [0.55, 1, 0.8, 0.45];
+
+/**
+ * Barrinhas que acompanham o volume: do microfone enquanto você fala,
+ * da fala do assistente enquanto ele responde. Sem medida (voz do
+ * navegador), animação simulada no CSS.
+ */
+function VoiceBars({ analyser }) {
+    const ref = useRef(null);
+
+    useEffect(() => {
+        const bars = ref.current ? Array.from(ref.current.children) : [];
+        if (!analyser || !bars.length) return undefined;
+        const data = new Uint8Array(analyser.fftSize);
+        let smooth = 0;
+        let frame;
+        const tick = () => {
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) {
+                const v = (data[i] - 128) / 128;
+                sum += v * v;
+            }
+            const level = Math.min(1, Math.sqrt(sum / data.length) * 4.5);
+            smooth = smooth * 0.6 + level * 0.4;
+            bars.forEach((bar, i) => {
+                const jitter = 0.85 + Math.random() * 0.3;
+                bar.style.transform = `scaleY(${Math.max(0.18, Math.min(1, smooth * BAR_WEIGHTS[i] * jitter * 1.6)).toFixed(3)})`;
+            });
+            frame = requestAnimationFrame(tick);
+        };
+        tick();
+        return () => cancelAnimationFrame(frame);
+    }, [analyser]);
+
+    return (
+        <span ref={ref} className="voice-bars" data-synthetic={analyser ? undefined : ''} aria-hidden="true">
+            {BAR_WEIGHTS.map((_, i) => <span key={i} />)}
+        </span>
+    );
+}
+
+/** Microfone aberto em paralelo ao reconhecimento, só pra medir o volume. */
+function useMicLevel(active) {
+    const [analyser, setAnalyser] = useState(null);
+
+    useEffect(() => {
+        if (!active || !navigator.mediaDevices?.getUserMedia) return undefined;
+        let stream;
+        let cancelled = false;
+        const ctx = unlockAudio();
+        navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(
+            (s) => {
+                if (cancelled || !ctx) return s.getTracks().forEach((t) => t.stop());
+                stream = s;
+                const node = ctx.createAnalyser();
+                node.fftSize = 512;
+                ctx.createMediaStreamSource(s).connect(node);
+                setAnalyser(node);
+            },
+            () => {},
+        );
+        return () => {
+            cancelled = true;
+            stream?.getTracks().forEach((t) => t.stop());
+            setAnalyser(null);
+        };
+    }, [active]);
+
+    return analyser;
 }
 
 export default function JarvisDock() {
@@ -94,7 +185,6 @@ export default function JarvisDock() {
     }, []);
 
     const send = useCallback(async (text) => {
-        setBubble({ you: text, reply: null });
         setPhase('sending');
         try {
             await getJson(route('assistant.message'), {
@@ -109,27 +199,50 @@ export default function JarvisDock() {
         }
     }, []);
 
-    const speech = useSpeechInput({
+    const browserSpeech = useSpeechInput({
         onFinal: send,
         onError: (code) => setError(code === 'not-allowed' ? 'Permita o microfone no navegador.' : `Microfone: ${code}`),
     });
+    const native = useNativeVoice(session?.native_voice ? session.ws_url : null);
+    const nativeOn = Boolean(session?.native_voice);
+    const speech = nativeOn ? native : browserSpeech;
+    const voiceSupported = nativeOn || speechInputSupported;
+
+    const micLevel = useMicLevel(speech.listening);
 
     const startListening = useCallback(() => {
+        unlockAudio();
         stopSpeaking();
         setError(null);
         setPhase('listening');
         speech.start();
     }, [speech]);
 
+    // Soltou: no nativo o claude transcreve e envia ("enviando"); no
+    // navegador o send() já cuida da fase.
+    const wasListening = useRef(false);
     useEffect(() => {
-        if (!speech.listening) setPhase((p) => (p === 'listening' ? 'idle' : p));
-    }, [speech.listening]);
+        if (speech.listening) {
+            wasListening.current = true;
+            return;
+        }
+        if (!wasListening.current) return;
+        wasListening.current = false;
+        setPhase((p) => (p === 'listening' ? (nativeOn ? 'sending' : 'idle') : p));
+    }, [speech.listening, nativeOn]);
+
+    // Nada começou (fala vazia, cancelou): volta pro pronto.
+    useEffect(() => {
+        if (phase !== 'sending' || !nativeOn) return undefined;
+        const timer = window.setTimeout(() => setPhase((p) => (p === 'sending' ? 'idle' : p)), 15000);
+        return () => window.clearTimeout(timer);
+    }, [phase, nativeOn]);
 
     // Segurar Ctrl+Espaço = falar. Capture: o xterm não vê a tecla.
     const speechRef = useRef(speech);
     speechRef.current = speech;
     useEffect(() => {
-        if (!enabled || !speechInputSupported) return undefined;
+        if (!enabled || !voiceSupported) return undefined;
 
         const onKeyDown = (e) => {
             if (e.code === 'Space' && e.ctrlKey) {
@@ -153,7 +266,7 @@ export default function JarvisDock() {
             window.removeEventListener('keydown', onKeyDown, true);
             window.removeEventListener('keyup', onKeyUp, true);
         };
-    }, [enabled, startListening]);
+    }, [enabled, voiceSupported, startListening]);
 
     // Respostas do assistente → voz.
     useEffect(() => {
@@ -171,7 +284,7 @@ export default function JarvisDock() {
 
             if (!event.last_message) return;
 
-            setBubble((b) => ({ you: b?.you ?? null, reply: event.last_message }));
+            setBubble({ reply: event.last_message });
 
             if (!claimSpeech(`${s.id}:${s.finished_at}`)) {
                 setPhase('idle');
@@ -195,6 +308,7 @@ export default function JarvisDock() {
     }, [phase, bubble]);
 
     const turnOn = () => {
+        unlockAudio();
         setError(null);
         writeEnabled(true);
         setEnabled(true);
@@ -213,21 +327,21 @@ export default function JarvisDock() {
 
     const title = !enabled
         ? `Ligar o ${name} (assistente de voz)`
-        : speechInputSupported
+        : voiceSupported
           ? `${name}: segure pra falar (ou Ctrl+Espaço)`
-          : `${name}: este navegador não tem reconhecimento de voz — use o Chrome ou o Edge`;
+          : `${name}: sem reconhecimento de voz neste navegador`;
 
     return (
         <>
             <button
                 type="button"
-                className="topbar-icon-btn jarvis-mic"
+                className="topbar-icon-btn assistant-mic"
                 data-enabled={enabled ? '' : undefined}
                 data-phase={phase}
                 title={title}
                 aria-label={title}
                 onPointerDown={(e) => {
-                    if (!enabled || !speechInputSupported || e.button !== 0) return;
+                    if (!enabled || !voiceSupported || e.button !== 0) return;
                     e.preventDefault();
                     startListening();
                 }}
@@ -240,37 +354,35 @@ export default function JarvisDock() {
                     setOpen((o) => !o);
                 }}
             >
-                <MicIcon />
+                {phase === 'listening' ? <VoiceBars analyser={micLevel} /> : phase === 'speaking' ? <VoiceBars analyser={currentSpeechAnalyser()} /> : <MicIcon />}
             </button>
             {enabled && (
-                <button type="button" className="topbar-icon-btn jarvis-toggle" title={open ? `Esconder o ${name}` : `Mostrar o ${name}`} onClick={() => setOpen((o) => !o)}>
-                    <span className="jarvis-dot" data-phase={phase} />
+                <button type="button" className="topbar-icon-btn assistant-toggle" data-phase={phase} title={open ? `Esconder o ${name}` : `Mostrar o ${name}`} onClick={() => setOpen((o) => !o)}>
+                    <RobotIcon />
+                    <span className="assistant-dot" data-phase={phase} />
                 </button>
             )}
 
-            {enabled && (bubble || error || speech.listening) && !open && (
-                <div className="jarvis-bubble" role="status">
-                    {error && <p className="jarvis-error">{error}</p>}
-                    {speech.listening && <p className="jarvis-you">{speech.transcript || 'Ouvindo…'}</p>}
-                    {!speech.listening && bubble?.you && <p className="jarvis-you">{bubble.you}</p>}
-                    {bubble?.reply && <p className="jarvis-reply"><b>{name}:</b> {bubble.reply}</p>}
-                    {!bubble?.reply && !speech.listening && phase !== 'idle' && <p className="jarvis-phase">{PHASE_LABEL[phase]}</p>}
+            {enabled && (bubble?.reply || error) && !open && (
+                <div className="assistant-bubble" role="status">
+                    {error && <p className="assistant-error">{error}</p>}
+                    {bubble?.reply && <p className="assistant-reply"><b>{name}:</b> {bubble.reply}</p>}
                 </div>
             )}
 
             {enabled && (
-                <section className="jarvis-panel" hidden={!open} aria-label={name}>
-                    <header className="jarvis-panel-head">
-                        <span className="jarvis-dot" data-phase={phase} />
+                <section className="assistant-panel" hidden={!open} aria-label={name}>
+                    <header className="assistant-panel-head">
+                        <span className="assistant-dot" data-phase={phase} />
                         <strong>{name}</strong>
-                        <span className="jarvis-phase">{speech.listening ? speech.transcript || PHASE_LABEL.listening : PHASE_LABEL[phase]}</span>
-                        <span className="jarvis-spacer" />
+                        <span className="assistant-phase">{PHASE_LABEL[phase]}</span>
+                        <span className="assistant-spacer" />
                         <kbd className="kbd" title="Segure pra falar">Ctrl Espaço</kbd>
-                        <button type="button" className="jarvis-head-btn" onClick={turnOff} title={`Desligar o ${name}`}>Desligar</button>
-                        <button type="button" className="jarvis-head-btn" onClick={() => setOpen(false)} title="Esconder">×</button>
+                        <button type="button" className="assistant-head-btn" onClick={turnOff} title={`Desligar o ${name}`}>Desligar</button>
+                        <button type="button" className="assistant-head-btn" onClick={() => setOpen(false)} title="Esconder">×</button>
                     </header>
-                    {error && <p className="jarvis-error jarvis-panel-error">{error} <button type="button" className="jarvis-head-btn" onClick={boot}>Tentar de novo</button></p>}
-                    <div className="jarvis-terminal">
+                    {error && <p className="assistant-error assistant-panel-error">{error} <button type="button" className="assistant-head-btn" onClick={boot}>Tentar de novo</button></p>}
+                    <div className="assistant-terminal">
                         {session?.ws_url && <Terminal key={session.ws_url} wsUrl={session.ws_url} onNotRunning={terminalLost} onExit={terminalLost} />}
                     </div>
                 </section>

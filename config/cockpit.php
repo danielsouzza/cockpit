@@ -165,7 +165,8 @@ return [
     'assistant' => [
         // Padrão; o nome de verdade se troca em Configurações (Setting assistant.name).
         'name' => env('COCKPIT_ASSISTANT_NAME', 'Assistente'),
-        'dir' => env('COCKPIT_ASSISTANT_DIR', $hostHome.'/.cockpit/jarvis'),
+        // ~/.cockpit/jarvis era o nome antigo: segue valendo até o bin/cockpit renomear.
+        'dir' => env('COCKPIT_ASSISTANT_DIR', ! is_dir($hostHome.'/.cockpit/assistant') && is_dir($hostHome.'/.cockpit/jarvis') ? $hostHome.'/.cockpit/jarvis' : $hostHome.'/.cockpit/assistant'),
         'mcp_command' => ['node', '/app/src/mcp/projects.mjs'],
         'elevenlabs' => [
             'model' => env('COCKPIT_ELEVENLABS_MODEL', 'eleven_flash_v2_5'),

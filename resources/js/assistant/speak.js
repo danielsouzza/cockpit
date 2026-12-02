@@ -10,6 +10,31 @@ export function setBrowserVoice(name) {
 }
 let generation = 0;
 
+// Volume da fala pra animação do botão (AssistantDock). Só com áudio do
+// servidor (ElevenLabs/Azure): a voz do navegador não expõe o som, aí a
+// animação é simulada. O AudioContext precisa nascer num gesto do usuário
+// (ligar, apertar pra falar): criado fora disso ele fica mudo e levaria o
+// áudio junto — nesse caso o áudio toca direto, sem medir.
+let audioContext = null;
+let speechAnalyser = null;
+
+export function unlockAudio() {
+    const Ctx = window.AudioContext ?? window.webkitAudioContext;
+    if (!Ctx) return null;
+    audioContext ??= new Ctx();
+    if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+    return audioContext;
+}
+
+export function audioContextReady() {
+    return audioContext?.state === 'running' ? audioContext : null;
+}
+
+/** Analyser da fala tocando agora (null = sem medida). */
+export function currentSpeechAnalyser() {
+    return speechAnalyser;
+}
+
 /** Tira o que não faz sentido em voz alta: código, markdown, links, caminhos. */
 export function cleanForSpeech(text) {
     return String(text ?? '')
@@ -76,6 +101,18 @@ export async function speak(text, { onStart, provider, voice } = {}) {
 
             const audio = new Audio(url);
             currentAudio = audio;
+            const ctx = audioContextReady();
+            if (ctx) {
+                try {
+                    const analyser = ctx.createAnalyser();
+                    analyser.fftSize = 512;
+                    ctx.createMediaElementSource(audio).connect(analyser);
+                    analyser.connect(ctx.destination);
+                    speechAnalyser = analyser;
+                } catch {
+                    speechAnalyser = null;
+                }
+            }
             onStart?.();
             await new Promise((resolve) => {
                 audio.onended = resolve;
@@ -83,6 +120,7 @@ export async function speak(text, { onStart, provider, voice } = {}) {
                 audio.onpause = resolve;
                 audio.play().catch(resolve);
             });
+            speechAnalyser = null;
             URL.revokeObjectURL(url);
             return;
         }

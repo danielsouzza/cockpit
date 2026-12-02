@@ -1,6 +1,6 @@
 # Domain/Assistant
 
-Assistente de voz ("Jarvis"): um agente **mestre** que coordena os
+Assistente de voz: um agente **mestre** que coordena os
 projetos. Você fala, ele descobre pra qual projeto é a instrução e
 repassa pro Claude daquele projeto; quando o projeto termina (ou precisa
 de você), ele avisa por voz.
@@ -9,7 +9,7 @@ de você), ele avisa por voz.
 
 O assistente é **uma sessão `claude` de verdade**, igual às dos
 projetos, numa pasta só dele (`config('cockpit.assistant.dir')`,
-`~/.cockpit/jarvis`). Por isso reaproveita tudo: spawn pelo
+`~/.cockpit/assistant`). Por isso reaproveita tudo: spawn pelo
 agent-runner, terminal no navegador, hooks de status, resume. A linha
 `projects` dele tem `kind = assistant` e fica fora das listas
 (`Project::scopeUserProjects()` — de propósito *não* é global scope:
@@ -72,7 +72,7 @@ não volta pro assistente.
 - `ElevenLabsSpeech` — TTS opcional (integração `elevenlabs`, chave fica
   no servidor). Voz/modelo: `COCKPIT_ELEVENLABS_VOICE_ID`,
   `COCKPIT_ELEVENLABS_MODEL`.
-- `resources/js/jarvis/` — microfone na topbar, Ctrl+Espaço (segurar),
+- `resources/js/assistant/` — microfone na topbar, Ctrl+Espaço (segurar),
   painel com o terminal do assistente, fala das respostas (uma aba só).
 
 ## Limites conhecidos

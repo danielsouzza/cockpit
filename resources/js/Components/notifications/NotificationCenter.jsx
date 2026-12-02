@@ -49,7 +49,7 @@ export function useAgentFeed(initialSpaces, currentId) {
         const channel = window.Echo.channel('projects');
 
         const onUpdated = (event) => {
-            // O assistente de voz fala por conta própria (JarvisDock).
+            // O assistente de voz fala por conta própria (AssistantDock).
             if (event.is_assistant) return;
 
             const status = event.agent_session?.status;

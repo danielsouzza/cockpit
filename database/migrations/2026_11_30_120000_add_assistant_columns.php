@@ -12,8 +12,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('projects', function (Blueprint $table) {
-            // `assistant` = the Jarvis session's own folder (see
-            // App\Domain\Assistant\JarvisWorkspace). Kept out of every
+            // `assistant` = the voice assistant session's own folder (see
+            // App\Domain\Assistant\AssistantWorkspace). Kept out of every
             // project list via Project::scopeUserProjects().
             $table->string('kind')->default('project')->after('slug');
         });

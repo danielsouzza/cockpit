@@ -11,7 +11,7 @@ use RuntimeException;
 use stdClass;
 
 /**
- * The voice assistant ("Jarvis") is a plain `claude` session living in a
+ * The voice assistant is a plain `claude` session living in a
  * folder of its own (config cockpit.assistant.dir). It goes through the
  * same spawn + hooks as any project — this class only makes sure the
  * folder is set up and the hidden Project row exists:
@@ -65,7 +65,7 @@ class AssistantWorkspace
         if (is_file($persona)) {
             $content = (string) file_get_contents($persona);
             // Nome com que a persona foi escrita = título "# Nome" (pode ser
-            // o padrão antigo, ex.: Jarvis, mesmo sem Setting salvo).
+            // um nome antigo, mesmo sem Setting salvo).
             $written = preg_match('/^#\s+(.+)$/m', $content, $m) ? trim($m[1]) : $old;
             file_put_contents($persona, preg_replace('/(?<![\p{L}\p{N}])'.preg_quote($written, '/').'(?![\p{L}\p{N}])/u', $name, $content));
         }
@@ -170,6 +170,11 @@ class AssistantWorkspace
             'deny' => self::DENIED_TOOLS,
         ];
         $settings->enableAllProjectMcpServers = true;
+        // Ditado nativo do `claude` (Ctrl+Espaço do dock): "tap" porque o pty
+        // não vê a tecla sendo solta — o dock manda um espaço pra começar e
+        // outro pra parar. Só nesta pasta; os terminais seguem no "hold".
+        $settings->voice = (object) ['enabled' => true, 'mode' => 'tap'];
+        $settings->language ??= 'portuguese';
 
         self::writeJson($path, $settings);
     }

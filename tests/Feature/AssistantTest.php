@@ -22,7 +22,7 @@ beforeEach(function () {
         'cockpit.hook_token' => 'secret',
         'cockpit.agent_runner_url' => 'http://runner',
         'cockpit.assistant.dir' => $this->dir,
-        'cockpit.assistant.name' => 'Jarvis',
+        'cockpit.assistant.name' => 'Atlas',
     ]);
     Sleep::fake();
 
@@ -41,13 +41,15 @@ describe('workspace', function () {
 
         expect($project->kind)->toBe(Project::KIND_ASSISTANT)
             ->and($project->path)->toBe($this->dir)
-            ->and(file_get_contents($this->dir.'/CLAUDE.md'))->toContain('Você é Jarvis')
+            ->and(file_get_contents($this->dir.'/CLAUDE.md'))->toContain('Você é Atlas')
             ->and($mcp['mcpServers']['projects']['args'])->toBe(['/app/src/mcp/projects.mjs'])
             ->and($settings['permissions']['allow'])->toBe(['mcp__projects'])
             ->and($settings['permissions']['deny'])->toContain('Bash', 'Edit', 'Write', 'mcp__cockpit')
             // Negar Read também impediria o Claude Code de carregar o CLAUDE.md (persona).
             ->and($settings['permissions']['deny'])->not->toContain('Read')
             ->and($settings['enableAllProjectMcpServers'])->toBeTrue()
+            ->and($settings['voice'])->toBe(['enabled' => true, 'mode' => 'tap'])
+            ->and($settings['language'])->toBe('portuguese')
             ->and(array_keys($settings['hooks']))->toContain('Stop', 'UserPromptSubmit');
     });
 
@@ -294,5 +296,23 @@ describe('voz', function () {
 
         $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
         Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input" && $r['data'] === 'no Navegante, roda os testes');
+    });
+
+    it('start diz se o ditado nativo do claude está disponível', function (bool $native) {
+        Http::fake([
+            'runner/voice/status' => Http::response(['native' => $native]),
+            'runner/*' => Http::response(['status' => 'already_running', 'ok' => true]),
+        ]);
+
+        $this->postJson('/assistant/start')->assertOk()->assertJson(['native_voice' => $native]);
+    })->with([true, false]);
+
+    it('agent-runner sem resposta: ditado do navegador', function () {
+        Http::fake([
+            'runner/voice/status' => Http::response('', 500),
+            'runner/*' => Http::response(['status' => 'already_running', 'ok' => true]),
+        ]);
+
+        $this->postJson('/assistant/start')->assertOk()->assertJson(['native_voice' => false]);
     });
 });
