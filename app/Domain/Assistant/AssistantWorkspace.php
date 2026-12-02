@@ -38,6 +38,12 @@ class AssistantWorkspace
     /** Arquivo na pasta do assistente que o hook procura (scripts/cockpit-hook.php). */
     public const MARKER = '.cockpit-assistant';
 
+    /**
+     * Versões anteriores do template (resources/assistant/CLAUDE.vN.md):
+     * persona igual a uma delas, sem edição, é atualizada (ver writePersonaIn).
+     */
+    private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v1.md'];
+
     public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'mcp__cockpit'];
 
     public function __construct(
@@ -151,15 +157,31 @@ class AssistantWorkspace
 
     private function writePersona(string $dir): void
     {
+        $this->writePersonaIn($dir);
+    }
+
+    /**
+     * CLAUDE.md do assistente a partir de resources/assistant/CLAUDE.md.
+     * Persona editada pelo usuário nunca é tocada. Igual a uma versão
+     * anterior do template, sem edição: guarda em CLAUDE.md.bak e escreve a
+     * atual — senão as ferramentas e regras novas nunca chegam a quem já
+     * tinha o assistente.
+     */
+    public function writePersonaIn(string $dir): void
+    {
         $path = $dir.'/CLAUDE.md';
+        $render = fn (string $template) => str_replace('{{name}}', self::name(), (string) file_get_contents(resource_path($template)));
 
         if (is_file($path)) {
-            return;
+            $current = (string) file_get_contents($path);
+            $untouchedOld = collect(self::PREVIOUS_PERSONAS)->contains(fn ($t) => $render($t) === $current);
+            if (! $untouchedOld) {
+                return;
+            }
+            file_put_contents($path.'.bak', $current);
         }
 
-        $template = (string) file_get_contents(resource_path('assistant/CLAUDE.md'));
-
-        file_put_contents($path, str_replace('{{name}}', self::name(), $template));
+        file_put_contents($path, $render('assistant/CLAUDE.md'));
     }
 
     private function writeMcpConfig(string $dir): void

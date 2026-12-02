@@ -20,6 +20,15 @@
  *                        with Esc, which never fire Stop)
  *   Stop              -> "awaiting_review"  (turn ended)
  *   SessionEnd        -> "idle"             (session actually closed)
+ *   PermissionRequest -> "needs_input"
+ *
+ * Modal do Cockpit (só dentro do agent-runner, COCKPIT_IN_CONTAINER=1):
+ * PermissionRequest, e PreToolUse de AskUserQuestion/ExitPlanMode, viram
+ * um pedido (POST /api/approvals) e o hook ESPERA a resposta do usuário
+ * na tela (até 590s), imprimindo a decisão pro Claude Code. Sem resposta,
+ * ou fora do container (Claude do host em Mac/Windows/Linux), não imprime
+ * nada e o terminal pergunta como sempre. PostToolUse avisa que a
+ * ferramenta rodou (respondida no terminal) pra o pedido igual sumir.
  *
  * "needs_input" used to be guessed from the last message ending in "?",
  * which was wrong both ways; now it only comes from Claude Code actually
@@ -75,6 +84,7 @@ try {
         'Notification' => buildNotificationEvent($payload),
         'SessionEnd' => buildIdleEvent(),
         'Stop' => buildStopEvent($cwd, $payload),
+        'PermissionRequest' => ['status' => 'needs_input'],
         default => null,
     };
 
@@ -98,6 +108,8 @@ try {
         exit(0);
     }
 
+    $inContainer = getenv('COCKPIT_IN_CONTAINER') === '1';
+
     postEvent($token, array_merge([
         // NOT slug — used to be basename($cwd), which silently diverges
         // from the DB's real slug whenever a project's folder name
@@ -109,6 +121,20 @@ try {
         'project_path' => $projectPath,
         'session_id' => $sessionId,
     ], $body));
+
+    if ($inContainer && ($kind = approvalKind($eventName, $payload))) {
+        $output = waitForApproval($token, $projectPath, $kind, $payload);
+        if ($output !== null) {
+            echo json_encode($output);
+        }
+    } elseif ($inContainer && $eventName === 'PostToolUse') {
+        // Rodou: se havia pedido igual no modal, foi respondido no terminal.
+        apiRequest('POST', '/approvals/resolve', $token, [
+            'project_path' => $projectPath,
+            'tool_name' => (string) ($payload['tool_name'] ?? ''),
+            'tool_input' => (object) ($payload['tool_input'] ?? []),
+        ], 3);
+    }
 } catch (Throwable $e) {
     fwrite(STDERR, 'cockpit-hook: '.$e->getMessage()."\n");
 }
@@ -130,7 +156,7 @@ function buildPreToolUseEvent(array $payload, string $cwd = ''): array
 {
     $tool = (string) ($payload['tool_name'] ?? '');
 
-    if ($tool === 'AskUserQuestion') {
+    if ($tool === 'AskUserQuestion' || $tool === 'ExitPlanMode') {
         return ['status' => 'needs_input'];
     }
 
@@ -372,6 +398,88 @@ function gitChangedFiles(string $cwd): array
     $output = shell_exec($cmd) ?: '';
 
     return array_values(array_filter(array_map('trim', explode("\n", $output))));
+}
+
+/** permission | question | plan — ou null se o evento não espera o usuário. */
+function approvalKind(string $eventName, array $payload): ?string
+{
+    if ($eventName === 'PermissionRequest') {
+        return 'permission';
+    }
+
+    if ($eventName === 'PreToolUse') {
+        return match ($payload['tool_name'] ?? null) {
+            'AskUserQuestion' => 'question',
+            'ExitPlanMode' => 'plan',
+            default => null,
+        };
+    }
+
+    return null;
+}
+
+/**
+ * Cria o pedido e espera a resposta do modal (1s por consulta, até 590s —
+ * o Claude Code dá 600s a este hook). Devolve o JSON pro Claude Code, ou
+ * null: sem resposta/sem Cockpit/"responder no terminal" → o terminal
+ * pergunta como sempre.
+ */
+function waitForApproval(string $token, string $projectPath, string $kind, array $payload): ?array
+{
+    $created = apiRequest('POST', '/approvals', $token, [
+        'project_path' => $projectPath,
+        'kind' => $kind,
+        'tool_name' => (string) ($payload['tool_name'] ?? ''),
+        'payload' => (object) array_filter([
+            'tool_input' => $payload['tool_input'] ?? null,
+            'permission_suggestions' => $payload['permission_suggestions'] ?? null,
+        ], fn ($v) => $v !== null),
+    ], 5);
+
+    $id = $created['id'] ?? null;
+    if (! $id) {
+        return null;
+    }
+
+    $deadline = time() + (int) (getenv('COCKPIT_APPROVAL_WAIT') ?: 590);
+    while (time() < $deadline) {
+        sleep(1);
+        $state = apiRequest('GET', "/approvals/{$id}", $token, null, 5);
+        $status = $state['status'] ?? null;
+
+        if ($status === 'answered') {
+            return $state['hook_output'] ?? null;
+        }
+        if ($status !== null && $status !== 'pending') {
+            return null; // cancelado/expirado
+        }
+    }
+
+    apiRequest('POST', "/approvals/{$id}/expire", $token, [], 3);
+
+    return null;
+}
+
+/** JSON na API do Cockpit (mesma base do COCKPIT_URL). Falha = null. */
+function apiRequest(string $method, string $path, string $token, ?array $body, int $timeout): ?array
+{
+    $url = preg_replace('~/agent-events$~', '', COCKPIT_URL).$path;
+    $options = [
+        CURLOPT_CUSTOMREQUEST => $method,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json', 'Authorization: Bearer '.$token],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => $timeout,
+        CURLOPT_CONNECTTIMEOUT => 2,
+    ];
+    if ($body !== null) {
+        $options[CURLOPT_POSTFIELDS] = json_encode($body);
+    }
+    $ch = curl_init($url);
+    curl_setopt_array($ch, $options);
+    $response = curl_exec($ch);
+    curl_close($ch);
+
+    return is_string($response) ? (json_decode($response, true) ?: null) : null;
 }
 
 function postEvent(string $token, array $body): void

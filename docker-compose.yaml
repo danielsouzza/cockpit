@@ -83,6 +83,9 @@ services:
       # directly. Inherited by every `claude` process this spawns, so
       # scripts/cockpit-hook.php picks it up too. See that file.
       COCKPIT_URL: http://app/api/agent-events
+      # O hook só espera a resposta do modal de aprovação aqui dentro; no
+      # Claude do host (sem esta variável) ele segue sem bloquear.
+      COCKPIT_IN_CONTAINER: "1"
       # ~/.ssh/config do macOS costuma ter `UseKeychain`, que o ssh do
       # Linux não conhece e recusa ("Bad configuration option"). Opção
       # da linha de comando é lida antes do arquivo, então isso basta.

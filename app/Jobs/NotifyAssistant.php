@@ -23,7 +23,8 @@ class NotifyAssistant implements ShouldQueue
 
     public int $tries = 1;
 
-    public function __construct(public int $agentSessionId, public string $status, public ?int $taskId = null) {}
+    /** $notice: aviso pronto (ex.: limite de uso) no lugar do de status. */
+    public function __construct(public int $agentSessionId, public string $status, public ?int $taskId = null, public ?string $notice = null) {}
 
     public function handle(AssistantWorkspace $assistant, SessionLiveness $liveness): void
     {
@@ -37,7 +38,11 @@ class NotifyAssistant implements ShouldQueue
 
         $task = $this->taskId ? AssistantTask::find($this->taskId) : null;
 
-        $assistant->send($task ? self::taskMessage($task, $agentSession) : self::message($agentSession, $this->status));
+        $assistant->send(match (true) {
+            $this->notice !== null => "[Cockpit] {$this->notice}",
+            $task !== null => self::taskMessage($task, $agentSession),
+            default => self::message($agentSession, $this->status),
+        });
     }
 
     /** Resposta até este tamanho vai colada no aviso; maior, por get_task. */
@@ -48,7 +53,7 @@ class NotifyAssistant implements ShouldQueue
         $where = self::where($agentSession->project);
 
         if ($status === AgentSession::STATUS_NEEDS_INPUT) {
-            return "[Cockpit] O projeto {$where} está esperando o usuário (permissão ou pergunta). Avise em uma frase que ele precisa abrir o terminal desse projeto.";
+            return "[Cockpit] O projeto {$where} está esperando o usuário decidir (permissão, pergunta ou plano) — o pedido abriu na tela do Cockpit pra ele responder. Avise em uma frase. Você não responde por ele.";
         }
 
         $reply = Str::of((string) $agentSession->last_message)->squish()->limit(1500)->toString();

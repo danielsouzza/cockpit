@@ -112,12 +112,34 @@ não volta pro assistente.
   ferramentas. O raciocínio (`thinking`) só aparece se o transcript
   trouxer o texto; hoje o Claude Code grava só a assinatura.
 
+## O que ele faz sozinho num projeto
+
+Além de `send_instruction`, o MCP `projects` tem (API em
+`Api/AssistantPowersController`): `ver_terminal` (texto da tela + pedidos
+pendentes), `teclar` (enter, esc, setas, ctrl-c, 1-9…), `reiniciar`
+(`--resume`), `containers` (up/stop/recreate), `logs`, `abrir_pr` e
+`trocar_conta` (Claude ou GitHub). Assim ele destrava menus e terminais
+mortos sem mandar o usuário abrir nada. Quando um projeto bate no limite
+de uso, recebe um aviso `[Cockpit]` (AccountFailover).
+
+## Decisões ficam com o usuário
+
+Permissão, pergunta (AskUserQuestion) e plano (ExitPlanMode) de qualquer
+projeto viram um pedido no **modal do Cockpit** (`Approvals`, hook
+bloqueante em `scripts/cockpit-hook.php`, só dentro do agent-runner). O
+assistente não responde por você: `teclar` é recusado com pedido aberto,
+e `send_instruction` também (o texto cairia em cima do prompt).
+
+A persona (`resources/assistant/CLAUDE.md`) é escrita uma vez; uma
+persona igual a uma versão anterior sem edição (`CLAUDE.v1.md`) é trocada
+pela atual, com cópia em `CLAUDE.md.bak`. Persona editada fica.
+
 ## Limites conhecidos
 
 - Reconhecimento de voz só no Chrome/Edge, e o áudio é transcrito pelo
   serviço do navegador (Google/Microsoft).
 - O assistente é mais uma sessão Claude: consome cota do plano e RAM.
-- Ele nunca aprova permissão de projeto — só avisa que o projeto precisa
-  de você.
+- `ver_terminal` é o fim do buffer sem cores: um TUI redesenha por cima,
+  então é aproximado — bom pra ler um menu ou erro, não pra tudo.
 - Instrução mandada a um projeto *no meio* de um turno: o fim desse turno
   já conta como "terminou".

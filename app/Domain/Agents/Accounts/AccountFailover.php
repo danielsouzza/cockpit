@@ -4,6 +4,7 @@ namespace App\Domain\Agents\Accounts;
 
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Events\ClaudeAccountSwitched;
+use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
 use App\Models\ClaudeAccount;
 use App\Models\Setting;
@@ -34,14 +35,12 @@ class AccountFailover
 
         $from->update(['limited_until' => UsageLimit::resetsAt($message), 'limit_message' => mb_substr($message, 0, 255)]);
 
-        if (! self::enabled() || $project->isAssistant()) {
-            ClaudeAccountSwitched::broadcastFor($project, $from, null);
-
-            return null;
-        }
-
-        $next = $this->next($from);
+        $next = self::enabled() && ! $project->isAssistant() ? $this->next($from) : null;
         ClaudeAccountSwitched::broadcastFor($project, $from, $next);
+
+        if (! $project->isAssistant()) {
+            $this->tellAssistant($session, $from, $next);
+        }
 
         if (! $next) {
             return null;
@@ -51,6 +50,17 @@ class AccountFailover
         $this->dispatcher->spawn($session, 'continue', restart: true);
 
         return $next;
+    }
+
+    /** O orquestrador fica sabendo — e pode trocar a conta ele mesmo (trocar_conta). */
+    private function tellAssistant(AgentSession $session, ClaudeAccount $from, ?ClaudeAccount $next): void
+    {
+        $until = $from->limited_until?->setTimezone(config('app.timezone'))->format('H:i');
+        $name = $session->project->name;
+
+        NotifyAssistant::dispatch($session->id, 'limit', null, $next
+            ? "O projeto {$name} bateu no limite de uso da conta {$from->name} e passou pra conta {$next->name}, continuando o trabalho. Avise em uma frase."
+            : "O projeto {$name} bateu no limite de uso da conta {$from->name} e parou (volta às {$until}). Avise em uma frase; se houver outra conta livre, você pode trocar com trocar_conta.");
     }
 
     /** Próxima conta logada e fora do limite: a principal primeiro, depois por nome. */

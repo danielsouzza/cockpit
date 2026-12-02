@@ -7,6 +7,7 @@ use App\Domain\Agents\Services\SessionLiveness;
 use App\Domain\Assistant\AssistantTasks;
 use App\Http\Controllers\Controller;
 use App\Models\AgentSession;
+use App\Models\Approval;
 use App\Models\AssistantTask;
 use App\Models\Project;
 use Illuminate\Http\JsonResponse;
@@ -70,6 +71,12 @@ class AssistantController extends Controller
             // responder (ex.: repassar a resposta pra outro projeto).
             'then' => ['nullable', 'string', 'max:5000'],
         ]);
+        // Pedido esperando o usuário (permissão/pergunta/plano): o texto cairia
+        // em cima do prompt. A decisão é dele, no modal do Cockpit.
+        if (Approval::query()->pending()->where('project_id', $project->id)->exists()) {
+            return response()->json(['message' => "O {$project->name} está esperando uma decisão do usuário no Cockpit (permissão, pergunta ou plano). Avise o usuário; mande a instrução depois que ele responder."], 409);
+        }
+
         $agentSession = $project->agentSessions()->latest('id')->first()
             ?? $project->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
 
@@ -127,6 +134,10 @@ class AssistantController extends Controller
             'status' => $session?->status ?? AgentSession::STATUS_IDLE,
             'last_prompt' => $session?->summary,
             'last_activity_at' => $session?->finished_at ?? $session?->started_at,
+            'claude_account' => $project->claudeAccount()->name,
+            'github_account' => $project->githubAccount()?->external_user_id,
+            // Pedidos esperando o usuário no modal (não dá pra teclar por cima).
+            'pending_approvals' => Approval::query()->pending()->where('project_id', $project->id)->count(),
         ];
     }
 }
