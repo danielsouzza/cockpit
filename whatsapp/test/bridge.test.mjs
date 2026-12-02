@@ -2,34 +2,49 @@
 // conversa, repassa o que a pessoa escreve e devolve a resposta com o
 // prefixo. A sessão do Baileys aqui é falsa.
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { createBridge } from "../src/bridge.mjs";
+import { mock, test } from "node:test";
+import { createBridge, typingDelay } from "../src/bridge.mjs";
 
 const ME = "5511999990000:12@s.whatsapp.net";
 const OWN = "5511999990000@s.whatsapp.net";
 
-function setup({ saved = {}, forward = async () => {} } = {}) {
+function setup({ saved = {}, forward = async () => {}, deliverAudio = async () => "abre o terminal", delay = async () => {}, typing = async () => {} } = {}) {
     const sessions = [];
     const forwarded = [];
     const store = { data: { ...saved }, load() { return this.data; }, save(d) { this.data = { ...d }; } };
     const bridge = createBridge({
         prefix: "*Cockpit:*",
         store,
+        delay,
+        random: () => 0.5,
         forward: async (text) => {
             forwarded.push(text);
             await forward(text);
+        },
+        deliverAudio: async (buffer) => {
+            forwarded.push(`audio:${buffer}`);
+            return deliverAudio(buffer);
         },
         openSession(events) {
             const session = {
                 events,
                 sent: [],
+                log: [],
                 loggedOut: false,
                 async send(jid, text) {
                     session.sent.push({ jid, text });
+                    session.log.push(`send ${text}`);
                     return `OUT${session.sent.length}`;
+                },
+                async typing(jid, on) {
+                    session.log.push(`typing ${on} ${jid}`);
+                    await typing(jid, on);
                 },
                 async logout() {
                     session.loggedOut = true;
+                },
+                async download(msg) {
+                    return Buffer.from(`ogg-${msg.key.id}`);
                 },
             };
             sessions.push(session);
@@ -43,7 +58,9 @@ function setup({ saved = {}, forward = async () => {} } = {}) {
     };
     const incoming = (text, id = "IN1") =>
         sessions.at(-1).events.onMessages("notify", [{ key: { id, fromMe: true, remoteJid: OWN }, message: { conversation: text } }]);
-    return { bridge, sessions, forwarded, store, connected, incoming };
+    const voiceNote = (id = "V1", seconds = 4) =>
+        sessions.at(-1).events.onMessages("notify", [{ key: { id, fromMe: true, remoteJid: OWN }, message: { audioMessage: { ptt: true, seconds } } }]);
+    return { bridge, sessions, forwarded, store, connected, incoming, voiceNote };
 }
 
 test("começa desconectado; a conversa ligada sobrevive a um restart", () => {
@@ -76,6 +93,7 @@ test("resposta do assistente com a conversa desligada: não manda nada", async (
     const { bridge, connected } = setup();
     const session = await connected();
     assert.deepEqual(await bridge.reply("feito"), { sent: false });
+    await bridge.idle();
     assert.equal(session.sent.length, 0);
 });
 
@@ -84,6 +102,7 @@ test("resposta com a conversa ligada: vai pro próprio número, com o prefixo, e
     const session = await connected();
 
     assert.deepEqual(await bridge.reply("feito"), { sent: true });
+    await bridge.idle();
     assert.deepEqual(session.sent, [{ jid: OWN, text: "*Cockpit:* feito" }]);
 
     // o WhatsApp devolve a própria mensagem enviada; sem o prefixo (editada) ainda é pelo id
@@ -94,6 +113,7 @@ test("resposta com a conversa ligada: vai pro próprio número, com o prefixo, e
 test("resposta sem WhatsApp conectado: não manda", async () => {
     const { bridge } = setup({ saved: { active: true } });
     assert.deepEqual(await bridge.reply("feito"), { sent: false });
+    await bridge.idle();
 });
 
 test("conexão caiu (reconectando): não manda, e o número some do status", async () => {
@@ -103,6 +123,7 @@ test("conexão caiu (reconectando): não manda, e o número some do status", asy
 
     assert.equal(bridge.status().number, null);
     assert.deepEqual(await bridge.reply("feito"), { sent: false });
+    await bridge.idle();
     assert.equal(session.sent.length, 0);
 });
 
@@ -118,10 +139,12 @@ test("/cockpit-start liga e confirma; /cockpit-stop desliga e confirma; nada rep
     const session = await connected();
 
     await incoming("/cockpit-start", "A");
+    await bridge.idle();
     assert.equal(bridge.status().active, true);
     assert.deepEqual(store.data, { active: true });
 
     await incoming("/cockpit-stop", "B");
+    await bridge.idle();
     assert.equal(bridge.status().active, false);
     assert.deepEqual(store.data, { active: false });
 
@@ -136,6 +159,7 @@ test("ligar/desligar pelo Cockpit também guarda e avisa no WhatsApp", async () 
     const { bridge, connected, store } = setup();
     const session = await connected();
     await bridge.setActive(true);
+    await bridge.idle();
     assert.deepEqual(store.data, { active: true });
     assert.match(session.sent[0].text, /iniciada/);
 });
@@ -160,4 +184,200 @@ test("desconectar desloga e zera o status", async () => {
     assert.equal(session.loggedOut, true);
     assert.equal(bridge.status().state, "disconnected");
     assert.equal(bridge.status().number, null);
+});
+
+test("nota de voz: baixa, entrega a transcrição, e a resposta vem com o Ouvi literal na frente", async () => {
+    const { bridge, connected, voiceNote, forwarded } = setup({ saved: { active: true }, deliverAudio: async () => "abre o terminal do Mentor" });
+    const session = await connected();
+
+    await voiceNote("V1");
+    assert.deepEqual(forwarded, ["audio:ogg-V1"]);
+    assert.equal(session.sent.length, 0); // o Ouvi espera a resposta
+
+    await bridge.reply("Abri.");
+    await bridge.idle();
+    assert.deepEqual(session.sent.map((m) => m.text), ['*Cockpit:* Ouvi: "abre o terminal do Mentor"\n\nAbri.']);
+
+    await bridge.reply("Mais uma coisa.");
+    await bridge.idle();
+    assert.equal(session.sent[1].text, "*Cockpit:* Mais uma coisa.");
+});
+
+test("duas notas antes da resposta: os dois Ouvi, na ordem", async () => {
+    const texts = ["primeiro", "segundo"];
+    const { bridge, connected, voiceNote } = setup({ saved: { active: true }, deliverAudio: async () => texts.shift() });
+    const session = await connected();
+    await voiceNote("V1");
+    await voiceNote("V2");
+    await bridge.reply("ok");
+    await bridge.idle();
+    assert.equal(session.sent[0].text, '*Cockpit:* Ouvi: "primeiro" / "segundo"\n\nok');
+});
+
+test("sem resposta em 3 min: o Ouvi sai sozinho, uma vez", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+        const { bridge, connected, voiceNote } = setup({ saved: { active: true } });
+        const session = await connected();
+        await voiceNote();
+        mock.timers.tick(179_000);
+        await new Promise(setImmediate);
+        assert.equal(session.sent.length, 0);
+        mock.timers.tick(1_000);
+        await new Promise(setImmediate);
+        assert.deepEqual(session.sent.map((m) => m.text), ['*Cockpit:* Ouvi: "abre o terminal"']);
+
+        await bridge.reply("feito");
+        await bridge.idle();
+        assert.equal(session.sent[1].text, "*Cockpit:* feito");
+    } finally {
+        mock.timers.reset();
+    }
+});
+
+test("resposta antes dos 3 min: o Ouvi não sai de novo depois", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+        const { bridge, connected, voiceNote } = setup({ saved: { active: true } });
+        const session = await connected();
+        await voiceNote();
+        await bridge.reply("feito");
+        await bridge.idle();
+        mock.timers.tick(200_000);
+        await new Promise(setImmediate);
+        assert.equal(session.sent.length, 1);
+    } finally {
+        mock.timers.reset();
+    }
+});
+
+test("transcrição falhou: avisa no WhatsApp com a causa, sem Ouvi", async () => {
+    const { bridge, connected, voiceNote } = setup({
+        saved: { active: true },
+        deliverAudio: async () => {
+            throw new Error("Sem login do Claude válido pra transcrever.");
+        },
+    });
+    const session = await connected();
+    await voiceNote();
+    assert.match(session.sent[0].text, /^\*Cockpit:\* não consegui transcrever o áudio \(Sem login/);
+    await bridge.reply("x");
+    await bridge.idle();
+    assert.equal(session.sent[1].text, "*Cockpit:* x");
+});
+
+test("nota de voz longa demais: avisa e não baixa", async () => {
+    const { connected, voiceNote, forwarded } = setup({ saved: { active: true } });
+    const session = await connected();
+    await voiceNote("V9", 400);
+    assert.deepEqual(forwarded, []);
+    assert.match(session.sent[0].text, /longo demais/);
+});
+
+test("resposta com o WhatsApp caído: o Ouvi fica guardado pra quando voltar", async () => {
+    const { bridge, connected, voiceNote, sessions } = setup({ saved: { active: true } });
+    await connected();
+    await voiceNote();
+    sessions.at(-1).events.onState({ state: "connecting" });
+    assert.deepEqual(await bridge.reply("perdida"), { sent: false });
+    await bridge.idle();
+
+    sessions.at(-1).events.onState({ state: "connected", me: ME, lid: null });
+    await bridge.reply("feito");
+    await bridge.idle();
+    assert.equal(sessions.at(-1).sent[0].text, '*Cockpit:* Ouvi: "abre o terminal"\n\nfeito');
+});
+
+// — "digitando…" antes de cada mensagem —
+
+/** Espera controlável: cada chamada fica pendente até `release()`. */
+function controlledDelay() {
+    const pending = [];
+    const delay = (ms) => new Promise((resolve) => pending.push({ ms, resolve }));
+    return { delay, pending, release: async () => { pending.shift().resolve(); await new Promise(setImmediate); } };
+}
+
+test("tempo de digitação: proporcional ao texto, com mínimo, máximo e variação", () => {
+    assert.equal(typingDelay("x".repeat(10), () => 0.5), 800);
+    assert.equal(typingDelay("x".repeat(100), () => 0.5), 2500);
+    assert.equal(typingDelay("x".repeat(1000), () => 0.5), 4000);
+    assert.equal(typingDelay("x".repeat(100), () => 0), 2125);
+    assert.equal(typingDelay("x".repeat(100), () => 1), 2875);
+});
+
+test("cada mensagem: digitando, espera, envia e para de digitar", async () => {
+    const clock = controlledDelay();
+    const { bridge, connected } = setup({ saved: { active: true }, delay: clock.delay });
+    const session = await connected();
+
+    assert.deepEqual(await bridge.reply("feito"), { sent: true }); // volta antes de enviar
+    await new Promise(setImmediate);
+    assert.deepEqual(session.log, [`typing true ${OWN}`]);
+    assert.equal(clock.pending[0].ms, 800);
+
+    await clock.release();
+    assert.deepEqual(session.log, [`typing true ${OWN}`, "send *Cockpit:* feito", `typing false ${OWN}`]);
+});
+
+test("duas mensagens seguidas saem na ordem, uma digitação de cada vez", async () => {
+    const clock = controlledDelay();
+    const { bridge, connected } = setup({ saved: { active: true }, delay: clock.delay });
+    const session = await connected();
+
+    await bridge.reply("primeira");
+    await bridge.reply("segunda");
+    await new Promise(setImmediate);
+    assert.equal(clock.pending.length, 1);
+
+    await clock.release();
+    assert.deepEqual(session.sent.map((m) => m.text), ["*Cockpit:* primeira"]);
+    await clock.release();
+    assert.deepEqual(session.sent.map((m) => m.text), ["*Cockpit:* primeira", "*Cockpit:* segunda"]);
+});
+
+test("presença falhando não impede o envio", async () => {
+    const { bridge, connected } = setup({
+        saved: { active: true },
+        typing: async () => {
+            throw new Error("presence");
+        },
+    });
+    const session = await connected();
+    await bridge.reply("feito");
+    await bridge.idle();
+    assert.deepEqual(session.sent.map((m) => m.text), ["*Cockpit:* feito"]);
+});
+
+test("caiu enquanto digitava: não envia", async () => {
+    const clock = controlledDelay();
+    const { bridge, connected } = setup({ saved: { active: true }, delay: clock.delay });
+    const session = await connected();
+    await bridge.reply("feito");
+    await new Promise(setImmediate);
+    session.events.onState({ state: "connecting" });
+    await clock.release();
+    assert.equal(session.sent.length, 0);
+});
+
+test("envio falhando não derruba a fila", async () => {
+    const { bridge, connected } = setup({ saved: { active: true } });
+    const session = await connected();
+    const send = session.send;
+    session.send = async () => {
+        throw new Error("rede");
+    };
+    await bridge.reply("perdida");
+    await bridge.idle();
+    session.send = send;
+    await bridge.reply("feito");
+    await bridge.idle();
+    assert.deepEqual(session.sent.map((m) => m.text), ["*Cockpit:* feito"]);
+});
+
+test("desconectado: nem começa a digitar", async () => {
+    const clock = controlledDelay();
+    const { bridge } = setup({ delay: clock.delay });
+    await bridge.setActive(true);
+    await bridge.idle();
+    assert.equal(clock.pending.length, 0);
 });

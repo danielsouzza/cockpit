@@ -37,7 +37,7 @@ export function readAccessToken(configDir) {
     }
 }
 
-export function attachDictation(client, { token, url = VOICE_STREAM_URL, language = "pt" }) {
+export function attachDictation(client, { token, url = VOICE_STREAM_URL, language = "pt", finalizeMs = FINALIZE_MS }) {
     const reply = (message) => {
         if (client.readyState === client.OPEN) client.send(JSON.stringify(message));
     };
@@ -159,7 +159,7 @@ export function attachDictation(client, { token, url = VOICE_STREAM_URL, languag
         if (msg.type === "stop") {
             if (upstream.readyState === WebSocket.OPEN) upstream.send(JSON.stringify({ type: "CloseStream" }));
             else return finish({ type: "done", text: text() });
-            finalizeTimer = setTimeout(() => finish({ type: "done", text: text() }), FINALIZE_MS);
+            finalizeTimer = setTimeout(() => finish({ type: "done", text: text() }), finalizeMs);
         } else if (msg.type === "cancel") {
             finish(null);
         }

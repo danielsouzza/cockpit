@@ -7,7 +7,7 @@
 // - Deslogado pelo celular (401/403): apaga o login e para.
 // - Qualquer outra queda (inclusive o 515 logo depois de ler o QR): reconecta.
 import fs from "node:fs";
-import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, isJidBroadcast, isJidNewsletter, useMultiFileAuthState } from "baileys";
+import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, isJidBroadcast, isJidNewsletter, useMultiFileAuthState } from "baileys";
 
 const MAX_QR = 3;
 const MAX_BACKOFF_MS = 30_000;
@@ -89,6 +89,15 @@ export function sessionFactory({ authDir, logger, log = console }) {
                 if (!sock) throw new Error("WhatsApp não conectado.");
                 const sent = await sock.sendMessage(jid, { text });
                 return sent?.key?.id ?? null;
+            },
+            /** "digitando…" no chat (composing) ou parado (paused). */
+            async typing(jid, on) {
+                await sock?.sendPresenceUpdate(on ? "composing" : "paused", jid);
+            },
+            /** Mídia da mensagem (nota de voz: OGG/Opus), já decifrada. */
+            async download(msg) {
+                if (!sock) throw new Error("WhatsApp não conectado.");
+                return downloadMediaMessage(msg, "buffer", {}, { logger, reuploadRequest: sock.updateMediaMessage });
             },
             async logout() {
                 closed = true;

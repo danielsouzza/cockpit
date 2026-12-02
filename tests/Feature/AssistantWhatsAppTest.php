@@ -22,7 +22,7 @@ beforeEach(function () {
     // Cada teste troca o que o runner e o bridge respondem.
     $this->runner = fn () => Http::response(['status' => 'already_running', 'ok' => true]);
     $this->whatsapp = fn () => Http::response(['sent' => true]);
-    Http::fake(fn (Request $r) => str_starts_with($r->url(), 'http://runner/') ? ($this->runner)() : ($this->whatsapp)());
+    Http::fake(fn (Request $r) => str_starts_with($r->url(), 'http://runner/') ? ($this->runner)($r) : ($this->whatsapp)($r));
 });
 
 afterEach(fn () => File::deleteDirectory($this->dir));
@@ -65,6 +65,59 @@ describe('mensagem que chega do WhatsApp', function () {
         $this->runner = fn () => Http::response('', 500);
 
         $this->withToken('secret')->postJson('/api/assistant/inbound', ['text' => 'oi'])->assertStatus(502);
+    });
+});
+
+describe('nota de voz que chega do WhatsApp', function () {
+    beforeEach(function () {
+        $this->runner = fn (Request $r) => str_contains($r->url(), '/transcribe')
+            ? Http::response(['text' => ' abre o terminal do Navegante '])
+            : Http::response(['status' => 'already_running', 'ok' => true]);
+        $this->audio = fn (string $body = 'OggS-audio', string $type = 'audio/ogg; codecs=opus') => $this->call(
+            'POST', '/api/assistant/inbound-audio', [], [], [],
+            ['CONTENT_TYPE' => $type, 'HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer secret'], $body,
+        );
+    });
+
+    it('transcreve pelo runner com a sessão do assistente e digita com a marca de áudio', function () {
+        ($this->audio)()->assertOk()->assertExactJson(['text' => 'abre o terminal do Navegante']);
+
+        $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
+        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/transcribe?session={$assistant->id}&language=pt"
+            && $r->body() === 'OggS-audio' && $r->hasHeader('Content-Type', 'audio/ogg') && $r->hasHeader('Authorization', 'Bearer secret'));
+        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input"
+            && $r['data'] === '(áudio do WhatsApp, transcrito) abre o terminal do Navegante');
+    });
+
+    it('exige o token', function () {
+        $this->call('POST', '/api/assistant/inbound-audio', [], [], [], ['CONTENT_TYPE' => 'audio/ogg'], 'x')->assertUnauthorized();
+        Http::assertNothingSent();
+    });
+
+    it('recusa o que não é nota de voz, vazio e grande demais, sem chamar o runner', function () {
+        ($this->audio)('x', 'audio/mpeg')->assertStatus(415);
+        ($this->audio)('')->assertUnprocessable();
+        ($this->audio)(str_repeat('a', 5 * 1024 * 1024 + 1))->assertStatus(413);
+        Http::assertNothingSent();
+    });
+
+    it('nada entendido: 422 e nada digitado', function () {
+        $this->runner = fn () => Http::response(['text' => '  ']);
+
+        ($this->audio)()->assertUnprocessable()->assertJson(['message' => 'Não entendi o áudio.']);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/input'));
+    });
+
+    it('runner recusando: a causa dele chega no WhatsApp', function () {
+        $this->runner = fn () => Http::response(['message' => 'Sem login do Claude válido pra transcrever.'], 503);
+
+        ($this->audio)()->assertStatus(502)->assertJson(['message' => 'Sem login do Claude válido pra transcrever.']);
+    });
+
+    it('runner fora do ar: 502', function () {
+        $this->runner = fn () => Http::failedConnection();
+
+        ($this->audio)()->assertStatus(502);
     });
 });
 

@@ -8,6 +8,7 @@
 
 export const START = "/cockpit-start";
 export const STOP = "/cockpit-stop";
+export const MAX_AUDIO_SECONDS = 300;
 
 const IGNORE = Object.freeze({ action: "ignore" });
 
@@ -18,11 +19,16 @@ export function bareJid(jid) {
     return `${user.split(":")[0]}@${server}`;
 }
 
+/** Mensagem temporária vem embrulhada. */
+function unwrap(message) {
+    let m = message;
+    while (m?.ephemeralMessage?.message) m = m.ephemeralMessage.message;
+    return m;
+}
+
 /** Texto de uma mensagem (proto IMessage), ou null se não tiver. */
 export function messageText(message) {
-    let m = message;
-    // mensagem temporária vem embrulhada
-    while (m?.ephemeralMessage?.message) m = m.ephemeralMessage.message;
+    const m = unwrap(message);
     const text = m?.conversation ?? m?.extendedTextMessage?.text;
     return typeof text === "string" ? text : null;
 }
@@ -31,7 +37,7 @@ export function messageText(message) {
  * @param {string} type    o `type` do messages.upsert ("notify" = nova; "append" = histórico)
  * @param {object} msg     WAMessage
  * @param {{me: ?string, lid: ?string, active: boolean, prefix: string, sentIds: Set<string>}} ctx
- * @returns {{action: "ignore"|"start"|"stop"} | {action: "forward", text: string}}
+ * @returns {{action: "ignore"|"start"|"stop"|"too_long"} | {action: "forward", text: string} | {action: "audio", msg: object}}
  */
 export function decide(type, msg, { me, lid, active, prefix, sentIds }) {
     if (type !== "notify" || msg?.key?.fromMe !== true) return IGNORE;
@@ -41,6 +47,12 @@ export function decide(type, msg, { me, lid, active, prefix, sentIds }) {
     if (!chat.some((jid) => own.includes(jid))) return IGNORE;
 
     if (sentIds.has(msg.key.id)) return IGNORE;
+
+    const audio = unwrap(msg.message)?.audioMessage;
+    if (audio) {
+        if (!active) return IGNORE;
+        return (audio.seconds ?? 0) > MAX_AUDIO_SECONDS ? { action: "too_long" } : { action: "audio", msg };
+    }
 
     const text = messageText(msg.message)?.trim();
     if (!text || text.startsWith(prefix)) return IGNORE;

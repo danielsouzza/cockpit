@@ -75,3 +75,29 @@ test("texto: simples, com link/resposta, e dentro de mensagem temporária", () =
     assert.equal(messageText({ imageMessage: {} }), null);
     assert.equal(messageText(null), null);
 });
+
+function audio(seconds, key = {}) {
+    return { key: { id: "A1", fromMe: true, remoteJid: "5511999990000@s.whatsapp.net", ...key }, message: { audioMessage: { ptt: true, seconds, mimetype: "audio/ogg; codecs=opus" } } };
+}
+
+test("nota de voz com a conversa ligada: vai pra transcrição", () => {
+    const m = audio(12);
+    assert.deepEqual(decide("notify", m, ctx()), { action: "audio", msg: m });
+});
+
+test("nota de voz dentro de mensagem temporária também vale", () => {
+    const m = { key: audio(3).key, message: { ephemeralMessage: { message: { audioMessage: { seconds: 3 } } } } };
+    assert.equal(decide("notify", m, ctx()).action, "audio");
+});
+
+test("nota de voz: desligada, de outro chat, já enviada ou do histórico é ignorada", () => {
+    assert.equal(decide("notify", audio(5), ctx({ active: false })).action, "ignore");
+    assert.equal(decide("notify", audio(5, { remoteJid: "5511888880000@s.whatsapp.net" }), ctx()).action, "ignore");
+    assert.equal(decide("notify", audio(5, { id: "X" }), ctx({ sentIds: new Set(["X"]) })).action, "ignore");
+    assert.equal(decide("append", audio(5), ctx()).action, "ignore");
+});
+
+test("nota de voz acima de 5 min: avisa em vez de transcrever", () => {
+    assert.deepEqual(decide("notify", audio(300), ctx()), { action: "audio", msg: audio(300) });
+    assert.deepEqual(decide("notify", audio(301), ctx()), { action: "too_long" });
+});
