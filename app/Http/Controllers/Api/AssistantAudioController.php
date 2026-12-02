@@ -49,7 +49,8 @@ class AssistantAudioController extends Controller
         }
 
         if ($response->failed()) {
-            return response()->json(['message' => $response->json('message') ?? 'Não consegui transcrever o áudio.'], 502);
+            return response()->json(['message' => $response->json('message')
+                ?? "O agent-runner não transcreveu (HTTP {$response->status()}). Se ele é de uma versão antiga, reinicie: docker compose up -d --renew-anon-volumes agent-runner."], 502);
         }
 
         $text = trim((string) $response->json('text'));

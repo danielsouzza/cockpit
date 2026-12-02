@@ -127,6 +127,13 @@ describe('nota de voz que chega do WhatsApp', function () {
         ($this->audio)()->assertStatus(502)->assertJson(['message' => 'Sem login do Claude válido pra transcrever.']);
     });
 
+    it('runner sem a rota de transcrição (versão antiga, 404 sem mensagem): a causa chega no WhatsApp', function () {
+        $this->runner = fn () => Http::response('', 404);
+
+        ($this->audio)()->assertStatus(502)
+            ->assertJson(['message' => 'O agent-runner não transcreveu (HTTP 404). Se ele é de uma versão antiga, reinicie: docker compose up -d --renew-anon-volumes agent-runner.']);
+    });
+
     it('runner fora do ar: 502', function () {
         $this->runner = fn () => Http::failedConnection();
 
