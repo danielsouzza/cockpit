@@ -6,6 +6,8 @@ import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
 import Logo from '@/Components/ui/Logo';
 import CommandPalette from '@/Components/sidebar/CommandPalette';
 import AssistantDock from '@/assistant/AssistantDock';
+import { useNotifications } from '@/Components/notifications/store';
+import { setAppBadge, useInstallPrompt } from '@/pwa';
 import { SpacesPopover } from '@/Components/sidebar/SpacesPopover';
 import * as Popover from '@radix-ui/react-popover';
 import { activeCount, currentProjectId, findFolder, folderStatus, spaceLead, spaceStatus, statusText, usePinnedSpaces } from '@/Components/sidebar/spaces';
@@ -146,6 +148,10 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
     // Breadcrumb do topo: Cockpit / espaço ▾ / pasta.
     const here = currentId ? findFolder(spaces, currentId) : null;
     const [paletteOpen, setPaletteOpen] = useState(false);
+    const { canInstall, install } = useInstallPrompt();
+    // Ícone do app instalado mostra os avisos não lidos, igual ao sino.
+    const unread = useNotifications().filter((n) => !n.read).length;
+    useEffect(() => setAppBadge(unread), [unread]);
     useEffect(() => {
         const onKey = (e) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -202,6 +208,11 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
                         </span>
                     )}
                     <AssistantDock />
+                    {canInstall && (
+                        <button type="button" className="topbar-icon-btn" title="Instalar o Cockpit como app (janela própria, ícone e avisos)" aria-label="Instalar o Cockpit como app" onClick={install}>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12M7 10l5 5 5-5" /><path d="M5 21h14" /></svg>
+                        </button>
+                    )}
                     <NotificationBell />
                 </div>
             </header>

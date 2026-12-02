@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d11">
+<title>Cockpit fora do ar</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; box-sizing: border-box; background: #0b0d11; color: #e8edf5; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 440px; text-align: center; }
+  img { width: 64px; height: 64px; }
+  h1 { font-size: 19px; margin: 16px 0 6px; }
+  p { margin: 0 0 14px; color: #9aa4b2; }
+  code { display: inline-block; padding: 6px 10px; border-radius: 7px; background: #12151b; border: 1px solid #222833; color: #e8edf5; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button { margin-top: 18px; padding: 8px 16px; border: none; border-radius: 7px; background: #5b9df5; color: #0b0d11; font: inherit; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <img src="/favicon.svg" alt="">
+  <h1>O Cockpit não respondeu</h1>
+  <p>Os containers provavelmente estão parados. Na pasta do Cockpit, rode:</p>
+  <code>docker compose up -d</code>
+  <br>
+  <button type="button" onclick="location.reload()">Tentar de novo</button>
+</main>
+<script>
+  // Volta sozinho quando o Cockpit subir.
+  setInterval(() => fetch('/', { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok && location.reload()).catch(() => {}), 5000);
+</script>
+</body>
+</html>
