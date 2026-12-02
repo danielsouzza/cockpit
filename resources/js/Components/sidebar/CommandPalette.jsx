@@ -1,7 +1,7 @@
 import { router } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import SpaceAvatar from './SpaceAvatar';
-import { STATUS_LABEL } from './spaces';
+import { folderRows, STATUS_LABEL } from './spaces';
 
 /**
  * ⌘K / Ctrl+K — pular pra qualquer pasta (principal ou frente) de
@@ -13,10 +13,16 @@ export default function CommandPalette({ spaces, open, onClose }) {
     const listRef = useRef(null);
 
     const items = useMemo(() => {
-        const folders = spaces.flatMap((s) => [
-            { key: `p${s.id}`, space: s.name, label: s.name, sub: `principal${s.branch ? ` · ${s.branch}` : ''}`, status: s.status, href: route('projects.show', s.id) },
-            ...(s.instances ?? []).map((i) => ({ key: `p${i.id}`, space: s.name, label: s.name, sub: i.branch || i.name, status: i.status, href: route('projects.show', i.id) })),
-        ]);
+        const folders = spaces.flatMap((s) =>
+            folderRows(s).map((row) => ({
+                key: `p${row.folder.id}`,
+                space: s.name,
+                label: row.member ? row.folder.name : s.name,
+                sub: row.depth === 0 && !row.member && row.folder.id === s.id ? `${row.label}${row.sub ? ` · ${row.sub}` : ''}` : (row.sub ?? row.label),
+                status: row.folder.status,
+                href: route('projects.show', row.folder.id),
+            })),
+        );
         const pages = [
             { key: 'dash', label: 'Espaços', sub: 'todos os espaços', href: route('dashboard') },
             { key: 'ws', label: 'Workspace', sub: 'vários terminais lado a lado', href: route('workspace') },

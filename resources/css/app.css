@@ -764,6 +764,22 @@ body.is-col-resizing .resize-handle > div { width: 2px; background: var(--color-
 .front-item-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .front-item-branch { font-family: ui-monospace, monospace; font-size: 11px; color: var(--color-neutral-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .front-new { width: 100%; text-align: left; background: transparent; border-left: none; border-right: none; border-bottom: none; font: inherit; font-size: 12.5px; cursor: pointer; }
+/* — espaço monorepo: repositórios de dentro, PR escolhendo o repositório, projetos aninhados — */
+.front-new-hint { margin: 0; color: var(--color-neutral-500); font-size: 12px; cursor: default; }
+.repo-dirty { width: 7px; height: 7px; border-radius: 50%; background: #e0a86a; flex: none; }
+.repo-flyout { width: 360px; max-width: calc(100vw - 24px); }
+.repo-item { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 7px; }
+.repo-item:hover { background: color-mix(in srgb, var(--color-text) 4%, transparent); }
+.repo-item + .repo-item { margin-top: 4px; }
+.repo-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.repo-item-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-item-text [data-dirty] { color: #e0a86a; }
+.repo-item-actions { display: flex; gap: 4px; flex: none; }
+.repo-choose { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }
+.repo-choose-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 12px; border: 1px solid var(--color-divider); border-radius: var(--radius-md); background: transparent; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
+.repo-choose-item:hover { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 8%, transparent); }
+.space-folder[data-member] .space-folder-label { color: var(--color-text); font-weight: 500; }
+.space-folder[data-depth="1"] { padding-left: 22px; }
 
 /* — barra de endereço do preview — */
 .preview-bar { display: flex; align-items: center; gap: 2px; margin-bottom: 8px; }

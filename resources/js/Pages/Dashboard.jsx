@@ -1,7 +1,7 @@
 import ClaudeLoginPanel from '@/Components/ClaudeLoginPanel';
 import Spinner from '@/Components/Spinner';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
-import { applySessionUpdate, folderStatus, folders as foldersOf, spaceLead, spaceStatus, statusText, STATUS_LABEL } from '@/Components/sidebar/spaces';
+import { applySessionUpdate, folderRows, folderStatus, folders as foldersOf, spaceLead, spaceStatus, statusText, STATUS_LABEL } from '@/Components/sidebar/spaces';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, usePage } from '@inertiajs/react';
@@ -80,7 +80,13 @@ function SpaceItem({ space }) {
                         <span className="dash-space-meta">
                             <span className="mono">{space.slug}</span>
                             <span>·</span>
-                            <span>{fronts === 0 ? 'só a principal' : `${fronts} ${fronts === 1 ? 'frente' : 'frentes'} de trabalho`}</span>
+                            <span>
+                                {space.monorepo
+                                    ? `monorepo${space.members?.length ? ` · ${space.members.length} ${space.members.length === 1 ? 'projeto' : 'projetos'} dentro` : ''}`
+                                    : fronts === 0
+                                      ? 'só a principal'
+                                      : `${fronts} ${fronts === 1 ? 'frente' : 'frentes'} de trabalho`}
+                            </span>
                             {updated && (
                                 <>
                                     <span>·</span>
@@ -97,9 +103,8 @@ function SpaceItem({ space }) {
             </AccordionTrigger>
             <AccordionContent>
                 <div className="front-list">
-                    <FrontRow folder={space} main />
-                    {(space.instances ?? []).map((instance) => (
-                        <FrontRow key={instance.id} folder={instance} />
+                    {folderRows(space).map((row) => (
+                        <FrontRow key={row.folder.id} folder={row.folder} main={row.folder.id === space.id} />
                     ))}
                 </div>
             </AccordionContent>
@@ -155,7 +160,7 @@ export default function Dashboard({ claudeLogin }) {
 
     // Abre de cara os espaços com algo acontecendo; ociosos ficam fechados.
     const [openSpaces] = useState(() =>
-        spaces.filter((p) => spaceStatus(p) !== 'idle' || (p.instances?.length ?? 0) > 0).map((p) => String(p.id)),
+        spaces.filter((p) => spaceStatus(p) !== 'idle' || (p.instances?.length ?? 0) > 0 || (p.members?.length ?? 0) > 0).map((p) => String(p.id)),
     );
 
     return (

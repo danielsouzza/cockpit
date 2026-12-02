@@ -3,6 +3,7 @@
 namespace App\Domain\Projects\Presenters;
 
 use App\Domain\Agents\Services\SessionLiveness;
+use App\Domain\Projects\Services\MonorepoService;
 use App\Domain\Projects\Services\ProjectDockerService;
 use App\Models\Project;
 use Illuminate\Support\Collection;
@@ -13,13 +14,16 @@ use Illuminate\Support\Collection;
  * Mesmo formato pro Dashboard e pra sidebar (prop compartilhada
  * `spaces`), pra que o evento `agent-session.updated` atualize os dois
  * com a mesma função no front.
+ *
+ * Espaço monorepo (pasta sem .git com repositórios dentro): os projetos
+ * cadastrados de dentro da pasta saem do nível de cima e vêm em `members`.
  */
 class SpaceTree
 {
     /** @var array<string, true>|null */
     private ?array $running = null;
 
-    public function __construct(private SessionLiveness $liveness, private ProjectDockerService $docker) {}
+    public function __construct(private SessionLiveness $liveness, private ProjectDockerService $docker, private MonorepoService $monorepo) {}
 
     /**
      * @return Collection<int, array<string, mixed>>
@@ -31,13 +35,24 @@ class SpaceTree
         $this->liveness->reconcile();
         $this->running = null;
 
-        return Project::query()
+        $projects = Project::query()
             ->userProjects()
             ->whereNull('parent_project_id')
             ->with(['latestSession', 'instances.latestSession'])
             ->orderBy('name')
-            ->get()
-            ->map(fn (Project $project) => $this->present($project));
+            ->get();
+
+        $members = $this->monorepo->members($projects);
+        $inside = collect($members)->flatten()->all();
+
+        return $projects
+            ->reject(fn (Project $project) => in_array($project->id, $inside, true))
+            ->values()
+            ->map(fn (Project $project) => [
+                ...$this->present($project),
+                'monorepo' => $this->monorepo->isMonorepo($project),
+                'members' => $projects->whereIn('id', $members[$project->id] ?? [])->values()->map(fn (Project $member) => [...$this->present($member), 'members' => []])->all(),
+            ]);
     }
 
     /**

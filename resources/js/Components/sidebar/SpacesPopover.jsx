@@ -2,7 +2,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { Link } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import SpaceTree from './SpaceTree';
-import { activeCount, usePinnedSpaces } from './spaces';
+import { activeCount, folders, usePinnedSpaces } from './spaces';
 
 /**
  * Lista de todos os espaços → pastas, com busca e alfinete (fixar na
@@ -17,14 +17,14 @@ function SpacesPanel({ spaces, currentId, close }) {
     const defaults = useMemo(
         () =>
             spaces
-                .filter((s) => activeCount(s) > 0 || s.id === currentId || (s.instances ?? []).some((i) => i.id === currentId))
+                .filter((s) => activeCount(s) > 0 || folders(s).some((f) => f.id === currentId))
                 .map((s) => String(s.id)),
         [spaces, currentId],
     );
 
     const q = query.trim().toLowerCase();
     const filtered = q
-        ? spaces.filter((s) => [s.name, s.slug, ...(s.instances ?? []).map((i) => i.branch || i.name)].some((t) => (t ?? '').toLowerCase().includes(q)))
+        ? spaces.filter((s) => [s.name, s.slug, ...folders(s).flatMap((f) => [f.name, f.branch])].some((t) => (t ?? '').toLowerCase().includes(q)))
         : spaces;
 
     return (

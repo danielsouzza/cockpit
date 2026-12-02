@@ -7,7 +7,7 @@ import CommandPalette from '@/Components/sidebar/CommandPalette';
 import AssistantDock from '@/assistant/AssistantDock';
 import { SpacesPopover } from '@/Components/sidebar/SpacesPopover';
 import * as Popover from '@radix-ui/react-popover';
-import { activeCount, currentProjectId, findFolder, folderStatus, spaceLead, spaceStatus, statusText, usePinnedSpaces } from '@/Components/sidebar/spaces';
+import { activeCount, currentProjectId, findFolder, folders, folderStatus, spaceLead, spaceStatus, statusText, usePinnedSpaces } from '@/Components/sidebar/spaces';
 import { Link, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
@@ -134,7 +134,7 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
     const { spaces, toasts, dismissToast } = useAgentFeed(sharedSpaces, currentId);
     useCockpitRemote();
 
-    const currentSpace = spaces.find((sp) => sp.id === currentId || (sp.instances ?? []).some((i) => i.id === currentId));
+    const currentSpace = spaces.find((sp) => folders(sp).some((f) => f.id === currentId));
     const currentSpaceId = currentSpace ? String(currentSpace.id) : null;
 
     const totalActive = spaces.reduce((n, s) => n + activeCount(s), 0);

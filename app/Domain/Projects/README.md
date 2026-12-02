@@ -119,6 +119,28 @@ Ambos os métodos lançam `RuntimeException` em qualquer falha real de
 git/docker — nada é engolido silenciosamente, o controller repassa a
 mensagem.
 
+## `MonorepoService` — espaço que é uma pasta com repositórios dentro
+
+Projeto cuja pasta **não tem `.git`** na raiz (ex.: `novo_mentor/` com
+`mento_app_2/` e `mentor-frontend/`). O Claude do espaço trabalha na raiz,
+com o `CLAUDE.md` dela, e enxerga todos os repositórios.
+
+- **Repositórios do espaço**: subpastas de 1º nível com `.git` (diretório
+  ou arquivo de worktree), sem ocultas, `node_modules` e `vendor`. A tela
+  mostra cada um com branch e alterações (`repos`), no lugar do seletor
+  de branch.
+- **Git só roda dentro de pasta com `.git`**: `git -C` sobe pras pastas
+  acima e responderia por um repositório de fora.
+- **PR**: `projects.pull-request.*` exige `repo` no monorepo; o
+  `PullRequestService` recebe `Project::forRepo()` (cópia não salva com a
+  pasta do repositório e a conta do GitHub do projeto cadastrado nela, ou
+  a do espaço).
+- **Sem frente**: worktree é de um repositório; a instância é recusada no
+  monorepo e criada no espaço do repositório.
+- **Agrupamento**: projetos cadastrados dentro da pasta saem do nível de
+  cima do `SpaceTree` e vêm em `members` (pelo caminho, sem coluna nova);
+  cada um fica com o monorepo mais próximo, e monorepo nunca é membro.
+
 ## Estender
 
 Sem interface/contrato aqui — só um service concreto porque só existe um

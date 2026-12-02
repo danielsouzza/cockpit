@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Projects\Services\MonorepoService;
 use App\Domain\Projects\Services\ProjectDockerService;
 use App\Domain\Projects\Services\WorktreeInstanceService;
 use App\Events\AgentSessionUpdated;
@@ -33,6 +34,7 @@ class SessionController extends Controller
         private readonly DispatchSessionService $dispatcher,
         private readonly ProjectDockerService $docker,
         private readonly WorktreeInstanceService $worktrees,
+        private readonly MonorepoService $monorepo,
     ) {}
 
     /**
@@ -50,6 +52,8 @@ class SessionController extends Controller
     {
         $agentSession = $this->markSeen($project);
 
+        $monorepo = $this->monorepo->isMonorepo($project);
+
         return Inertia::render('Projects/Terminal', [
             'project' => fn () => [
                 'id' => $project->id,
@@ -57,9 +61,13 @@ class SessionController extends Controller
                 'slug' => $project->slug,
                 'preview_host' => $project->previewHost(),
                 'path' => $project->path,
-                'branch' => $this->worktrees->currentBranch($project) ?? $project->branch,
+                // Monorepo: a raiz não é repositório (git subiria pra pasta de cima).
+                'branch' => $monorepo ? null : ($this->worktrees->currentBranch($project) ?? $project->branch),
                 'is_worktree' => $project->is_worktree,
+                'monorepo' => $monorepo,
             ],
+            // Repositórios de dentro do espaço monorepo, com branch e alterações.
+            'repos' => fn () => $monorepo ? $this->monorepo->repos($project) : [],
             // Closures: reload parcial (`only: [...]`) só roda o que pediu —
             // cada uma dessas chama docker/git.
             'dockerRunning' => fn () => $this->docker->isRunning($project),
@@ -69,7 +77,7 @@ class SessionController extends Controller
             'tabs' => fn () => $this->tabs($project->is_worktree && $project->parent ? $project->parent : $project),
             // Feeds both the "Nova instância" dialog and the header's
             // branch switcher (instances have the latter too).
-            'baseBranches' => fn () => $this->worktrees->baseBranches($project),
+            'baseBranches' => fn () => $monorepo ? null : $this->worktrees->baseBranches($project),
             'permissionModes' => AgentSession::PERMISSION_MODES,
             // Conta do Claude: lista curta (sem consultar login) + a do projeto.
             'claudeAccounts' => fn () => ClaudeAccount::query()->orderByDesc('is_primary')->orderBy('name')->get(['id', 'name', 'is_primary']),
