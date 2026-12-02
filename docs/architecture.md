@@ -29,6 +29,9 @@ app/Domain/
   Projects/      onboarding, worktrees, docker, previews
     Provisioning/  "new project" pipeline (templates, clone, compose)
   Services/      service catalog, containers, databases, adoption
+
+whatsapp/        optional WhatsApp channel for the assistant (Node, Baileys),
+                 its own container; talks to the app over HTTP
 ```
 
 Each module has its own README with the details that don't fit here.

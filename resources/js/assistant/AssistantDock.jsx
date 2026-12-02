@@ -6,6 +6,7 @@ import { currentSpeechAnalyser, setBrowserVoice, speak, stopSpeaking, unlockAudi
 import { claudeDictationSupported, useClaudeDictation } from './useClaudeDictation';
 import { speechInputSupported, useSpeechInput } from './useSpeechInput';
 import { useNativeVoice } from './useNativeVoice';
+import WhatsAppControl from './WhatsAppControl';
 
 /**
  * Assistente de voz: segura Ctrl+Espaço (ou o microfone) e fala pro
@@ -471,6 +472,7 @@ export default function JarvisDock() {
                         <strong>{name}</strong>
                         <span className="assistant-phase">{liveText || PHASE_LABEL[phase]}</span>
                         <span className="assistant-spacer" />
+                        <WhatsAppControl />
                         {controls || (
                             <span className="assistant-hint" title="Ctrl+Espaço também: segure pra falar">Clique: ditar · Segure: falar · Esc: cancelar</span>
                         )}

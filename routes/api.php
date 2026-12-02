@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AgentSessionExitController;
 use App\Http\Controllers\Api\AgentSessionLimitController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\ProjectSetupController;
+use App\Http\Controllers\VoiceAssistantController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('cockpit.hook')->group(function () {
@@ -34,4 +35,8 @@ Route::middleware('cockpit.hook')->group(function () {
     Route::get('/assistant/projects/{project}', [AssistantController::class, 'show']);
     Route::post('/assistant/projects/{project}/instructions', [AssistantController::class, 'instruct']);
     Route::get('/assistant/tasks/{task}', [AssistantController::class, 'task']);
+
+    // Canal WhatsApp (whatsapp/): o que a pessoa escreve no chat consigo
+    // mesma entra igual ao chat digitado no dock.
+    Route::post('/assistant/inbound', [VoiceAssistantController::class, 'message']);
 });

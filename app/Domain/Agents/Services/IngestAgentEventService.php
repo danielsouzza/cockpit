@@ -5,6 +5,7 @@ namespace App\Domain\Agents\Services;
 use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Assistant\AssistantTasks;
 use App\Events\AgentSessionUpdated;
+use App\Events\AssistantReplied;
 use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
 use App\Models\Project;
@@ -67,6 +68,10 @@ class IngestAgentEventService
         $agentSession->setRelation('project', $project);
 
         AgentSessionUpdated::broadcastFor($agentSession, $event->lastMessage);
+
+        if ($project->isAssistant() && filled($event->lastMessage)) {
+            AssistantReplied::dispatch($event->lastMessage);
+        }
 
         $this->reportToAssistant($agentSession, $previousStatus, $event->lastMessage);
 
