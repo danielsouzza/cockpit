@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Host-side satellite service: spawns real `claude` CLI terminal processes (node-pty) and streams them to the browser over a WebSocket.",
   "scripts": {
-    "start": "node src/server.mjs"
+    "start": "node src/server.mjs",
+    "test": "node --test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",

@@ -47,6 +47,9 @@ class VoiceAssistantController extends Controller
             'ws_url' => config('cockpit.agent_runner_ws_url')."/ws/sessions/{$session->id}?token=".config('cockpit.hook_token'),
             'spawned' => $status === 'spawned',
             'native_voice' => $this->nativeVoice(),
+            // Ditado pelo reconhecimento do Claude (agent-runner dictate.mjs):
+            // microfone do navegador, texto parcial ao vivo.
+            'dictate_url' => config('cockpit.agent_runner_ws_url')."/ws/dictate/{$session->id}?token=".config('cockpit.hook_token'),
         ]);
     }
 

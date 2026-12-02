@@ -310,7 +310,7 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
         env: cleanEnv(configDir, githubToken),
     });
 
-    const entry = { pty: ptyProcess, projectPath, logPath, logStream, clients: new Set(), buffer: "", spawnedAt: Date.now(), scan: "", lastLimit: null };
+    const entry = { pty: ptyProcess, projectPath, configDir: claudeConfigDir(configDir), logPath, logStream, clients: new Set(), buffer: "", spawnedAt: Date.now(), scan: "", lastLimit: null };
 
     ptyProcess.onData((data) => {
         entry.buffer = (entry.buffer + data).slice(-MAX_BUFFER_CHARS);
