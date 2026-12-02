@@ -27,20 +27,33 @@ beforeEach(function () {
 
 afterEach(fn () => File::deleteDirectory($this->dir));
 
-function assistantStop(string $lastMessage, ?string $path = null)
+/**
+ * Um turno do assistente: o prompt (UserPromptSubmit, que vira o summary)
+ * e a resposta no Stop. O prompt diz de onde veio a pergunta.
+ */
+function assistantStop(string $lastMessage, ?string $path = null, ?string $prompt = '(WhatsApp) como está o Navegante?')
 {
+    $path ??= app(AssistantWorkspace::class)->ensure()->path;
+
+    if ($prompt !== null) {
+        test()->withToken('secret')->postJson('/api/agent-events', [
+            'project_path' => $path, 'session_id' => 'conversa', 'status' => 'running', 'summary' => $prompt,
+        ])->assertCreated();
+    }
+
     return test()->withToken('secret')->postJson('/api/agent-events', [
-        'project_path' => $path ?? app(AssistantWorkspace::class)->ensure()->path,
+        'project_path' => $path,
         'session_id' => 'conversa',
         'status' => 'awaiting_review',
         'last_message' => $lastMessage,
     ]);
 }
 
+/** [texto, tipo] de cada resposta repassada ao bridge. */
 function whatsappReplies(): array
 {
     return Http::recorded(fn (Request $r) => $r->url() === 'http://whatsapp:8093/reply')
-        ->map(fn ($pair) => $pair[0]['text'])->all();
+        ->map(fn ($pair) => [$pair[0]['text'], $pair[0]['kind']])->values()->all();
 }
 
 describe('mensagem que chega do WhatsApp', function () {
@@ -53,7 +66,7 @@ describe('mensagem que chega do WhatsApp', function () {
         $this->withToken('secret')->postJson('/api/assistant/inbound', ['text' => ' como está o Navegante? '])->assertOk();
 
         $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
-        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input" && $r['data'] === 'como está o Navegante?');
+        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input" && $r['data'] === '(WhatsApp) como está o Navegante?');
     });
 
     it('texto vazio: 422, nada digitado', function () {
@@ -86,7 +99,7 @@ describe('nota de voz que chega do WhatsApp', function () {
         Http::assertSent(fn (Request $r) => $r->url() === "http://runner/transcribe?session={$assistant->id}&language=pt"
             && $r->body() === 'OggS-audio' && $r->hasHeader('Content-Type', 'audio/ogg') && $r->hasHeader('Authorization', 'Bearer secret'));
         Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input"
-            && $r['data'] === '(áudio do WhatsApp, transcrito) abre o terminal do Navegante');
+            && $r['data'] === '(WhatsApp, áudio transcrito) abre o terminal do Navegante');
     });
 
     it('exige o token', function () {
@@ -122,11 +135,29 @@ describe('nota de voz que chega do WhatsApp', function () {
 });
 
 describe('resposta do assistente', function () {
-    it('vai pro bridge com o token', function () {
+    it('pergunta que veio do WhatsApp: a resposta vai pro bridge, com o token', function () {
         assistantStop('Pronto, o Navegante passou nos testes.')->assertCreated();
 
-        expect(whatsappReplies())->toBe(['Pronto, o Navegante passou nos testes.']);
+        expect(whatsappReplies())->toBe([['Pronto, o Navegante passou nos testes.', 'reply']]);
         Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/reply' && $r->hasHeader('Authorization', 'Bearer secret'));
+    });
+
+    it('nota de voz que veio do WhatsApp: a resposta também vai', function () {
+        assistantStop('Abri.', prompt: '(WhatsApp, áudio transcrito) abre o terminal')->assertCreated();
+
+        expect(whatsappReplies())->toBe([['Abri.', 'reply']]);
+    });
+
+    it('aviso de projeto: vai como aviso', function () {
+        assistantStop('O Navegante terminou os testes.', prompt: '[Cockpit] O projeto Navegante terminou.')->assertCreated();
+
+        expect(whatsappReplies())->toBe([['O Navegante terminou os testes.', 'notice']]);
+    });
+
+    it('pergunta digitada no chat do Cockpit: a resposta fica no Cockpit', function () {
+        assistantStop('Está tudo verde.', prompt: 'como está o Navegante?')->assertCreated();
+
+        expect(whatsappReplies())->toBe([]);
     });
 
     it('resposta de outro projeto não vai', function () {
@@ -199,6 +230,17 @@ describe('painel do WhatsApp no dock', function () {
         Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/conversation' && $r['active'] === true);
     });
 
+    it('ligar e desligar os avisos repassa pro bridge', function () {
+        $this->postJson('/assistant/whatsapp/notices', ['on' => false])->assertOk();
+
+        Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/notices' && $r['on'] === false);
+    });
+
+    it('avisos exigem true ou false', function () {
+        $this->postJson('/assistant/whatsapp/notices', ['on' => 'não'])->assertUnprocessable();
+        Http::assertNothingSent();
+    });
+
     it('ligar a conversa exige true ou false', function () {
         $this->postJson('/assistant/whatsapp/conversation', ['active' => 'sim'])->assertUnprocessable();
         Http::assertNothingSent();
@@ -214,5 +256,44 @@ describe('painel do WhatsApp no dock', function () {
         $this->whatsapp = fn () => Http::response(['message' => 'Unauthorized'], 401);
 
         $this->postJson('/assistant/whatsapp/connect')->assertStatus(502);
+    });
+});
+
+describe('o assistente liga e desliga o WhatsApp (MCP)', function () {
+    it('exige o token', function () {
+        $this->postJson('/api/assistant/whatsapp', ['notices' => false])->assertUnauthorized();
+        Http::assertNothingSent();
+    });
+
+    it('desliga a conversa e os avisos e devolve o status', function () {
+        $this->whatsapp = fn (Request $r) => str_ends_with($r->url(), '/status')
+            ? Http::response(['state' => 'connected', 'active' => false, 'notices' => false])
+            : Http::response(['ok' => true]);
+
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp', ['conversation' => false, 'notices' => false])
+            ->assertOk()->assertJson(['active' => false, 'notices' => false]);
+
+        Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/conversation' && $r['active'] === false);
+        Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/notices' && $r['on'] === false);
+    });
+
+    it('só os avisos: a conversa não é tocada', function () {
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp', ['notices' => true])->assertOk();
+
+        Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/notices' && $r['on'] === true);
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/conversation'));
+    });
+
+    it('sem nada pra mudar, ou valor que não é true/false: 422', function () {
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp', [])->assertUnprocessable();
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp', ['conversation' => 'sim'])->assertUnprocessable();
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp', ['conversation' => true, 'notices' => 'não'])->assertUnprocessable();
+        Http::assertNothingSent();
+    });
+
+    it('bridge fora do ar: 502', function () {
+        $this->whatsapp = fn () => Http::failedConnection();
+
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp', ['notices' => false])->assertStatus(502);
     });
 });

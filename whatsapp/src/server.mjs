@@ -41,10 +41,17 @@ export function createServer({ bridge, token, qrToDataUrl }) {
             await bridge.setActive(body.active);
             return { ok: true };
         },
+        "POST /notices": async (body) => {
+            if (typeof body.on !== "boolean") return [422, { message: "on deve ser true ou false." }];
+            await bridge.setNotices(body.on);
+            return { ok: true };
+        },
         "POST /reply": async (body) => {
             const text = typeof body.text === "string" ? body.text.trim() : "";
             if (text === "") return [422, { message: "Texto vazio." }];
-            return bridge.reply(text);
+            const kind = body.kind ?? "reply";
+            if (!["reply", "notice"].includes(kind)) return [422, { message: "kind deve ser reply ou notice." }];
+            return bridge.reply(text, kind);
         },
     };
 

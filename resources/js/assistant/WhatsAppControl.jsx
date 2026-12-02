@@ -76,8 +76,9 @@ export function useWhatsApp({ poll }) {
         }
     };
     const setActive = (active) => run('assistant.whatsapp.conversation', { active });
+    const setNotices = (on) => run('assistant.whatsapp.notices', { on });
 
-    return { status, error, busy, qrExpired, connect, disconnect, setActive };
+    return { status, error, busy, qrExpired, connect, disconnect, setActive, setNotices };
 }
 
 export function WhatsAppStatus({ status }) {
@@ -156,9 +157,10 @@ function Step({ n, done, title, children }) {
 
 /** Tela completa, em Configurações. */
 export function WhatsAppSetup({ whatsapp }) {
-    const { status, error, busy, qrExpired, connect, disconnect, setActive } = whatsapp;
+    const { status, error, busy, qrExpired, connect, disconnect, setActive, setNotices } = whatsapp;
     const connected = status.state === 'connected';
     const active = connected && Boolean(status.active);
+    const notices = status.notices !== false;
 
     return (
         <>
@@ -183,12 +185,27 @@ export function WhatsAppSetup({ whatsapp }) {
                             ? 'O que você mandar em "Mensagem para mim" vai para o assistente.'
                             : 'Desligada, o chat com você mesmo continua só seu.'}
                     </p>
+                    <Switch
+                        checked={active && notices}
+                        disabled={!active || busy !== null}
+                        onChange={setNotices}
+                        label="Avisos dos projetos"
+                    />
+                    <p className="wa-muted">
+                        {active && notices
+                            ? 'Quando um projeto termina ou precisa de você, o aviso também chega no WhatsApp.'
+                            : 'Os avisos dos projetos ficam só no Cockpit.'}
+                    </p>
                 </Step>
 
                 <Step n={3} done={false} title="Conversar">
                     <p className="wa-muted">
                         No celular, abra o chat com você mesmo e escreva, ou mande uma nota de voz. A resposta chega com <code>*Cockpit:*</code> na frente,
-                        e a de uma nota de voz começa com <code>Ouvi: "…"</code>, o que foi entendido. Os avisos dos projetos também chegam.
+                        e a de uma nota de voz começa com <code>Ouvi: "…"</code>, o que foi entendido. O que você escreve no chat do Cockpit é respondido
+                        só no Cockpit.
+                    </p>
+                    <p className="wa-muted">
+                        Também dá para pedir ao assistente: "desliga os avisos do WhatsApp" ou "para de me mandar no WhatsApp".
                     </p>
                     <div className="wa-row">
                         <span className="wa-muted">Pelo próprio chat:</span>

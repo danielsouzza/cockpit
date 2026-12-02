@@ -14,5 +14,9 @@ class AssistantReplied
 {
     use Dispatchable;
 
-    public function __construct(public readonly string $text) {}
+    /**
+     * $prompt: o que abriu o turno (o summary da sessão), pra quem ouve
+     * saber de onde veio a pergunta (ver WhatsApp\WhatsAppTurn).
+     */
+    public function __construct(public readonly string $text, public readonly ?string $prompt = null) {}
 }

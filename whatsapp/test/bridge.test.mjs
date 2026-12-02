@@ -64,7 +64,7 @@ function setup({ saved = {}, forward = async () => {}, deliverAudio = async () =
 }
 
 test("começa desconectado; a conversa ligada sobrevive a um restart", () => {
-    assert.deepEqual(setup().bridge.status(), { state: "disconnected", qr: null, number: null, active: false });
+    assert.deepEqual(setup().bridge.status(), { state: "disconnected", qr: null, number: null, active: false, notices: true });
     assert.equal(setup({ saved: { active: true } }).bridge.status().active, true);
 });
 
@@ -75,10 +75,10 @@ test("conectar abre uma sessão só; o QR e o número aparecem no status", async
     assert.equal(sessions.length, 1);
 
     sessions[0].events.onState({ state: "qr", qr: "2@abc" });
-    assert.deepEqual(bridge.status(), { state: "qr", qr: "2@abc", number: null, active: false });
+    assert.deepEqual(bridge.status(), { state: "qr", qr: "2@abc", number: null, active: false, notices: true });
 
     sessions[0].events.onState({ state: "connected", me: ME, lid: null });
-    assert.deepEqual(bridge.status(), { state: "connected", qr: null, number: "5511999990000", active: false });
+    assert.deepEqual(bridge.status(), { state: "connected", qr: null, number: "5511999990000", active: false, notices: true });
 });
 
 test("sessão encerrada (deslogou, QR esgotou): conectar abre outra", async () => {
@@ -141,12 +141,12 @@ test("/cockpit-start liga e confirma; /cockpit-stop desliga e confirma; nada rep
     await incoming("/cockpit-start", "A");
     await bridge.idle();
     assert.equal(bridge.status().active, true);
-    assert.deepEqual(store.data, { active: true });
+    assert.deepEqual(store.data, { active: true, notices: true });
 
     await incoming("/cockpit-stop", "B");
     await bridge.idle();
     assert.equal(bridge.status().active, false);
-    assert.deepEqual(store.data, { active: false });
+    assert.deepEqual(store.data, { active: false, notices: true });
 
     assert.deepEqual(forwarded, []);
     assert.equal(session.sent.length, 2);
@@ -160,7 +160,7 @@ test("ligar/desligar pelo Cockpit também guarda e avisa no WhatsApp", async () 
     const session = await connected();
     await bridge.setActive(true);
     await bridge.idle();
-    assert.deepEqual(store.data, { active: true });
+    assert.deepEqual(store.data, { active: true, notices: true });
     assert.match(session.sent[0].text, /iniciada/);
 });
 
@@ -380,4 +380,58 @@ test("desconectado: nem começa a digitar", async () => {
     await bridge.setActive(true);
     await bridge.idle();
     assert.equal(clock.pending.length, 0);
+});
+
+// — avisos dos projetos: vão com a conversa ligada, e têm interruptor próprio —
+
+test("aviso de projeto: vai com a conversa ligada, como as respostas", async () => {
+    const { bridge, connected } = setup({ saved: { active: true } });
+    const session = await connected();
+    assert.deepEqual(await bridge.reply("O Mentor terminou.", "notice"), { sent: true });
+    await bridge.idle();
+    assert.deepEqual(session.sent.map((m) => m.text), ["*Cockpit:* O Mentor terminou."]);
+});
+
+test("avisos desligados: aviso não vai, resposta vai", async () => {
+    const { bridge, connected } = setup({ saved: { active: true, notices: false } });
+    const session = await connected();
+    assert.deepEqual(await bridge.reply("O Mentor terminou.", "notice"), { sent: false });
+    assert.deepEqual(await bridge.reply("Abri.", "reply"), { sent: true });
+    await bridge.idle();
+    assert.deepEqual(session.sent.map((m) => m.text), ["*Cockpit:* Abri."]);
+});
+
+test("conversa desligada: nem aviso vai", async () => {
+    const { bridge, connected } = setup({ saved: { active: false, notices: true } });
+    const session = await connected();
+    assert.deepEqual(await bridge.reply("O Mentor terminou.", "notice"), { sent: false });
+    await bridge.idle();
+    assert.equal(session.sent.length, 0);
+});
+
+test("o Ouvi vai só com a resposta, não com um aviso que chegou antes", async () => {
+    const { bridge, connected, voiceNote } = setup({ saved: { active: true } });
+    const session = await connected();
+    await voiceNote();
+    await bridge.reply("O Navegante terminou.", "notice");
+    await bridge.reply("Abri.", "reply");
+    await bridge.idle();
+    assert.deepEqual(session.sent.map((m) => m.text), ["*Cockpit:* O Navegante terminou.", '*Cockpit:* Ouvi: "abre o terminal"\n\nAbri.']);
+});
+
+test("desligar e ligar os avisos: guarda, sobrevive ao restart e confirma no WhatsApp", async () => {
+    const { bridge, connected, store } = setup({ saved: { active: true } });
+    const session = await connected();
+    await bridge.setNotices(false);
+    await bridge.idle();
+    assert.deepEqual(store.data, { active: true, notices: false });
+    assert.equal(bridge.status().notices, false);
+    assert.match(session.sent[0].text, /avisos dos projetos desligados/);
+
+    assert.equal(setup({ saved: store.data }).bridge.status().notices, false);
+
+    await bridge.setNotices(true);
+    await bridge.idle();
+    assert.deepEqual(store.data, { active: true, notices: true });
+    assert.match(session.sent[1].text, /avisos dos projetos ligados/);
 });

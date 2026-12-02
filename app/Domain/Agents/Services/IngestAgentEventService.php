@@ -72,7 +72,7 @@ class IngestAgentEventService
         AgentSessionUpdated::broadcastFor($agentSession, $event->lastMessage, $event->step, $event->hookEvent);
 
         if ($project->isAssistant() && filled($event->lastMessage)) {
-            AssistantReplied::dispatch($event->lastMessage);
+            AssistantReplied::dispatch($event->lastMessage, $agentSession->summary);
         }
 
         $this->reportToAssistant($agentSession, $previousStatus, $event->lastMessage);

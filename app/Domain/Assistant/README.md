@@ -176,10 +176,13 @@ corre risco de bloqueio pelo WhatsApp; use por sua conta.
    mensagem aparece no painel do assistente, e a resposta volta no
    WhatsApp com `*Cockpit:*` na frente. A resposta a uma nota de voz
    começa com `Ouvi: "…"`: o texto exato que a transcrição devolveu, não
-   a IA repetindo. Com a conversa ligada, as respostas aos avisos dos
-   projetos (terminou, precisa de você) também chegam.
+   a IA repetindo. Os avisos dos projetos (terminou, precisa de você)
+   também chegam, com interruptor próprio em Configurações. O que você
+   escreve no chat do Cockpit é respondido só no Cockpit.
 5. `/cockpit-stop` (ou desligar em Configurações) encerra. O chat volta
-   a ser só seu: nada mais é lido nem repassado.
+   a ser só seu: nada mais é lido nem repassado. Também dá para pedir
+   ao assistente ("desliga os avisos do WhatsApp", "para de me mandar no
+   WhatsApp"): ele usa a ferramenta `whatsapp` do MCP `projects`.
 
 Texto e nota de voz (até 5 min); foto, vídeo e figurinha são ignorados.
 Outras conversas nunca são lidas. **Desconectar** em Configurações (ou tirar o
@@ -189,10 +192,10 @@ aparelho no celular) apaga o login.
 
 ```
 celular, chat consigo mesmo ─► container whatsapp (whatsapp/, Baileys)
-  └─ conversa ligada ─► POST /api/assistant/inbound ─► igual ao POST /assistant/message
+  └─ conversa ligada ─► POST /api/assistant/inbound ─► "(WhatsApp) <texto>" no assistente
   └─ nota de voz ─► POST /api/assistant/inbound-audio (o OGG) ─► AssistantAudioController
        └─ agent-runner POST /transcribe ─► OGG/Opus → PCM 16 kHz ─► voice_stream do Claude (o do ditado)
-       └─ "(áudio do WhatsApp, transcrito) <texto>" pro assistente; o texto volta pro "Ouvi"
+       └─ "(WhatsApp, áudio transcrito) <texto>" pro assistente; o texto volta pro "Ouvi"
 assistente responde ─► hook Stop ─► IngestAgentEventService ─► evento AssistantReplied
   └─ ForwardReplyToWhatsApp (fila) ─► POST /reply no bridge ─► "*Cockpit:* resposta"
 ```
@@ -200,10 +203,18 @@ assistente responde ─► hook Stop ─► IngestAgentEventService ─► event
 - **Pouco acoplamento:** o bridge é um container à parte. O Laravel só
   conhece `config('cockpit.whatsapp.url')` (vazio desliga o canal), o
   evento `AssistantReplied` e o `WhatsApp\WhatsAppBridge`.
-- **Quem decide o quê:** o estado da conversa (ligada ou não) e a sessão
-  do WhatsApp moram no bridge (`~/.cockpit/whatsapp/state.json`). O
-  Laravel sempre repassa a resposta, e o bridge descarta se a conversa
-  estiver desligada.
+- **O que vai para o WhatsApp:** o `Stop` do assistente traz a resposta,
+  e o prompt do turno (o `summary` que o `UserPromptSubmit` gravou) diz
+  de onde veio a pergunta (`WhatsApp\WhatsAppTurn`):
+  - começa com `(WhatsApp) ` ou `(WhatsApp, áudio transcrito) ` → vai,
+    como resposta;
+  - começa com `[Cockpit]` (aviso de projeto) → vai, como aviso;
+  - qualquer outro (o chat do Cockpit, a voz no dock) → não vai.
+- **Quem decide o quê:** a conversa (ligada ou não), os avisos (ligados
+  ou não) e a sessão do WhatsApp moram no bridge
+  (`~/.cockpit/whatsapp/state.json`). O Laravel repassa a resposta com o
+  tipo, e o bridge descarta a resposta com a conversa desligada e o aviso
+  com a conversa ou os avisos desligados.
 - **Ligar e desligar:** pelo botão WhatsApp no painel do assistente, ou
   mandando `/cockpit-start` e `/cockpit-stop` no próprio chat. Com a
   conversa desligada, o chat consigo mesmo volta a ser só seu.
@@ -220,18 +231,19 @@ assistente responde ─► hook Stop ─► IngestAgentEventService ─► event
   esse venceu). O áudio vai inteiro de uma vez depois que o serviço
   abre, e o prazo do final cresce com a duração: 66 s de fala levam uns
   15 s. O assistente recebe o texto com a marca
-  `(áudio do WhatsApp, transcrito)`, pra relevar erro de transcrição.
+  `(WhatsApp, áudio transcrito)`, pra relevar erro de transcrição.
 - **"Ouvi":** o texto transcrito espera a próxima resposta do assistente
-  e vai no começo dela; sem resposta em 3 min, sai sozinho. Se um aviso
-  de projeto chegar antes da resposta, o "Ouvi" vai junto dele.
+  (aviso de projeto não conta) e vai no começo dela; sem resposta em
+  3 min, sai sozinho.
 - **"Digitando…":** toda mensagem do bridge sai com o "digitando…" antes
   (presença `composing`) e uma espera proporcional ao texto, de 0,8 s a
   4 s, uma mensagem de cada vez, pra não parecer robô. O `/reply` entra
   na fila e volta na hora. No chat consigo mesmo, o celular pode não
   mostrar o "digitando…" de um aparelho conectado; a espera vale igual.
-- **Avisos dos projetos também vão:** com a conversa ligada, a resposta
-  do assistente aos avisos `[Cockpit] …` também vai pro WhatsApp. É de
-  propósito: falar dos agentes sem estar no computador.
+- **Avisos dos projetos também vão:** com a conversa e os avisos
+  ligados, a resposta do assistente aos avisos `[Cockpit] …` vai pro
+  WhatsApp, com o "digitando…" como as outras. É de propósito: saber dos
+  agentes sem estar no computador.
 - **Login:** `~/.cockpit/whatsapp/auth` equivale ao login do WhatsApp.
   Não compartilhe. Deslogar pelo celular apaga a pasta, e o QR volta a
   ser pedido pelo botão.

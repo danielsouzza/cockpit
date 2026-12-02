@@ -39,7 +39,10 @@ export function createBridge({
     log = console,
 }) {
     let session = null;
-    let active = store.load()?.active === true;
+    const saved = store.load() ?? {};
+    let active = saved.active === true;
+    // avisos dos projetos: ligados até alguém desligar
+    let notices = saved.notices !== false;
     const conn = { state: "disconnected", qr: null, me: null, lid: null };
     const sentIds = new Set();
     let heard = [];
@@ -137,13 +140,13 @@ export function createBridge({
 
     async function setActive(on) {
         active = on;
-        store.save({ active });
+        store.save({ active, notices });
         // confirmação na fila; quem ligou (Cockpit ou o chat) não espera a digitação
         void say(on ? "conversa iniciada. Mande /cockpit-stop para encerrar." : "conversa encerrada. Mande /cockpit-start para voltar.");
     }
 
     return {
-        status: () => ({ state: conn.state, qr: conn.qr, number: conn.me ? bareJid(conn.me).split("@")[0] : null, active }),
+        status: () => ({ state: conn.state, qr: conn.qr, number: conn.me ? bareJid(conn.me).split("@")[0] : null, active, notices }),
 
         async connect() {
             if (session) return;
@@ -160,10 +163,26 @@ export function createBridge({
 
         setActive,
 
-        /** Resposta do assistente: só com a conversa ligada. Entra na fila e volta na hora. */
-        async reply(text) {
+        async setNotices(on) {
+            notices = on;
+            store.save({ active, notices });
+            void say(on ? "avisos dos projetos ligados." : "avisos dos projetos desligados. As respostas ao que você mandar daqui continuam.");
+        },
+
+        /**
+         * Do assistente: `reply` (ao que veio daqui) ou `notice` (aviso de
+         * projeto, que também respeita o interruptor dos avisos). Só com a
+         * conversa ligada; entra na fila e volta na hora. O "Ouvi" vai só
+         * junto de uma resposta.
+         */
+        async reply(text, kind = "reply") {
             if (!active || conn.state !== "connected") return { sent: false };
-            void say(takeHeard() + text);
+            if (kind === "notice") {
+                if (!notices) return { sent: false };
+                void say(text);
+            } else {
+                void say(takeHeard() + text);
+            }
             return { sent: true };
         },
 

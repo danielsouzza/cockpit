@@ -9,7 +9,8 @@ const bridge = {
     connect: async () => calls.push(["connect"]),
     logout: async () => calls.push(["logout"]),
     setActive: async (on) => calls.push(["active", on]),
-    reply: async (text) => (calls.push(["reply", text]), { sent: true }),
+    reply: async (text, kind) => (calls.push(["reply", text, kind]), { sent: true }),
+    setNotices: async (on) => calls.push(["notices", on]),
 };
 
 let base;
@@ -44,10 +45,12 @@ test("comandos chegam no bridge", async () => {
     calls.length = 0;
     assert.equal((await call("/connect", { method: "POST" })).status, 200);
     assert.equal((await call("/conversation", { method: "POST", body: { active: true } })).status, 200);
-    const reply = await call("/reply", { method: "POST", body: { text: "feito" } });
+    assert.equal((await call("/notices", { method: "POST", body: { on: false } })).status, 200);
+    const reply = await call("/reply", { method: "POST", body: { text: "feito", kind: "notice" } });
     assert.deepEqual(await reply.json(), { sent: true });
     assert.equal((await call("/logout", { method: "POST" })).status, 200);
-    assert.deepEqual(calls, [["connect"], ["active", true], ["reply", "feito"], ["logout"]]);
+    assert.equal((await call("/reply", { method: "POST", body: { text: "sem tipo" } })).status, 200);
+    assert.deepEqual(calls, [["connect"], ["active", true], ["notices", false], ["reply", "feito", "notice"], ["logout"], ["reply", "sem tipo", "reply"]]);
 });
 
 test("pedido inválido: 422 sem chamar o bridge; rota desconhecida: 404", async () => {
@@ -56,6 +59,8 @@ test("pedido inválido: 422 sem chamar o bridge; rota desconhecida: 404", async 
     assert.equal((await call("/connect", { method: "POST", body: "{quebrado" })).status, 422);
     assert.equal((await call("/reply", { method: "POST", body: { text: "x".repeat(70 * 1024) } })).status, 422);
     assert.equal((await call("/conversation", { method: "POST", body: { active: "sim" } })).status, 422);
+    assert.equal((await call("/notices", { method: "POST", body: { on: 1 } })).status, 422);
+    assert.equal((await call("/reply", { method: "POST", body: { text: "x", kind: "spam" } })).status, 422);
     assert.equal((await call("/nada")).status, 404);
     assert.deepEqual(calls, []);
 });

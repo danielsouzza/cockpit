@@ -15,6 +15,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { loadToken } from "../token.mjs";
+import { switchWhatsApp } from "./whatsappSwitch.mjs";
 
 const token = loadToken();
 // Same env agent-runner already has (http://app/api/agent-events): only
@@ -250,6 +251,26 @@ projectTool(
     "Troca a conta do Claude (tipo claude: nome da conta, ou 'principal') ou do GitHub (tipo github: login, ou 'padrão') daquele projeto. Com o terminal aberto, ele reinicia na conta nova continuando a conversa.",
     { tipo: z.enum(["claude", "github"]), conta: z.string(), forcar: z.boolean().optional().describe("trocar mesmo se ele estiver no meio de uma resposta") },
     (p, { tipo, conta, forcar }) => api(`projects/${p.id}/${tipo}-account`, { method: "POST", body: JSON.stringify({ account: conta, force: forcar ?? false }) }),
+);
+
+server.registerTool(
+    "whatsapp",
+    {
+        title: "Ligar ou desligar o WhatsApp",
+        description:
+            "Liga ou desliga o canal WhatsApp quando o usuário pedir (ex.: 'para de me mandar no WhatsApp', 'desliga os avisos do WhatsApp', 'volta a me avisar pelo WhatsApp'). conversation=false encerra a conversa pelo WhatsApp (nada mais vai nem vem de lá); notices=false para só os avisos dos projetos (as respostas ao que ele mandar pelo WhatsApp continuam). Confirme ao usuário o que ficou.",
+        inputSchema: {
+            conversation: z.boolean().optional().describe("conversa pelo WhatsApp ligada (true) ou desligada (false)"),
+            notices: z.boolean().optional().describe("avisos dos projetos no WhatsApp ligados (true) ou desligados (false)"),
+        },
+    },
+    async ({ conversation, notices }) => {
+        try {
+            return text(await switchWhatsApp(api, { conversation, notices }));
+        } catch (err) {
+            return failure(err);
+        }
+    },
 );
 
 await server.connect(new StdioServerTransport());

@@ -55,11 +55,12 @@ class WhatsAppBridge
     }
 
     /**
-     * Resposta do assistente; o bridge descarta se a conversa estiver desligada.
+     * Resposta do assistente; $kind 'reply' ou 'notice'. O bridge descarta
+     * com a conversa (ou, no aviso, os avisos) desligada.
      */
-    public function reply(string $text): void
+    public function reply(string $text, string $kind): void
     {
-        $this->command('reply', ['text' => $text]);
+        $this->command('reply', ['text' => $text, 'kind' => $kind]);
     }
 
     private function http(): PendingRequest
