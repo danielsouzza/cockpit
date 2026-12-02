@@ -80,6 +80,8 @@ Route::delete('/service-databases/{database}', [ServiceController::class, 'destr
 Route::post('/assistant/start', [VoiceAssistantController::class, 'start'])->name('assistant.start');
 Route::post('/assistant/message', [VoiceAssistantController::class, 'message'])->name('assistant.message');
 Route::post('/assistant/speech', [VoiceAssistantController::class, 'speech'])->name('assistant.speech');
+Route::post('/assistant/interrupt', [VoiceAssistantController::class, 'interrupt'])->name('assistant.interrupt');
+Route::get('/assistant/tasks', [VoiceAssistantController::class, 'tasks'])->name('assistant.tasks');
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');

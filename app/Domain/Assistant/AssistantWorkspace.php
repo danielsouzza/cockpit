@@ -4,6 +4,7 @@ namespace App\Domain\Assistant;
 
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Projects\Services\ProjectOnboardingService;
+use App\Events\AgentSessionUpdated;
 use App\Models\AgentSession;
 use App\Models\Project;
 use App\Models\Setting;
@@ -33,6 +34,9 @@ class AssistantWorkspace
      * rule also stops Claude Code from loading the persona (CLAUDE.md).
      */
     private const NAME_KEY = 'assistant.name';
+
+    /** Arquivo na pasta do assistente que o hook procura (scripts/cockpit-hook.php). */
+    public const MARKER = '.cockpit-assistant';
 
     public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'mcp__cockpit'];
 
@@ -91,6 +95,8 @@ class AssistantWorkspace
 
         $this->writePersona($dir);
         $this->writeMcpConfig($dir);
+        // Por ele o hook reconhece o terminal do assistente (passos ao vivo no dock).
+        touch($dir.'/'.self::MARKER);
         $this->writeSettings($dir);
         $this->onboarding->installHooks($dir);
 
@@ -114,6 +120,25 @@ class AssistantWorkspace
 
         return $project->agentSessions()->latest('id')->first()
             ?? $project->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
+    }
+
+    /**
+     * Esc no `claude` do assistente: encerra o turno em andamento. O hook
+     * Stop não roda quando o usuário interrompe, então o status sai de
+     * "running" aqui mesmo. false = não havia terminal pra receber.
+     */
+    public function interrupt(): bool
+    {
+        $session = $this->session();
+
+        if (! $this->dispatcher->press($session, "\e")) {
+            return false;
+        }
+
+        $session->update(['status' => AgentSession::STATUS_IDLE, 'activity' => null]);
+        AgentSessionUpdated::broadcastFor($session->load('project'), hookEvent: 'Interrupt');
+
+        return true;
     }
 
     /**

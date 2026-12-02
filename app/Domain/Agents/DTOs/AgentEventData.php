@@ -10,6 +10,7 @@ class AgentEventData
 {
     /**
      * @param  array<int, string>|null  $filesChanged
+     * @param  array{tool: string, input?: ?array, narration?: ?string, thinking?: ?string}|null  $step
      */
     public function __construct(
         public readonly string $projectPath,
@@ -19,6 +20,8 @@ class AgentEventData
         public readonly ?array $filesChanged = null,
         public readonly ?string $activity = null,
         public readonly ?string $lastMessage = null,
+        public readonly ?string $hookEvent = null,
+        public readonly ?array $step = null,
     ) {}
 
     /**
@@ -34,6 +37,8 @@ class AgentEventData
             filesChanged: $validated['files_changed'] ?? null,
             activity: $validated['activity'] ?? null,
             lastMessage: $validated['last_message'] ?? null,
+            hookEvent: $validated['hook_event'] ?? null,
+            step: $validated['step'] ?? null,
         );
     }
 }

@@ -152,6 +152,25 @@ class DispatchSessionService
         }
     }
 
+    /**
+     * Uma tecla crua (ex.: Esc = "\e"), sem Enter. false = nenhum processo
+     * recebeu (agent-runner respondeu ok:false) ou ele não respondeu.
+     */
+    public function press(AgentSession $agentSession, string $data): bool
+    {
+        try {
+            return (bool) Http::withToken(config('cockpit.hook_token'))
+                ->timeout(10)
+                ->post(config('cockpit.agent_runner_url')."/sessions/{$agentSession->id}/input", ['data' => $data])
+                ->throw()
+                ->json('ok', true);
+        } catch (Throwable $e) {
+            Log::warning('Failed to press a key in terminal.', ['agent_session_id' => $agentSession->id, 'error' => $e->getMessage()]);
+
+            return false;
+        }
+    }
+
     private function input(AgentSession $agentSession, string $data): void
     {
         Http::withToken(config('cockpit.hook_token'))

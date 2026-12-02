@@ -37,6 +37,13 @@ class StoreAgentEventRequest extends FormRequest
             'last_message' => ['nullable', 'string', 'max:200000'],
             'files_changed' => ['nullable', 'array'],
             'files_changed.*' => ['string'],
+            'hook_event' => ['nullable', 'string', 'max:40'],
+            // Passo do assistente (PreToolUse): o dock mostra, não vai pro banco.
+            'step' => ['nullable', 'array'],
+            'step.tool' => ['required_with:step', 'string', 'max:200'],
+            'step.input' => ['nullable', 'array'],
+            'step.narration' => ['nullable', 'string', 'max:2000'],
+            'step.thinking' => ['nullable', 'string', 'max:4000'],
         ];
     }
 }

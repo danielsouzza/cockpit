@@ -40,6 +40,8 @@
 define('COCKPIT_URL', getenv('COCKPIT_URL') ?: 'http://cockpit.localhost/api/agent-events');
 define('TOKEN_FILE', getenv('COCKPIT_HOOK_TOKEN_FILE') ?: rtrim((string) getenv('HOME'), '/').'/.cockpit/hook_token');
 const FILE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
+// Arquivo que o AssistantWorkspace deixa na pasta do assistente.
+const ASSISTANT_MARKER = '.cockpit-assistant';
 
 // Imagem do agent-runner sem php-mbstring até ser reconstruída — sem
 // isso o hook morria calado em todo UserPromptSubmit.
@@ -68,7 +70,7 @@ try {
 
     $body = match ($eventName) {
         'UserPromptSubmit' => buildRunningEvent($payload),
-        'PreToolUse' => buildPreToolUseEvent($payload),
+        'PreToolUse' => buildPreToolUseEvent($payload, $cwd),
         'PostToolUse' => buildPostToolUseEvent($payload),
         'Notification' => buildNotificationEvent($payload),
         'SessionEnd' => buildIdleEvent(),
@@ -79,6 +81,9 @@ try {
     if ($body === null) {
         exit(0); // event we don't care about — nothing to report
     }
+
+    // Qual evento gerou o status: o dock do assistente sabe quando começa um turno.
+    $body['hook_event'] = $eventName;
 
     // Debug/tests: print what would be posted instead of posting it.
     if (getenv('COCKPIT_HOOK_DRY_RUN')) {
@@ -121,7 +126,7 @@ function buildRunningEvent(array $payload): array
     ];
 }
 
-function buildPreToolUseEvent(array $payload): array
+function buildPreToolUseEvent(array $payload, string $cwd = ''): array
 {
     $tool = (string) ($payload['tool_name'] ?? '');
 
@@ -129,7 +134,97 @@ function buildPreToolUseEvent(array $payload): array
         return ['status' => 'needs_input'];
     }
 
-    return ['status' => 'running', 'activity' => describeTool($tool)];
+    $event = ['status' => 'running', 'activity' => describeTool($tool)];
+
+    // Só o terminal do assistente (marcador que o AssistantWorkspace cria):
+    // o dock mostra cada passo, com o que ele escreveu e pensou antes.
+    if ($cwd !== '' && is_file(rtrim($cwd, '/').'/'.ASSISTANT_MARKER)) {
+        $event['step'] = [
+            'tool' => $tool,
+            'input' => clipInput((array) ($payload['tool_input'] ?? [])),
+            ...currentTurnNotes($payload['transcript_path'] ?? null),
+        ];
+    }
+
+    return $event;
+}
+
+/** Entrada da ferramenta sem textos gigantes (instrução, conteúdo de arquivo). */
+function clipInput(array $input): array
+{
+    $out = [];
+
+    foreach (array_slice($input, 0, 20, true) as $key => $value) {
+        $out[$key] = match (true) {
+            is_string($value) => mb_strlen($value) > 2000 ? mb_substr($value, 0, 2000).'…' : $value,
+            is_scalar($value), $value === null => $value,
+            default => strlen((string) json_encode($value)) <= 2000 ? $value : array_slice((array) $value, 0, 30),
+        };
+    }
+
+    return $out;
+}
+
+/**
+ * O último texto (narração) e o último raciocínio do turno atual, lidos do
+ * fim do transcript. O turno começa no último prompt de verdade do usuário
+ * (resultado de ferramenta também chega como "user", mas não conta).
+ *
+ * @return array{narration: ?string, thinking: ?string}
+ */
+function currentTurnNotes(?string $path): array
+{
+    $notes = ['narration' => null, 'thinking' => null];
+
+    if (! $path || ! is_readable($path)) {
+        return $notes;
+    }
+
+    $handle = fopen($path, 'rb');
+    fseek($handle, max(0, filesize($path) - 256 * 1024));
+    $tail = stream_get_contents($handle) ?: '';
+    fclose($handle);
+
+    foreach (array_reverse(explode("\n", $tail)) as $line) {
+        $entry = json_decode($line, true);
+        $type = $entry['type'] ?? null;
+        $content = $entry['message']['content'] ?? null;
+
+        if ($type === 'user') {
+            $onlyToolResults = is_array($content) && $content !== []
+                && array_filter($content, fn ($block) => ($block['type'] ?? null) !== 'tool_result') === [];
+
+            if (! $onlyToolResults) {
+                break;
+            }
+
+            continue;
+        }
+
+        if ($type !== 'assistant' || ! is_array($content)) {
+            continue;
+        }
+
+        foreach (array_reverse($content) as $block) {
+            $kind = $block['type'] ?? null;
+            $key = match ($kind) {
+                'text' => 'narration',
+                'thinking' => 'thinking',
+                default => null,
+            };
+            $text = $key === null ? '' : trim((string) ($block[$kind] ?? ''));
+
+            if ($text !== '') {
+                $notes[$key] ??= mb_substr($text, 0, $key === 'narration' ? 1000 : 2000);
+            }
+        }
+
+        if ($notes['narration'] !== null && $notes['thinking'] !== null) {
+            break;
+        }
+    }
+
+    return $notes;
 }
 
 /** Estado curto do que o Claude está fazendo — sem detalhe (comando, arquivo). */
@@ -143,8 +238,17 @@ function describeTool(string $tool): string
         'WebFetch', 'WebSearch' => 'Pesquisando',
         'Task', 'Agent' => 'Com subagente',
         'TodoWrite' => 'Planejando',
-        default => str_starts_with($tool, 'mcp__') ? 'Usando '.explode('__', $tool)[1] : 'Trabalhando',
+        default => str_starts_with($tool, 'mcp__') ? describeMcpTool($tool) : 'Trabalhando',
     };
+}
+
+/** mcp__projects__ver_terminal → "Usando projects · ver terminal". */
+function describeMcpTool(string $tool): string
+{
+    $parts = explode('__', $tool, 3);
+    $name = str_replace('_', ' ', $parts[2] ?? '');
+
+    return 'Usando '.($parts[1] ?? '').($name !== '' ? " · {$name}" : '');
 }
 
 /**

@@ -29,6 +29,13 @@ sistema operacional — porque em ambos os casos é o mesmo binário
    evento `agent-session.updated`, é isso que atualiza o dashboard e o
    painel de arquivos tocados na tela do projeto, ao vivo.
 
+Todo evento leva `hook_event` (o `hook_event_name` que o gerou; o
+broadcast repassa). Só no terminal do assistente (pasta com o arquivo
+`.cockpit-assistant`), o `PreToolUse` leva também `step`: a ferramenta,
+a entrada cortada e a última narração/raciocínio do turno, lidos do fim
+do transcript. O `step` não vai pro banco: o broadcast o descreve em
+português (`AssistantSteps`) pro dock do assistente.
+
 ## Disparo pelo painel — "Iniciar terminal" / "Reconectar"
 
 Um projeto (ou instância — ver `app/Domain/Projects/README.md`) é uma

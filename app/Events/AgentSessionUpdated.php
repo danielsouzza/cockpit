@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use App\Domain\Assistant\AssistantSteps;
 use App\Models\AgentSession;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
@@ -26,8 +27,20 @@ class AgentSessionUpdated implements ShouldBroadcastNow
      * $lastMessage: the turn's final message, only when this event comes
      * from the Stop hook that carried it. Broadcast for the assistant's
      * own session only — it's what the browser speaks.
+     *
+     * $step: the tool the assistant is about to run (PreToolUse), with
+     * what it wrote/thought before it — the dock's live "ver mais".
+     * $hookEvent: which hook produced this update (UserPromptSubmit =
+     * a new turn started; "Interrupt" = the user stopped it).
+     *
+     * @param  array{tool: string, input?: ?array, narration?: ?string, thinking?: ?string}|null  $step
      */
-    public function __construct(public AgentSession $agentSession, public ?string $lastMessage = null) {}
+    public function __construct(
+        public AgentSession $agentSession,
+        public ?string $lastMessage = null,
+        public ?array $step = null,
+        public ?string $hookEvent = null,
+    ) {}
 
     /**
      * Broadcast without letting a Reverb hiccup take down the caller.
@@ -38,10 +51,10 @@ class AgentSessionUpdated implements ShouldBroadcastNow
      * this runs; a missed push just means the UI catches up on next
      * reload instead of instantly.
      */
-    public static function broadcastFor(AgentSession $agentSession, ?string $lastMessage = null): void
+    public static function broadcastFor(AgentSession $agentSession, ?string $lastMessage = null, ?array $step = null, ?string $hookEvent = null): void
     {
         try {
-            broadcast(new self($agentSession, $lastMessage));
+            broadcast(new self($agentSession, $lastMessage, $step, $hookEvent));
         } catch (Throwable $e) {
             Log::warning('AgentSessionUpdated broadcast failed, continuing without it.', [
                 'agent_session_id' => $agentSession->id,
@@ -76,6 +89,8 @@ class AgentSessionUpdated implements ShouldBroadcastNow
         return [
             'is_assistant' => $isAssistant,
             'last_message' => $isAssistant ? $this->lastMessage : null,
+            'hook_event' => $this->hookEvent,
+            'step' => $isAssistant && $this->step !== null ? $this->describeStep($this->step) : null,
             'project_id' => $this->agentSession->project_id,
             'project_slug' => $this->agentSession->project->slug,
             'project_name' => $this->agentSession->project->name,
@@ -91,6 +106,20 @@ class AgentSessionUpdated implements ShouldBroadcastNow
                 'started_at' => $this->agentSession->started_at,
                 'finished_at' => $this->agentSession->finished_at,
             ],
+        ];
+    }
+
+    /**
+     * @param  array{tool: string, input?: ?array, narration?: ?string, thinking?: ?string}  $step
+     * @return array{tool: string, label: string, detail: ?string, narration: ?string, thinking: ?string}
+     */
+    private function describeStep(array $step): array
+    {
+        return [
+            'tool' => $step['tool'],
+            ...app(AssistantSteps::class)->describe($step['tool'], (array) ($step['input'] ?? [])),
+            'narration' => $step['narration'] ?? null,
+            'thinking' => $step['thinking'] ?? null,
         ];
     }
 }
