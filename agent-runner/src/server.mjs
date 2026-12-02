@@ -6,6 +6,7 @@ import { loadToken } from "./token.mjs";
 import { accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
 import { attachPage, attachPreview, sendPreviewCommand } from "./previewBridge.mjs";
 import { attachDictation, readAccessToken } from "./dictate.mjs";
+import { readInstructions, writeInstructions } from "./instructions.mjs";
 import {
     spawnSession,
     attachClient,
@@ -129,6 +130,17 @@ app.post("/claude/login", (req, res) => {
 app.post("/claude/login/stop", (req, res) => {
     killSession("login");
     res.json({ ok: true });
+});
+
+// Instruções globais dos agentes (~/.claude/CLAUDE.md + nomes das skills).
+app.get("/instructions", (req, res) => res.json(readInstructions()));
+
+app.put("/instructions", (req, res) => {
+    try {
+        res.json(writeInstructions(req.body?.content));
+    } catch (err) {
+        res.status(422).json({ message: err.message });
+    }
 });
 
 // Contas do Claude (accounts.mjs). Login de cada uma num terminal próprio:

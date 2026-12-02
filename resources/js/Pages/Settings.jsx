@@ -1,3 +1,4 @@
+import MarkdownView from '@/Components/MarkdownView';
 import Spinner from '@/Components/Spinner';
 import Terminal from '@/Components/Terminal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -229,6 +230,91 @@ function ClaudeAccountsSection() {
     );
 }
 
+// ~/.claude/CLAUDE.md: o mesmo arquivo do Claude do host — vale em todo
+// espaço e fora do Cockpit. Lido/gravado pelo agent-runner.
+function InstructionsSection() {
+    const [loaded, setLoaded] = useState(null); // { path, content, skills }
+    const [content, setContent] = useState('');
+    const [error, setError] = useState(null);
+    const [saving, setSaving] = useState(false);
+    const [saved, setSaved] = useState(false);
+    const [tab, setTab] = useState('edit'); // edit | preview
+
+    useEffect(() => {
+        getJson(route('settings.instructions'))
+            .then((data) => {
+                setLoaded(data);
+                setContent(data.content);
+            })
+            .catch((e) => setError(e.message));
+    }, []);
+
+    const save = async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        setError(null);
+        try {
+            const data = await getJson(route('settings.instructions.update'), {
+                method: 'PUT',
+                headers: { ...xsrfHeader(), 'Content-Type': 'application/json' },
+                body: JSON.stringify({ content }),
+            });
+            setLoaded(data);
+            setContent(data.content);
+            setSaved(true);
+            setTimeout(() => setSaved(false), 2000);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <form onSubmit={save} className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div>
+                <h2 className="card-title" style={{ margin: 0 }}>Instruções globais (CLAUDE.md)</h2>
+                <p className="muted" style={{ margin: '4px 0 0', fontSize: '13px' }}>
+                    Todo agente lê antes de começar, em qualquer espaço. É o mesmo arquivo do Claude no seu computador, e os agentes também podem editá-lo.
+                    {loaded && <> <code>{loaded.path}</code></>}
+                </p>
+            </div>
+            {!loaded && !error && <Spinner />}
+            {loaded && (
+                <div className="segmented" role="tablist" style={{ alignSelf: 'flex-start' }}>
+                    <button type="button" role="tab" className="segmented-item" data-active={tab === 'edit'} aria-selected={tab === 'edit'} onClick={() => setTab('edit')}>Editar</button>
+                    <button type="button" role="tab" className="segmented-item" data-active={tab === 'preview'} aria-selected={tab === 'preview'} onClick={() => setTab('preview')}>Visualizar</button>
+                </div>
+            )}
+            {loaded && tab === 'edit' && (
+                <textarea
+                    className="input mono instructions-editor" rows={12} spellCheck={false}
+                    value={content} onChange={(e) => setContent(e.target.value)}
+                    placeholder="Ex.: Responda em português. Nunca faça commit sem eu pedir."
+                />
+            )}
+            {loaded && tab === 'preview' && (
+                <div className="instructions-preview">
+                    <MarkdownView source={content} />
+                </div>
+            )}
+            {loaded?.skills?.length > 0 && (
+                <p className="muted" style={{ margin: 0, fontSize: '12.5px' }}>
+                    Skills globais: {loaded.skills.map((s) => <code key={s} style={{ marginRight: '6px' }}>/{s}</code>)}
+                </p>
+            )}
+            {error && <p className="form-error" style={{ margin: 0 }}>{error}</p>}
+            {loaded && (
+                <div className="row" style={{ gap: '8px', justifyContent: 'flex-end' }}>
+                    {saved && <span className="muted" style={{ fontSize: '13px' }}>Salvo</span>}
+                    <button type="button" className="btn btn-secondary" disabled={saving || content === loaded.content} onClick={() => setContent(loaded.content)}>Desfazer</button>
+                    <button type="submit" className="btn btn-primary" disabled={saving || content === loaded.content}>{saving ? <Spinner /> : 'Salvar'}</button>
+                </div>
+            )}
+        </form>
+    );
+}
+
 function AssistantSection() {
     const { assistant } = usePage().props;
     const { data, setData, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '' });
@@ -358,6 +444,7 @@ export default function Settings({ voice, providers }) {
                 </header>
                 <div className="stack" style={{ gap: '16px' }}>
                     <ClaudeAccountsSection />
+                    <InstructionsSection />
                     <AssistantSection />
                     <VoiceSection voice={voice} providers={providers} />
                 </div>

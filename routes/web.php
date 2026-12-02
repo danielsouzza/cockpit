@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AgentInstructionsController;
 use App\Http\Controllers\ClaudeAccountController;
 use App\Http\Controllers\ClaudeLoginController;
 use App\Http\Controllers\DashboardController;
@@ -87,6 +88,9 @@ Route::get('/settings', [SettingsController::class, 'index'])->name('settings.in
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');
 Route::put('/settings/assistant', [SettingsController::class, 'updateAssistant'])->name('settings.assistant.update');
 Route::get('/settings/voices', [SettingsController::class, 'voices'])->name('settings.voices');
+Route::get('/settings/instructions', [AgentInstructionsController::class, 'show'])->name('settings.instructions');
+Route::put('/settings/instructions', [AgentInstructionsController::class, 'update'])->name('settings.instructions.update');
+Route::get('/projects/{project}/instructions', [AgentInstructionsController::class, 'project'])->name('projects.instructions');
 
 Route::get('/settings/claude-accounts', [ClaudeAccountController::class, 'index'])->name('claude-accounts.index');
 Route::post('/settings/claude-accounts', [ClaudeAccountController::class, 'store'])->name('claude-accounts.store');

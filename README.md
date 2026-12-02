@@ -89,7 +89,22 @@ command and open `http://cockpit.localhost`.
 - The per-project account is a convenience, not a security boundary:
   agent-runner has the Docker socket and `~/.cockpit`.
 
-## Requirements
+From the terminal (for scripts and agents), with the token in an
+environment variable so it never shows up in argv:
+
+```bash
+# connect an account (same login again = replace its token)
+GH_TOK="$(gh auth token -u my-login)" docker compose exec -T -e GH_TOK app php artisan tinker --execute '
+app(App\Domain\Integrations\Services\GitHubAccounts::class)->connect("GitHub work", getenv("GH_TOK"));'
+
+# pin an account to a project, make one the default, re-run the match by origin
+docker compose exec -T app php artisan tinker --execute '
+$gh = app(App\Domain\Integrations\Services\GitHubAccounts::class);
+$work = App\Models\Integration::query()->github()->where("external_user_id", "my-work-login")->first();
+$gh->assign(App\Models\Project::where("slug", "api")->first(), $work);
+// $gh->makeDefault($work);
+echo $gh->pinFromRemotes(), " projects pinned\n";'
+```
 
 - Linux, Windows with WSL2, or macOS with Docker Desktop or OrbStack
   (see [macOS](#macos)).
@@ -159,11 +174,16 @@ things differ from Linux:
 bin/cockpit up | down          # Cockpit itself
 bin/cockpit infra up|down|ps   # Traefik
 docker compose exec app php artisan services:adopt   # register existing service containers
+docker compose exec app php artisan projects:add <folder> --name="My app"   # add a folder you already have
 ```
 
 Services are plain containers named `cockpit-<name>`, with data in the
 `cockpit-svc-<name>` volume. Stopping or removing Cockpit never touches
 them.
+
+To set Cockpit up from a terminal or let an agent do it (add existing
+folders, services, Claude accounts, agent instructions), see
+[docs/headless.md](docs/headless.md).
 
 ## How it fits together
 
