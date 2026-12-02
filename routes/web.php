@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AgentInstructionsController;
 use App\Http\Controllers\ApprovalController;
+use App\Http\Controllers\AssistantWhatsAppController;
 use App\Http\Controllers\ClaudeAccountController;
 use App\Http\Controllers\ClaudeLoginController;
 use App\Http\Controllers\DashboardController;
@@ -84,6 +85,10 @@ Route::post('/assistant/message', [VoiceAssistantController::class, 'message'])-
 Route::post('/assistant/speech', [VoiceAssistantController::class, 'speech'])->name('assistant.speech');
 Route::post('/assistant/interrupt', [VoiceAssistantController::class, 'interrupt'])->name('assistant.interrupt');
 Route::get('/assistant/tasks', [VoiceAssistantController::class, 'tasks'])->name('assistant.tasks');
+Route::get('/assistant/whatsapp', [AssistantWhatsAppController::class, 'status'])->name('assistant.whatsapp');
+Route::post('/assistant/whatsapp/connect', [AssistantWhatsAppController::class, 'connect'])->name('assistant.whatsapp.connect');
+Route::post('/assistant/whatsapp/logout', [AssistantWhatsAppController::class, 'logout'])->name('assistant.whatsapp.logout');
+Route::post('/assistant/whatsapp/conversation', [AssistantWhatsAppController::class, 'conversation'])->name('assistant.whatsapp.conversation');
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');

@@ -9,6 +9,7 @@ import { speechControls, useSpeech } from './useSpeech';
 import { claudeDictationSupported, useClaudeDictation } from './useClaudeDictation';
 import { speechInputSupported, useSpeechInput } from './useSpeechInput';
 import { useNativeVoice } from './useNativeVoice';
+import WhatsAppControl from './WhatsAppControl';
 
 /**
  * Assistente de voz: segura Ctrl+Espaço (ou o microfone) e fala pro
@@ -602,6 +603,7 @@ export default function AssistantDock() {
                         <strong>{name}</strong>
                         <span className="assistant-phase">{phaseText}</span>
                         <span className="assistant-spacer" />
+                        <WhatsAppControl />
                         {controls}
                         {muteButton}
                         <button

@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\ApprovalController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\AssistantPowersController;
 use App\Http\Controllers\Api\ProjectSetupController;
+use App\Http\Controllers\VoiceAssistantController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('cockpit.hook')->group(function () {
@@ -54,4 +55,8 @@ Route::middleware('cockpit.hook')->group(function () {
         Route::post('/claude-account', 'claudeAccount');
         Route::post('/github-account', 'githubAccount');
     });
+
+    // Canal WhatsApp (whatsapp/): o que a pessoa escreve no chat consigo
+    // mesma entra igual ao chat digitado no dock.
+    Route::post('/assistant/inbound', [VoiceAssistantController::class, 'message']);
 });
