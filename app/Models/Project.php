@@ -113,6 +113,23 @@ class Project extends Model
         return $this->fixedGitHubAccount ?? $this->parent?->fixedGitHubAccount ?? Integration::defaultGitHub();
     }
 
+    /**
+     * Um repositório de dentro do espaço monorepo (MonorepoService), pro
+     * PullRequestService: cópia não salva com a pasta do repositório. A
+     * conta do GitHub é a do projeto cadastrado nessa pasta; sem cadastro,
+     * a deste espaço.
+     */
+    public function forRepo(string $path): self
+    {
+        $registered = static::query()->where('path', $path)->first();
+        $repo = $this->replicate();
+        $repo->path = $path;
+        $repo->setRelation('parent', null);
+        $repo->setRelation('fixedGitHubAccount', ($registered ?? $this)->githubAccount());
+
+        return $repo;
+    }
+
     public function parent(): BelongsTo
     {
         return $this->belongsTo(Project::class, 'parent_project_id');

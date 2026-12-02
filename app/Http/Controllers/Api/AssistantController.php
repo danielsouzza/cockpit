@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Agents\Services\SessionLiveness;
 use App\Domain\Assistant\AssistantTasks;
+use App\Domain\Projects\Services\MonorepoService;
 use App\Http\Controllers\Controller;
 use App\Models\AgentSession;
 use App\Models\Approval;
@@ -35,8 +36,22 @@ class AssistantController extends Controller
             ->userProjects()
             ->with(['parent', 'latestSession'])
             ->orderBy('name')
-            ->get()
-            ->map(fn (Project $project) => $this->present($project));
+            ->get();
+
+        // Monorepo (pasta sem .git): quem está dentro e que repositórios tem.
+        $monorepo = app(MonorepoService::class);
+        $ownerOf = [];
+        foreach ($monorepo->members($projects->whereNull('parent_project_id')) as $owner => $ids) {
+            foreach ($ids as $id) {
+                $ownerOf[$id] = $projects->firstWhere('id', $owner)?->name;
+            }
+        }
+
+        $projects = $projects->map(fn (Project $project) => [
+            ...$this->present($project),
+            'inside' => $ownerOf[$project->id] ?? null,
+            'repos' => $monorepo->repoNames($project),
+        ]);
 
         return response()->json(['projects' => $projects]);
     }

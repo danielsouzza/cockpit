@@ -8,6 +8,7 @@ import { branchOptions, localName as toLocal } from '@/Components/workspace/bran
 import ContainerLogs from '@/Components/workspace/ContainerLogs';
 import EnvironmentPanel from '@/Components/workspace/EnvironmentPanel';
 import FrontPicker from '@/Components/workspace/FrontPicker';
+import RepoPicker from '@/Components/workspace/RepoPicker';
 import AccountPicker, { GitHubIcon } from '@/Components/workspace/AccountPicker';
 import ProjectActionsMenu from '@/Components/workspace/ProjectActionsMenu';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
@@ -413,7 +414,33 @@ function suggestedTitle(commits, branch) {
 
 // "Gerar PR": push da branch atual + PR no GitHub + reviewers, tudo daqui
 // — sem abrir o editor. Token vem de Integrações → GitHub.
-function PullRequestDialog({ project, onClose }) {
+/**
+ * "Gerar PR" no espaço monorepo: antes do diálogo de sempre, escolher de
+ * qual repositório de dentro (pula a escolha se só houver um).
+ */
+function PullRequestEntry({ project, repos, repo: initialRepo, onClose }) {
+    const only = repos.length === 1 ? repos[0].name : null;
+    const [repo, setRepo] = useState(initialRepo ?? only);
+
+    if (!project.monorepo || repo) return <PullRequestDialog project={project} repo={project.monorepo ? repo : null} onClose={onClose} />;
+
+    return (
+        <Dialog title="Gerar PR de qual repositório?" onClose={onClose} style={{ width: '440px', maxWidth: 'calc(100vw - 32px)' }}>
+            {repos.length === 0 && <p className="dialog-body">Nenhuma subpasta com .git neste espaço.</p>}
+            <div className="repo-choose">
+                {repos.map((r) => (
+                    <button key={r.name} type="button" className="repo-choose-item" onClick={() => setRepo(r.name)}>
+                        <span className="repo-item-name">{r.name}</span>
+                        <span className="front-item-branch">{r.branch ?? 'sem branch'}{r.changes > 0 ? ` · ${r.changes} ${r.changes === 1 ? 'alteração' : 'alterações'}` : ''}</span>
+                    </button>
+                ))}
+            </div>
+            <div className="dialog-actions"><button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button></div>
+        </Dialog>
+    );
+}
+
+function PullRequestDialog({ project, repo = null, onClose }) {
     const [ctx, setCtx] = useState(null);
     const [loadError, setLoadError] = useState(null);
     const [form, setForm] = useState({ title: '', body: '', base: '', reviewers: [], draft: false });
@@ -424,20 +451,20 @@ function PullRequestDialog({ project, onClose }) {
     const [touched, setTouched] = useState({ title: false, body: false });
 
     useEffect(() => {
-        getJson(route('projects.pull-request.show', project.id))
+        getJson(route('projects.pull-request.show', repo ? { project: project.id, repo } : project.id))
             .then((json) => {
                 setCtx(json);
                 setCommits(json.commits);
                 setForm((f) => ({ ...f, base: json.defaultBase, title: suggestedTitle(json.commits, json.branch), body: suggestedBody(json.commits) }));
             })
             .catch((e) => setLoadError(e.message));
-    }, [project.id]);
+    }, [project.id, repo]);
 
     // Trocou a base → commits "à frente" mudam; atualiza sugestão de
     // título/descrição só se você ainda não editou à mão.
     const changeBase = (base) => {
         setForm((f) => ({ ...f, base }));
-        getJson(route('projects.pull-request.show', { project: project.id, base }))
+        getJson(route('projects.pull-request.show', { project: project.id, base, ...(repo ? { repo } : {}) }))
             .then((json) => {
                 if (!json.commits) return;
                 setCommits(json.commits);
@@ -463,7 +490,7 @@ function PullRequestDialog({ project, onClose }) {
         getJson(route('projects.pull-request.store', project.id), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...xsrfHeader() },
-            body: JSON.stringify(form),
+            body: JSON.stringify(repo ? { ...form, repo } : form),
         })
             .then(setResult)
             .catch((e) => setError(e.message))
@@ -473,7 +500,7 @@ function PullRequestDialog({ project, onClose }) {
     const errorStyle = { color: '#e08a8a', fontSize: '12px', margin: '4px 0 0', whiteSpace: 'pre-line' };
 
     return (
-        <Dialog title="Gerar PR" onClose={sending ? undefined : onClose} style={{ width: '560px', maxWidth: 'calc(100vw - 32px)', maxHeight: '88vh', overflow: 'auto' }}>
+        <Dialog title={repo ? `Gerar PR · ${repo}` : 'Gerar PR'} onClose={sending ? undefined : onClose} style={{ width: '560px', maxWidth: 'calc(100vw - 32px)', maxHeight: '88vh', overflow: 'auto' }}>
 
             {!ctx && !loadError && <div style={{ padding: '18px 0', display: 'flex', justifyContent: 'center' }}><Spinner /></div>}
 
@@ -1013,6 +1040,7 @@ export default function Terminal({
     project,
     tabs,
     baseBranches,
+    repos = [],
     agentSession: initialAgentSession,
     agentRunnerWsUrl,
     hookToken,
@@ -1030,7 +1058,8 @@ export default function Terminal({
     const [reconnect, setReconnect] = useState(0);
     const [terminalState, setTerminalState] = useState('connecting'); // connecting | not_running | exited
     const [newInstanceOpen, setNewInstanceOpen] = useState(false);
-    const [pullRequestOpen, setPullRequestOpen] = useState(false);
+    // Gerar PR: null = fechado; { repo } = aberto (repo só no espaço monorepo).
+    const [pullRequest, setPullRequest] = useState(null);
     const [branch, setBranch] = useState(project.branch);
 
     // Branch muda por baixo da tela a cada `git checkout` no terminal.
@@ -1211,7 +1240,13 @@ export default function Terminal({
     const crumbs = (
         <>
             <span className="crumb-sep">/</span>
-            <FrontPicker tabs={tabs} currentId={project.id} onNew={() => setNewInstanceOpen(true)} />
+            <FrontPicker tabs={tabs} currentId={project.id} onNew={project.monorepo ? undefined : () => setNewInstanceOpen(true)} />
+            {project.monorepo && (
+                <>
+                    <span className="crumb-sep">/</span>
+                    <RepoPicker repos={repos} onPullRequest={(repo) => setPullRequest({ repo })} />
+                </>
+            )}
             {branch && (
                 <>
                     <span className="crumb-sep">/</span>
@@ -1267,7 +1302,7 @@ export default function Terminal({
                                 </button>
                                 {/* Preview escondido: Iniciar/Parar containers vem pra cá. */}
                                 {previewHidden && <DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />}
-                                <ProjectActionsMenu project={project} onPullRequest={() => setPullRequestOpen(true)} />
+                                <ProjectActionsMenu project={project} onPullRequest={() => setPullRequest({ repo: null })} />
                             </div>
                         </div>
 
@@ -1368,7 +1403,7 @@ export default function Terminal({
                 </div>
             </div>
 
-            {pullRequestOpen && <PullRequestDialog project={project} onClose={() => setPullRequestOpen(false)} />}
+            {pullRequest && <PullRequestEntry project={project} repos={repos} repo={pullRequest.repo} onClose={() => setPullRequest(null)} />}
             <NewInstanceDialog project={{ id: tabs.rootId }} baseBranches={baseBranches} open={newInstanceOpen} onClose={() => setNewInstanceOpen(false)} />
         </AuthenticatedLayout>
     );

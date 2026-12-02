@@ -1,7 +1,7 @@
 import Spinner from '@/Components/Spinner';
 import TerminalView from '@/Components/Terminal';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
-import { applySessionUpdate, folderStatus, spaceStatus, statusText } from '@/Components/sidebar/spaces';
+import { applySessionUpdate, folderRows, folderStatus, spaceStatus, statusText } from '@/Components/sidebar/spaces';
 import { COLS, DEFAULT_SIZE, MIN_H, MIN_W, ROWS, isValidPlacement, layout } from '@/Components/workspace/gridLayout';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, usePage } from '@inertiajs/react';
@@ -67,8 +67,7 @@ function Rail({ spaces, openIds, onAdd, onDragStart, onDragEnd }) {
                         <span className="space-name">{space.name}</span>
                         <span className="status-dot" data-status={spaceStatus(space)} style={{ marginLeft: 'auto' }} />
                     </div>
-                    {row(space, 'principal', space.branch)}
-                    {(space.instances ?? []).map((i) => row(i, i.branch || i.name))}
+                    {folderRows(space).map((r) => row(r.folder, r.label, r.sub))}
                 </div>
             ))}
         </aside>

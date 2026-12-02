@@ -1,15 +1,17 @@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import { Link } from '@inertiajs/react';
 import SpaceAvatar from './SpaceAvatar';
-import { activeCount, folderStatus, spaceLead, spaceStatus, statusText } from './spaces';
+import { activeCount, folderRows, folders, folderStatus, spaceLead, spaceStatus, statusText } from './spaces';
 
-function FolderRow({ folder, label, sub, current, onNavigate }) {
+function FolderRow({ folder, label, sub, current, onNavigate, depth = 0, member = false }) {
     return (
         <Link
             href={route('projects.show', folder.id)}
             onClick={onNavigate}
             className="space-folder"
             data-current={current ? '' : undefined}
+            data-depth={depth || undefined}
+            data-member={member ? '' : undefined}
             title={`${label}${sub ? ` · ${sub}` : ''} — ${statusText(folder)}`}
         >
             <span className="status-dot" data-status={folderStatus(folder)} />
@@ -56,8 +58,7 @@ export default function SpaceTree({ spaces, value, onValueChange, currentId, onN
             {spaces.map((space) => {
                 const status = spaceStatus(space);
                 const active = activeCount(space);
-                const instances = space.instances ?? [];
-                const containsCurrent = currentId != null && (space.id === currentId || instances.some((i) => i.id === currentId));
+                const containsCurrent = currentId != null && folders(space).some((f) => f.id === currentId);
 
                 return (
                     <AccordionItem key={space.id} value={String(space.id)}>
@@ -76,13 +77,15 @@ export default function SpaceTree({ spaces, value, onValueChange, currentId, onN
                         </AccordionTrigger>
                         <AccordionContent>
                             <div className="space-folders">
-                                <FolderRow folder={space} label="principal" sub={space.branch} current={space.id === currentId} onNavigate={onNavigate} />
-                                {instances.map((instance) => (
+                                {folderRows(space).map((row) => (
                                     <FolderRow
-                                        key={instance.id}
-                                        folder={instance}
-                                        label={instance.branch || instance.name}
-                                        current={instance.id === currentId}
+                                        key={row.folder.id}
+                                        folder={row.folder}
+                                        label={row.label}
+                                        sub={row.sub}
+                                        depth={row.depth}
+                                        member={row.member}
+                                        current={row.folder.id === currentId}
                                         onNavigate={onNavigate}
                                     />
                                 ))}

@@ -22,6 +22,14 @@ command and open `http://cockpit.localhost`.
   (the real CLI in a PTY, not a chat clone), a VS Code editor
   (code-server), a live preview and container logs in one screen. Status
   badges show which agents are running, done or waiting for you.
+- **Monorepo spaces.** Register a folder that is not a git repository
+  itself but holds several repositories (for example an API and a front
+  end side by side, with a shared `CLAUDE.md` at the top). Claude works
+  from that top folder and sees every repository. Cockpit lists the
+  repositories inside with their branch and pending changes, opens a pull
+  request for the one you pick, and nests the projects registered inside
+  that folder under it in the space list. Work fronts (worktrees) stay in
+  each repository's own space.
 - **Multi-agent view.** Put the Claude terminals of several projects side
   by side and watch them work at the same time. Drag a project in from
   the list. The grid always fills the screen: when you make one terminal

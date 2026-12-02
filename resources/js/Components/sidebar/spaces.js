@@ -26,8 +26,21 @@ export function statusText(folder) {
     return status === 'running' && folder?.activity ? folder.activity : STATUS_LABEL[status] ?? STATUS_LABEL.idle;
 }
 
+// Pastas do espaço: principal, instâncias e, no monorepo, os projetos de
+// dentro da pasta (`members`), cada um com as instâncias dele.
 export function folders(space) {
-    return [space, ...(space.instances ?? [])];
+    return [space, ...(space.instances ?? []), ...(space.members ?? []).flatMap((m) => [m, ...(m.instances ?? [])])];
+}
+
+// Linhas pra mostrar o espaço: { folder, label, sub, depth }. No monorepo,
+// a principal é a raiz e os projetos de dentro vêm com o nome deles.
+export function folderRows(space) {
+    const instanceRow = (depth) => (i) => ({ folder: i, label: i.branch || i.name, sub: null, depth });
+    return [
+        { folder: space, label: 'principal', sub: space.monorepo ? 'raiz' : space.branch, depth: 0 },
+        ...(space.instances ?? []).map(instanceRow(0)),
+        ...(space.members ?? []).flatMap((m) => [{ folder: m, label: m.name, sub: m.branch, depth: 0, member: true }, ...(m.instances ?? []).map(instanceRow(1))]),
+    ];
 }
 
 export function spaceStatus(space) {
@@ -50,7 +63,9 @@ export function applySessionUpdate(spaces, projectId, agentSession) {
             ? { ...f, status: agentSession.status, activity: agentSession.activity ?? null, summary: agentSession.summary ?? f.summary, updated_at: agentSession.finished_at ?? agentSession.started_at ?? f.updated_at }
             : f;
 
-    return spaces.map((s) => ({ ...patch(s), instances: (s.instances ?? []).map(patch) }));
+    const withInstances = (f) => ({ ...patch(f), instances: (f.instances ?? []).map(patch) });
+
+    return spaces.map((s) => ({ ...withInstances(s), members: (s.members ?? []).map(withInstances) }));
 }
 
 export function findFolder(spaces, projectId) {
