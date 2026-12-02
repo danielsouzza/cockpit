@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AssistantWhatsAppController;
 use App\Http\Controllers\ClaudeAccountController;
 use App\Http\Controllers\ClaudeLoginController;
 use App\Http\Controllers\DashboardController;
@@ -80,6 +81,10 @@ Route::delete('/service-databases/{database}', [ServiceController::class, 'destr
 Route::post('/assistant/start', [VoiceAssistantController::class, 'start'])->name('assistant.start');
 Route::post('/assistant/message', [VoiceAssistantController::class, 'message'])->name('assistant.message');
 Route::post('/assistant/speech', [VoiceAssistantController::class, 'speech'])->name('assistant.speech');
+Route::get('/assistant/whatsapp', [AssistantWhatsAppController::class, 'status'])->name('assistant.whatsapp');
+Route::post('/assistant/whatsapp/connect', [AssistantWhatsAppController::class, 'connect'])->name('assistant.whatsapp.connect');
+Route::post('/assistant/whatsapp/logout', [AssistantWhatsAppController::class, 'logout'])->name('assistant.whatsapp.logout');
+Route::post('/assistant/whatsapp/conversation', [AssistantWhatsAppController::class, 'conversation'])->name('assistant.whatsapp.conversation');
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');

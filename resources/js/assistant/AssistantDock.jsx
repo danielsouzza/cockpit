@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { currentSpeechAnalyser, setBrowserVoice, speak, stopSpeaking, unlockAudio } from './speak';
 import { speechInputSupported, useSpeechInput } from './useSpeechInput';
 import { useNativeVoice } from './useNativeVoice';
+import WhatsAppControl from './WhatsAppControl';
 
 /**
  * Assistente de voz: segura Ctrl+Espaço (ou o microfone) e fala pro
@@ -377,6 +378,7 @@ export default function JarvisDock() {
                         <strong>{name}</strong>
                         <span className="assistant-phase">{PHASE_LABEL[phase]}</span>
                         <span className="assistant-spacer" />
+                        <WhatsAppControl />
                         <kbd className="kbd" title="Segure pra falar">Ctrl Espaço</kbd>
                         <button type="button" className="assistant-head-btn" onClick={turnOff} title={`Desligar o ${name}`}>Desligar</button>
                         <button type="button" className="assistant-head-btn" onClick={() => setOpen(false)} title="Esconder">×</button>

@@ -62,6 +62,16 @@ command and open `http://cockpit.localhost`.
   Voice output uses ElevenLabs if you connect it under Integrations,
   otherwise the browser's own voice. Speech recognition needs Chrome or
   Edge. See [app/Domain/Assistant/README.md](app/Domain/Assistant/README.md).
+- **WhatsApp (optional).** Talk to the assistant from your phone, in
+  your own "Message yourself" chat. In **Settings → WhatsApp do
+  assistente**, click **Conectar** and scan the QR code (WhatsApp →
+  Linked devices). Then turn the conversation on there, or send
+  `/cockpit-start` in that chat. Replies come back prefixed with
+  `*Cockpit:*`, along with the assistant's notices about your projects.
+  `/cockpit-stop` ends it. Only that chat is read, and only text. It
+  uses an unofficial WhatsApp API (Baileys), so your number may be
+  banned. See the "Canal WhatsApp" section in
+  [app/Domain/Assistant/README.md](app/Domain/Assistant/README.md).
 - **Integrations.** ClickUp boards as a task list per project. You can
   create GitHub pull requests from the workspace. The GitHub token is
   also given to Claude as `GH_TOKEN`, and the `gh` CLI is installed, so
@@ -173,6 +183,7 @@ browser ──► Traefik (:80) ──┬─► cockpit.localhost       Laravel 
 
 browser ══ WebSocket ══► agent-runner (:8090)  node-pty running the real `claude` CLI
 browser ──► code-server (:8092)                VS Code for any project folder
+app ◄──► whatsapp (:8093)                     optional WhatsApp channel for the assistant
 
 Claude Code hooks ──► POST /api/agent-events ──► status badges
 ```
@@ -192,6 +203,8 @@ change in `.env`:
 | `COCKPIT_INFRA_NETWORK` | `proxy` | Docker network shared by Traefik, projects and services |
 | `DB_CONNECTION` | `sqlite` | Cockpit's own database. Point it at a service if you prefer |
 | `COCKPIT_CODE_SERVER_URL` | `http://localhost:8092` | Embedded editor |
+| `COCKPIT_WHATSAPP_URL` | `http://whatsapp:8093` | WhatsApp channel of the assistant. Empty turns it off |
+| `COCKPIT_WHATSAPP_PREFIX` | `*Cockpit:*` | Prefix of the assistant's WhatsApp replies (set on the `whatsapp` container) |
 
 For machine-specific changes, use `docker-compose.override.yml`, which
 is git-ignored. Examples are extra mounts or WSLg audio for Claude Code

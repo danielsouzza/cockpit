@@ -75,6 +75,65 @@ não volta pro assistente.
 - `resources/js/assistant/` — microfone na topbar, Ctrl+Espaço (segurar),
   painel com o terminal do assistente, fala das respostas (uma aba só).
 
+## Canal WhatsApp
+
+Conversa com o assistente pelo WhatsApp, no chat da pessoa consigo mesma
+("Mensagem para mim"). É a API **não oficial** (Baileys), então o número
+corre risco de bloqueio pelo WhatsApp; use por sua conta.
+
+### Como usar
+
+1. Em **Configurações → WhatsApp do assistente**, clique em **Conectar**
+   e leia o QR no celular (WhatsApp → Aparelhos conectados → Conectar um
+   aparelho). O botão **WhatsApp** no cabeçalho do painel do assistente
+   faz o mesmo.
+2. No celular, abra o chat com você mesmo ("Mensagem para mim", o seu
+   próprio número).
+3. Ligue **Conversar pelo WhatsApp** em Configurações, ou mande
+   `/cockpit-start` nesse chat. O assistente confirma.
+4. Escreva como no chat do Cockpit. A mensagem aparece no painel do
+   assistente, e a resposta volta no WhatsApp com `*Cockpit:*` na
+   frente. Com a conversa ligada, as respostas aos avisos dos projetos
+   (terminou, precisa de você) também chegam.
+5. `/cockpit-stop` (ou desligar em Configurações) encerra. O chat volta
+   a ser só seu: nada mais é lido nem repassado.
+
+Só texto, por enquanto: foto, áudio e figurinha são ignorados. Outras
+conversas nunca são lidas. **Desconectar** em Configurações (ou tirar o
+aparelho no celular) apaga o login.
+
+### Como funciona
+
+```
+celular, chat consigo mesmo ─► container whatsapp (whatsapp/, Baileys)
+  └─ conversa ligada ─► POST /api/assistant/inbound ─► igual ao POST /assistant/message
+assistente responde ─► hook Stop ─► IngestAgentEventService ─► evento AssistantReplied
+  └─ ForwardReplyToWhatsApp (fila) ─► POST /reply no bridge ─► "*Cockpit:* resposta"
+```
+
+- **Pouco acoplamento:** o bridge é um container à parte. O Laravel só
+  conhece `config('cockpit.whatsapp.url')` (vazio desliga o canal), o
+  evento `AssistantReplied` e o `WhatsApp\WhatsAppBridge`.
+- **Quem decide o quê:** o estado da conversa (ligada ou não) e a sessão
+  do WhatsApp moram no bridge (`~/.cockpit/whatsapp/state.json`). O
+  Laravel sempre repassa a resposta, e o bridge descarta se a conversa
+  estiver desligada.
+- **Ligar e desligar:** pelo botão WhatsApp no painel do assistente, ou
+  mandando `/cockpit-start` e `/cockpit-stop` no próprio chat. Com a
+  conversa desligada, o chat consigo mesmo volta a ser só seu.
+- **Só o próprio chat conta:** conversa com outras pessoas, mensagem
+  recebida e histórico sincronizado são ignorados
+  (`whatsapp/src/selfChat.mjs`).
+- **Sem loop:** o que o bridge mandou (prefixo `*Cockpit:*`, ou
+  `COCKPIT_WHATSAPP_PREFIX`, e o id da mensagem) nunca volta como
+  pergunta.
+- **Avisos dos projetos também vão:** com a conversa ligada, a resposta
+  do assistente aos avisos `[Cockpit] …` também vai pro WhatsApp. É de
+  propósito: falar dos agentes sem estar no computador.
+- **Login:** `~/.cockpit/whatsapp/auth` equivale ao login do WhatsApp.
+  Não compartilhe. Deslogar pelo celular apaga a pasta, e o QR volta a
+  ser pedido pelo botão.
+
 ## Limites conhecidos
 
 - Reconhecimento de voz só no Chrome/Edge, e o áudio é transcrito pelo

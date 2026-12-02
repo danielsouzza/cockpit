@@ -1,0 +1,102 @@
+// A sessão de verdade do WhatsApp (Baileys, não oficial). Fina de
+// propósito: a regra fica no selfChat.mjs/bridge.mjs, testada; aqui é só
+// abrir, reconectar e avisar o bridge.
+//
+// - Login salvo em `authDir` (equivale ao login do WhatsApp: não compartilhar).
+// - Até MAX_QR QRs por pedido de conexão; depois para e espera outro pedido.
+// - Deslogado pelo celular (401/403): apaga o login e para.
+// - Qualquer outra queda (inclusive o 515 logo depois de ler o QR): reconecta.
+import fs from "node:fs";
+import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, isJidBroadcast, isJidNewsletter, useMultiFileAuthState } from "baileys";
+
+const MAX_QR = 3;
+const MAX_BACKOFF_MS = 30_000;
+
+export function sessionFactory({ authDir, logger, log = console }) {
+    const wipe = () => fs.rmSync(authDir, { recursive: true, force: true });
+
+    return function openSession(events) {
+        let sock = null;
+        let closed = false;
+        let qrCount = 0;
+        let retries = 0;
+
+        const finish = ({ forget }) => {
+            closed = true;
+            try {
+                sock?.end(undefined);
+            } catch {}
+            if (forget) wipe();
+            events.onState({ state: "disconnected" });
+        };
+
+        const fail = (e) => {
+            log.error?.(`whatsapp: a sessão caiu sem volta: ${e?.message ?? e}`);
+            finish({ forget: false });
+        };
+
+        async function start() {
+            const { state, saveCreds } = await useMultiFileAuthState(authDir);
+            const { version } = await fetchLatestBaileysVersion().catch(() => ({}));
+            if (closed) return;
+
+            sock = makeWASocket({
+                auth: state,
+                ...(version && { version }),
+                logger,
+                browser: Browsers.ubuntu("Cockpit"),
+                markOnlineOnConnect: false,
+                syncFullHistory: false,
+                shouldIgnoreJid: (jid) => Boolean(isJidBroadcast(jid) || isJidNewsletter(jid)),
+            });
+
+            sock.ev.on("creds.update", saveCreds);
+
+            sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
+                if (closed) return;
+
+                if (qr) {
+                    qrCount += 1;
+                    if (qrCount > MAX_QR) return finish({ forget: true });
+                    events.onState({ state: "qr", qr });
+                }
+
+                if (connection === "open") {
+                    qrCount = 0;
+                    retries = 0;
+                    events.onState({ state: "connected", me: sock.user?.id ?? null, lid: sock.user?.lid ?? null });
+                }
+
+                if (connection === "close") {
+                    const code = lastDisconnect?.error?.output?.statusCode;
+                    if (code === DisconnectReason.loggedOut || code === 403) return finish({ forget: true });
+
+                    retries += 1;
+                    events.onState({ state: "connecting" });
+                    setTimeout(() => !closed && start().catch(fail), Math.min(MAX_BACKOFF_MS, 2000 * retries));
+                }
+            });
+
+            sock.ev.on("messages.upsert", ({ type, messages }) => {
+                events.onMessages(type, messages).catch((e) => log.warn?.(`whatsapp: mensagem não tratada: ${e.message}`));
+            });
+        }
+
+        start().catch(fail);
+
+        return {
+            async send(jid, text) {
+                if (!sock) throw new Error("WhatsApp não conectado.");
+                const sent = await sock.sendMessage(jid, { text });
+                return sent?.key?.id ?? null;
+            },
+            async logout() {
+                closed = true;
+                try {
+                    await sock?.logout();
+                } catch {}
+                wipe();
+            },
+        };
+    };
+}

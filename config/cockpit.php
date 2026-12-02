@@ -175,4 +175,18 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Canal WhatsApp do assistente
+    |--------------------------------------------------------------------------
+    |
+    | O container `whatsapp` (whatsapp/ na raiz). Vazio desliga o canal: o
+    | dock não mostra o botão e nenhuma resposta é repassada. Ver
+    | app/Domain/Assistant/README.md, "Canal WhatsApp".
+    |
+    */
+    'whatsapp' => [
+        'url' => env('COCKPIT_WHATSAPP_URL', 'http://whatsapp:8093'),
+    ],
+
 ];
