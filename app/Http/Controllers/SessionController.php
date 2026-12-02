@@ -35,6 +35,17 @@ class SessionController extends Controller
         private readonly WorktreeInstanceService $worktrees,
     ) {}
 
+    /**
+     * O Claude de um projeto quis usar o preview com ele fechado: o
+     * agent-runner manda a página do Cockpit pra cá, com o preview aberto.
+     */
+    public function openByPath(Request $request): RedirectResponse
+    {
+        $project = Project::query()->userProjects()->where('path', (string) $request->query('path'))->firstOrFail();
+
+        return redirect()->route('projects.show', ['project' => $project, 'preview' => 1]);
+    }
+
     public function show(Project $project): Response
     {
         $agentSession = $this->markSeen($project);

@@ -210,7 +210,7 @@ async function preview(action, args = {}, { tab, timeout } = {}) {
             method: "POST",
             headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
             body: JSON.stringify({ path: PROJECT_PATH, action, args, tab, timeout }),
-            signal: AbortSignal.timeout((timeout ?? 30_000) + 15_000),
+            signal: AbortSignal.timeout((timeout ?? 30_000) + 35_000), // + abrir o preview se fechado (até 20s)
         });
         const data = await res.json();
         if (!data.ok) return { isError: true, content: [{ type: "text", text: data.error ?? "Falhou." }] };

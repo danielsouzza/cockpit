@@ -3,7 +3,7 @@ import http from "node:http";
 import { WebSocketServer } from "ws";
 import { loadToken } from "./token.mjs";
 import { accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
-import { attachPreview, sendPreviewCommand } from "./previewBridge.mjs";
+import { attachPage, attachPreview, sendPreviewCommand } from "./previewBridge.mjs";
 import {
     spawnSession,
     attachClient,
@@ -262,6 +262,12 @@ server.on("upgrade", (req, socket, head) => {
                 if (msg.type === "resize") resizeSession(agentSessionId, msg.cols, msg.rows);
             });
         });
+        return;
+    }
+
+    // Qualquer página do Cockpit: pode ser mandada abrir um projeto (previewBridge.mjs).
+    if (url.pathname === "/ws/cockpit") {
+        wss.handleUpgrade(req, socket, head, (ws) => attachPage(ws));
         return;
     }
 

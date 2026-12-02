@@ -43,6 +43,9 @@ class HandleInertiaRequests extends Middleware
             // Contas do Claude na barra do topo: só o banco (login de cada
             // uma é consulta ao agent-runner — o painel busca ao abrir).
             'claudeAccountsNav' => fn () => $this->claudeAccounts(),
+            // Toda página conecta no agent-runner (/ws/cockpit): o Claude de
+            // um projeto pode pedir pra abrir o preview dele (preview_*).
+            'agentRunner' => ['ws' => config('cockpit.agent_runner_ws_url'), 'token' => config('cockpit.hook_token')],
         ];
     }
 

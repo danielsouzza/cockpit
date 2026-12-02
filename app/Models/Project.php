@@ -54,18 +54,27 @@ class Project extends Model
 
     /**
      * Host do preview: o `Host(...)` do docker-compose.override.yml, que dá
-     * pra trocar à mão (app que acha a loja/agência pelo subdomínio); sem
+     * pra trocar à mão (app que acha a loja/agência pelo subdomínio). Com
+     * vários (api., ws., s3.…), o do router com o nome do projeto — o que o
+     * Cockpit gera —, senão `{slug}.localhost`, senão o mais curto. Sem
      * override ou sem regra, `{slug}.localhost`.
      */
     public function previewHost(): string
     {
-        $override = @file_get_contents("{$this->path}/docker-compose.override.yml");
+        $default = "{$this->slug}.localhost";
+        $file = "{$this->path}/docker-compose.override.yml";
+        $override = is_file($file) ? file_get_contents($file) : false;
 
-        if ($override !== false && preg_match('/Host\(`([a-z0-9.-]+\.localhost)`\)/i', $override, $m)) {
-            return strtolower($m[1]);
+        if ($override === false || ! preg_match_all('/routers\.([a-z0-9_-]+)\.rule=Host\(`([a-z0-9.-]+\.localhost)`\)/i', $override, $m, PREG_SET_ORDER)) {
+            return $default;
         }
 
-        return "{$this->slug}.localhost";
+        $hosts = collect($m)->map(fn ($r) => ['router' => strtolower($r[1]), 'host' => strtolower($r[2])]);
+        $router = preg_replace('/[^a-z0-9-]/', '-', strtolower($this->slug));
+
+        return $hosts->firstWhere('router', $router)['host']
+            ?? $hosts->firstWhere('host', $default)['host']
+            ?? $hosts->sortBy(fn ($h) => substr_count($h['host'], '.'))->first()['host'];
     }
 
     /** Conta fixa do projeto (null = principal) — ver claudeAccount(). */

@@ -1,4 +1,5 @@
 import ClaudeAccountsMenu from '@/Components/ClaudeAccountsMenu';
+import useCockpitRemote from '@/lib/useCockpitRemote';
 import { NotificationBell, Toaster, useAgentFeed } from '@/Components/notifications/NotificationCenter';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
 import Logo from '@/Components/ui/Logo';
@@ -131,6 +132,7 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
     const currentId = currentProjectId(path);
 
     const { spaces, toasts, dismissToast } = useAgentFeed(sharedSpaces, currentId);
+    useCockpitRemote();
 
     const currentSpace = spaces.find((sp) => sp.id === currentId || (sp.instances ?? []).some((i) => i.id === currentId));
     const currentSpaceId = currentSpace ? String(currentSpace.id) : null;

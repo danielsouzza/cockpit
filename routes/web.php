@@ -41,6 +41,8 @@ Route::get('/github/branches', [NewProjectController::class, 'branches'])->name(
 Route::get('/github/inspect', [NewProjectController::class, 'inspect'])->name('github.inspect');
 Route::get('/github/owners', [NewProjectController::class, 'owners'])->name('github.owners');
 
+// Antes de /projects/{project}: o agent-runner só conhece a pasta.
+Route::get('/projects/open', [SessionController::class, 'openByPath'])->name('projects.open');
 Route::get('/projects/{project}', [SessionController::class, 'show'])->name('projects.show');
 Route::patch('/projects/{project}', [ProjectController::class, 'update'])->name('projects.update');
 Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])->name('projects.destroy');

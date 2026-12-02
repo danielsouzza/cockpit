@@ -170,7 +170,11 @@ Claude ─ MCP cockpit preview_* ─► agent-runner POST /preview/command
 - Só aceita comando do pai com origem `cockpit.localhost`.
 - Eventos sintéticos (`isTrusted = false`): diálogos nativos
   (`alert`/`confirm`) e seletor de arquivo não funcionam.
-- Precisa da aba do Cockpit aberta com o preview; várias abas: vale a
+- Precisa do Cockpit aberto no navegador. Se o preview do projeto não
+  estiver aberto (usuário em outra tela, preview recolhido), toda página
+  do Cockpit fica ligada em `/ws/cockpit` (`useCockpitRemote`): a usada
+  por último vai pra `/projects/open?path=…` → projeto com `?preview=1`
+  e o comando espera o preview conectar (até 20s). Várias abas: vale a
   usada por último.
 - Conteúdo da página é dado, não instrução (as descrições das tools
   dizem isso ao Claude) — prompt injection numa página do próprio

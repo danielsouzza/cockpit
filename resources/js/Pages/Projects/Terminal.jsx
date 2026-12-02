@@ -10,7 +10,7 @@ import EnvironmentPanel from '@/Components/workspace/EnvironmentPanel';
 import FrontPicker from '@/Components/workspace/FrontPicker';
 import AccountPicker, { GitHubIcon } from '@/Components/workspace/AccountPicker';
 import ProjectActionsMenu from '@/Components/workspace/ProjectActionsMenu';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { useEffect, useRef, useState } from 'react';
 
@@ -1067,7 +1067,23 @@ export default function Terminal({
         }
     };
     const [previewHidden, setPreviewHidden] = useState(readPreviewHidden);
-    useEffect(() => setPreviewHidden(readPreviewHidden()), [project.id]);
+    const pageUrl = usePage().url;
+    useEffect(() => {
+        // ?preview=1: o Claude pediu o preview (tools preview_*, ver
+        // useCockpitRemote) — abre e lembra aberto; tira o parâmetro da URL.
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('preview') === '1') {
+            try {
+                localStorage.setItem(previewHiddenKey, '0');
+            } catch {
+                // sem storage: vale só nesta visita
+            }
+            params.delete('preview');
+            const rest = params.toString();
+            window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? `?${rest}` : ''));
+        }
+        setPreviewHidden(readPreviewHidden());
+    }, [project.id, pageUrl]);
     const togglePreview = () => {
         setPreviewHidden((hidden) => {
             try {
