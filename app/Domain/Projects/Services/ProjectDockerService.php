@@ -2,6 +2,7 @@
 
 namespace App\Domain\Projects\Services;
 
+use App\Domain\Projects\Provisioning\ComposeStack;
 use App\Models\Project;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Process;
@@ -144,7 +145,10 @@ class ProjectDockerService
      * (`profiles: ["dev"]`). Without `--profile dev`, `up -d` answers
      * "no service selected" and `stop` silently does nothing. Enable the
      * app's first profile only — enabling all of them would also start
-     * e.g. `app-prod` or standalone databases.
+     * e.g. `app-prod` or standalone databases. No `app` and every
+     * service behind a profile (e.g. `dev`/`prod`): the development one
+     * (ComposeStack::pickProfile). Some service without a profile: none —
+     * that one already starts.
      *
      * @return array<int, string>
      */
@@ -163,7 +167,14 @@ class ProjectDockerService
             return [];
         }
 
-        $profile = json_decode($result->output(), true)['services']['app']['profiles'][0] ?? null;
+        $services = json_decode($result->output(), true)['services'] ?? [];
+        $profile = $services['app']['profiles'][0] ?? null;
+
+        // Sem `app` com profile, mas nada sobe sem profile (ex.: `dev` e
+        // `prod`): liga o de desenvolvimento, como o provisionamento faz.
+        if ($profile === null && $services !== [] && collect($services)->every(fn ($s) => ! empty($s['profiles']))) {
+            $profile = ComposeStack::pickProfile(collect($services)->pluck('profiles')->flatten()->unique()->values()->all());
+        }
 
         return $profile ? ['--profile', $profile] : [];
     }
