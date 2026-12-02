@@ -23,7 +23,7 @@ class AgentSession extends Model
      * the pty. After that, mode switching is native to the CLI
      * (Shift+Tab inside the terminal) — Cockpit has no further say in it.
      */
-    public const PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
+    public const PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'];
 
     protected $fillable = [
         'project_id',

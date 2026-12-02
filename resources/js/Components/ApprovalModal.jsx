@@ -223,7 +223,7 @@ function PlanBody({ approval, busy, send }) {
         <>
             <div className="approval-plan"><MarkdownView source={approval.payload.tool_input?.plan ?? ''} empty="Plano vazio." /></div>
             <div className="approval-actions">
-                <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => send({ decision: 'allow' })}>{busy ? <Spinner /> : 'Aprovar plano'}</button>
+                <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => send({ decision: 'allow' })}>{busy ? <Spinner /> : approval.task ? 'Aprovar e executar (auto)' : 'Aprovar plano'}</button>
                 <DenyBox busy={busy} label="Rejeitar" placeholder="O que mudar no plano" onDeny={(message) => send({ decision: 'deny', message })} />
             </div>
         </>

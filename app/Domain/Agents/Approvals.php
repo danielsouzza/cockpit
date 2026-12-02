@@ -2,9 +2,11 @@
 
 namespace App\Domain\Agents;
 
+use App\Domain\Assistant\AssistantTasks;
 use App\Events\ApprovalUpdated;
 use App\Models\AgentSession;
 use App\Models\Approval;
+use App\Models\AssistantTask;
 use App\Models\Project;
 use RuntimeException;
 
@@ -20,7 +22,9 @@ use RuntimeException;
  * - question (PreToolUse de AskUserQuestion): allow + updatedInput com
  *   `answers` (pergunta → rótulo; múltipla separada por vírgula);
  * - plan (PreToolUse de ExitPlanMode): allow com a entrada original, ou
- *   deny com o comentário.
+ *   deny com o comentário. Plano de tarefa do assistente (modo plano):
+ *   aprovar também é deny, com AssistantTasks::APPROVED_REASON — o turno
+ *   acaba e o projeto reabre no auto pra executar (ver AssistantTasks).
  *
  * hook_output null = o hook sai sem decidir e o terminal pergunta como
  * sempre ("responder no terminal").
@@ -54,11 +58,22 @@ class Approvals
             throw new RuntimeException('Esse pedido já foi resolvido.');
         }
 
+        $planTask = $approval->kind === 'plan' ? app(AssistantTasks::class)->planningTask($approval->project) : null;
+        $approvesTask = $planTask !== null && ($answer['decision'] ?? 'allow') === 'allow';
+
         $approval->update([
             'status' => Approval::ANSWERED,
-            'hook_output' => ($answer['decision'] ?? null) === 'terminal' ? null : $this->hookOutput($approval, $answer),
+            'hook_output' => match (true) {
+                ($answer['decision'] ?? null) === 'terminal' => null,
+                $approvesTask => ['hookSpecificOutput' => ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => AssistantTasks::APPROVED_REASON]],
+                default => $this->hookOutput($approval, $answer),
+            },
             'answered_at' => now(),
         ]);
+
+        if ($approvesTask) {
+            $planTask->update(['status' => AssistantTask::STATUS_APPROVED]);
+        }
 
         ApprovalUpdated::broadcastFor($approval);
 
@@ -103,6 +118,10 @@ class Approvals
             'tool_name' => $approval->tool_name,
             'payload' => $approval->payload,
             'project' => ['id' => $approval->project->id, 'name' => $approval->project->name],
+            // Plano de uma tarefa do assistente: aprovar executa no modo auto.
+            'task' => $approval->kind === 'plan' && $approval->status === Approval::PENDING && ($task = app(AssistantTasks::class)->planningTask($approval->project))
+                ? ['id' => $task->id]
+                : null,
             'created_at' => $approval->created_at?->toIso8601String(),
         ];
     }

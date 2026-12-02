@@ -2,6 +2,8 @@
 
 namespace App\Domain\Assistant;
 
+use App\Domain\Agents\Services\DispatchSessionService;
+use App\Models\AgentSession;
 use App\Models\AssistantTask;
 use App\Models\Project;
 use Illuminate\Support\Collection;
@@ -14,19 +16,121 @@ use Illuminate\Support\Collection;
  * terminar, responde com `[Cockpit #id concluída]` + o resultado inteiro.
  * Só o turno que traz essa marca conta como resposta da tarefa — o que o
  * usuário fizer no terminal enquanto isso não volta pro assistente.
+ *
+ * Modo plano (mode = "plan"): o projeto reabre com --permission-mode plan
+ * (--resume, mesma conversa) e roda na sessão principal, sem subagente —
+ * o ExitPlanMode tem que acontecer ali pra abrir o modal. Aprovado no
+ * modal, o hook nega o ExitPlanMode ("aprovado, encerre o turno") e, no
+ * fim desse turno, o projeto reabre no modo auto pra executar. O allow
+ * direto sairia do plano pro modo padrão (as sessões não têm defaultMode)
+ * e cada edição viraria um pedido no modal.
  */
 class AssistantTasks
 {
     /** Tamanho de cada parte que get_task devolve (MCP tem teto de saída). */
     public const PART = 40000;
 
-    public function create(Project $project, string $instruction, ?string $nextStep): AssistantTask
+    /** Motivo que o hook devolve ao aprovar o plano de uma tarefa. */
+    public const APPROVED_REASON = 'Plano aprovado pelo usuário no Cockpit. O Cockpit vai reabrir você no modo auto pra executar: encerre este turno agora, sem fazer mais nada e sem escrever a marca de concluída.';
+
+    public function __construct(private readonly DispatchSessionService $dispatcher) {}
+
+    public function create(Project $project, string $instruction, ?string $nextStep, ?string $mode = null, string $status = AssistantTask::STATUS_PENDING): AssistantTask
     {
         return AssistantTask::create([
             'project_id' => $project->id,
             'instruction' => $instruction,
             'next_step' => filled($nextStep) ? trim($nextStep) : null,
+            'mode' => $mode,
+            'status' => $status,
         ]);
+    }
+
+    /** Pedido de plano: só planeja e apresenta com ExitPlanMode; a execução vem depois de aprovado. */
+    public function planPrompt(AssistantTask $task): string
+    {
+        $done = self::done($task);
+
+        return "{$task->marker()} Tarefa pedida pelo assistente do Cockpit, em modo plano. "
+            .'Investigue o que precisar e apresente o plano com ExitPlanMode: o usuário aprova ou comenta pelo Cockpit. '
+            .'Trabalhe aqui mesmo, sem subagente, pra o plano chegar até ele. '
+            ."Quando a execução terminar, a sua resposta final tem que começar com {$done} "
+            .'e trazer o resultado completo: o assistente repassa isso adiante. '
+            ."Pedidos do usuário no meio do caminho não fazem parte desta tarefa.\n\n"
+            ."Tarefa:\n{$task->instruction}";
+    }
+
+    /** Depois do plano aprovado, já no modo auto. */
+    public function executePrompt(AssistantTask $task): string
+    {
+        $done = self::done($task);
+
+        return "{$task->marker()} Plano aprovado pelo usuário. Execute agora o plano que você apresentou, aqui mesmo, sem subagente. "
+            ."Ao terminar, a sua resposta final tem que começar com {$done} e trazer o resultado completo.";
+    }
+
+    /** Reabre o projeto em modo plano e manda o pedido. false = terminal não abriu. */
+    public function startPlanning(AssistantTask $task): bool
+    {
+        if (! $this->dispatcher->deliver($this->sessionOf($task->project), $this->planPrompt($task), restart: true, permissionMode: 'plan')) {
+            return false;
+        }
+
+        $task->update(['status' => AssistantTask::STATUS_PLANNING]);
+
+        return true;
+    }
+
+    /** Plano aprovado e turno encerrado: reabre no auto e manda executar. */
+    public function startExecuting(AssistantTask $task): bool
+    {
+        if (! $this->dispatcher->deliver($this->sessionOf($task->project), $this->executePrompt($task), restart: true, permissionMode: 'auto')) {
+            return false;
+        }
+
+        $task->update(['status' => AssistantTask::STATUS_EXECUTING]);
+
+        return true;
+    }
+
+    /**
+     * Fim de turno do projeto: plano aprovado vai executar; senão, a
+     * próxima tarefa de plano na fila começa — uma de cada vez.
+     */
+    public function advance(Project $project): void
+    {
+        $tasks = AssistantTask::query()->where('project_id', $project->id)->where('mode', AssistantTask::MODE_PLAN);
+
+        if ($approved = (clone $tasks)->where('status', AssistantTask::STATUS_APPROVED)->oldest('id')->first()) {
+            $this->startExecuting($approved);
+
+            return;
+        }
+
+        if ((clone $tasks)->whereIn('status', [AssistantTask::STATUS_PLANNING, AssistantTask::STATUS_EXECUTING])->exists()) {
+            return;
+        }
+
+        if ($queued = (clone $tasks)->where('status', AssistantTask::STATUS_QUEUED)->oldest('id')->first()) {
+            $this->startPlanning($queued);
+        }
+    }
+
+    /** A tarefa cujo plano está no modal agora (no máximo uma por projeto). */
+    public function planningTask(Project $project): ?AssistantTask
+    {
+        return AssistantTask::query()
+            ->where('project_id', $project->id)
+            ->where('mode', AssistantTask::MODE_PLAN)
+            ->where('status', AssistantTask::STATUS_PLANNING)
+            ->latest('id')
+            ->first();
+    }
+
+    private function sessionOf(Project $project): AgentSession
+    {
+        return $project->agentSessions()->latest('id')->first()
+            ?? $project->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
     }
 
     public static function done(AssistantTask $task): string
@@ -62,7 +166,8 @@ class AssistantTasks
 
         return AssistantTask::query()
             ->where('project_id', $project->id)
-            ->where('status', AssistantTask::STATUS_PENDING)
+            // Aprovado ainda não executou: marca escrita agora não vale.
+            ->whereIn('status', AssistantTask::ANSWERABLE)
             ->get()
             ->filter(fn (AssistantTask $task) => str_contains($lastMessage, self::done($task)))
             ->each(function (AssistantTask $task) use ($lastMessage) {

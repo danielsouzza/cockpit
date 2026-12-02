@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Domain\Agents\Services\SessionLiveness;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Models\AgentSession;
+use App\Models\Approval;
 use App\Models\AssistantTask;
 use App\Models\Project;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -51,6 +52,10 @@ class NotifyAssistant implements ShouldQueue
     public static function message(AgentSession $agentSession, string $status): string
     {
         $where = self::where($agentSession->project);
+
+        if ($status === AgentSession::STATUS_NEEDS_INPUT && Approval::query()->pending()->where('project_id', $agentSession->project_id)->where('kind', 'plan')->exists()) {
+            return "[Cockpit] O plano do projeto {$where} está pronto pro usuário aprovar no Cockpit (abriu na tela dele). Avise em uma frase. Aprovado, o projeto executa sozinho e a tarefa volta pra você.";
+        }
 
         if ($status === AgentSession::STATUS_NEEDS_INPUT) {
             return "[Cockpit] O projeto {$where} está esperando o usuário decidir (permissão, pergunta ou plano) — o pedido abriu na tela do Cockpit pra ele responder. Avise em uma frase. Você não responde por ele.";
