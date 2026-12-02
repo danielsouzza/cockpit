@@ -921,16 +921,42 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .assistant-panel-error { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--color-divider); }
 .assistant-wa { position: relative; }
 .assistant-head-btn[data-on] { color: var(--color-accent); }
-.assistant-wa-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: 260px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: 8px; box-shadow: var(--shadow-lg); font-size: 12px; }
+.assistant-wa-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: 270px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: 8px; box-shadow: var(--shadow-lg); font-size: 12.5px; }
 .assistant-wa-pop p { margin: 0; }
-.assistant-wa-state { font-size: 13px; }
-.assistant-wa-qr { align-self: center; background: #fff; border-radius: 6px; padding: 4px; }
-.assistant-wa-hint { color: var(--color-neutral-400); }
-.assistant-wa-switch { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.assistant-wa-actions { display: flex; justify-content: flex-end; }
-.assistant-wa-settings { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
-.assistant-wa-settings p { margin: 0; }
-.assistant-wa-settings .assistant-wa-qr { align-self: flex-start; }
+.assistant-wa-pop .wa-qr-row { flex-direction: column; align-items: center; }
+.assistant-wa-pop .wa-qr-steps { display: none; }
+
+/* — WhatsApp do assistente (Configurações e atalho no painel) — */
+.wa-card { padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+.wa-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.wa-head p { margin: 2px 0 0; }
+.wa-muted { color: var(--color-neutral-400); font-size: 12.5px; }
+.wa-muted code, .wa-step code { font-size: 12px; }
+.wa-status { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--color-neutral-300); white-space: nowrap; }
+.wa-status b { color: var(--color-text); font-weight: 500; }
+.wa-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wa-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wa-step { display: flex; gap: 12px; position: relative; padding-bottom: 18px; }
+.wa-step:last-child { padding-bottom: 0; }
+.wa-step:not(:last-child)::before { content: ""; position: absolute; left: 10.5px; top: 26px; bottom: 4px; width: 1px; background: var(--color-divider); }
+.wa-step[data-done] .step-badge { color: #8fe0b0; background: color-mix(in srgb, #6fcf97 16%, transparent); border-color: color-mix(in srgb, #6fcf97 40%, transparent); }
+.wa-step-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; padding-top: 2px; font-size: 13.5px; }
+.wa-step-body p { margin: 0; }
+.wa-qr-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.wa-qr { background: #fff; border-radius: 8px; padding: 6px; flex: none; }
+.wa-qr-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--color-neutral-300); }
+.wa-switch { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; font-size: 13px; user-select: none; }
+.wa-switch[data-disabled] { cursor: not-allowed; opacity: .55; }
+.wa-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.wa-switch-track { width: 32px; height: 18px; border-radius: 9px; background: var(--color-neutral-700); position: relative; transition: background .15s ease; flex: none; }
+.wa-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--color-neutral-100); transition: transform .15s ease; }
+.wa-switch input:checked + .wa-switch-track { background: var(--color-accent); }
+.wa-switch input:checked + .wa-switch-track::after { transform: translateX(14px); }
+.wa-switch input:focus-visible + .wa-switch-track { outline: 2px solid var(--color-accent-400); outline-offset: 2px; }
+.wa-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 6px; cursor: pointer; color: var(--color-text); background: var(--color-neutral-900); border: 1px solid var(--color-divider); }
+.wa-chip:hover { border-color: color-mix(in srgb, var(--color-text) 30%, transparent); }
+.wa-chip-hint { font-size: 11px; color: var(--color-neutral-500); }
+.wa-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--color-divider); }
 .assistant-terminal { flex: 1; min-height: 0; padding: 4px; background: #12151b; }
 /* — ditado: pausado, botões Pausar/Cancelar/Enviar e dicas — */
 .assistant-mic[data-phase="paused"] { background: color-mix(in srgb, #e0a86a 20%, transparent); color: #f0c995; }

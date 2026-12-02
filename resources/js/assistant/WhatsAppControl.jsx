@@ -1,26 +1,48 @@
-// Canal WhatsApp do assistente: QR, número conectado e o interruptor da
-// conversa. Aparece em Configurações (WhatsAppSection) e como atalho no
-// cabeçalho do painel do assistente. Tudo passa pelo
-// AssistantWhatsAppController, que repassa ao bridge (whatsapp/).
+// Canal WhatsApp do assistente: conexão por QR, interruptor da conversa e
+// como usar. A tela completa fica em Configurações (WhatsAppSetup); o
+// cabeçalho do painel do assistente tem um atalho compacto. Tudo passa
+// pelo AssistantWhatsAppController, que repassa ao bridge (whatsapp/).
+import { CheckIcon } from '@/Components/ui/icons';
 import { getJson, xsrfHeader } from '@/lib/http';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const POLL_MS = 2000;
 
-const STATE_LABEL = {
-    disconnected: 'Desconectado',
-    connecting: 'Conectando…',
-    qr: 'Aguardando a leitura do QR',
-    connected: 'Conectado',
+const STATE = {
+    unavailable: { label: 'Fora do ar', dot: 'stopped' },
+    disconnected: { label: 'Desconectado', dot: 'stopped' },
+    connecting: { label: 'Conectando…', dot: 'needs_input' },
+    qr: { label: 'Aguardando o QR', dot: 'needs_input' },
+    connected: { label: 'Conectado', dot: 'running' },
 };
+
+/** 5511999990000 → +55 (11) 99999-0000; outros países como vieram. */
+export function formatPhone(number) {
+    const br = /^55(\d{2})(\d{4,5})(\d{4})$/.exec(number ?? '');
+    return br ? `+55 (${br[1]}) ${br[2]}-${br[3]}` : number ? `+${number}` : '';
+}
 
 /** Status do bridge; com `poll`, atualiza a cada 2 s (QR muda, conexão sobe). */
 export function useWhatsApp({ poll }) {
     const [status, setStatus] = useState(null);
     const [error, setError] = useState(null);
-    const [busy, setBusy] = useState(false);
+    const [busy, setBusy] = useState(null); // nome da ação em andamento
+    const [qrExpired, setQrExpired] = useState(false);
+    const previous = useRef(null);
 
-    const refresh = useCallback(() => getJson(route('assistant.whatsapp')).then(setStatus).catch(() => setStatus({ state: 'unavailable' })), []);
+    const refresh = useCallback(
+        () =>
+            getJson(route('assistant.whatsapp'))
+                .catch(() => ({ state: 'unavailable' }))
+                .then((next) => {
+                    // QR esgotou sozinho: estava mostrando o QR e voltou pra desconectado.
+                    if (previous.current === 'qr' && next.state === 'disconnected') setQrExpired(true);
+                    if (next.state !== 'disconnected') setQrExpired(false);
+                    previous.current = next.state;
+                    setStatus(next);
+                }),
+        [],
+    );
 
     useEffect(() => {
         refresh();
@@ -30,7 +52,7 @@ export function useWhatsApp({ poll }) {
     }, [poll, refresh]);
 
     const run = async (name, body) => {
-        setBusy(true);
+        setBusy(name);
         setError(null);
         try {
             await getJson(route(name), {
@@ -38,56 +60,154 @@ export function useWhatsApp({ poll }) {
                 headers: { 'Content-Type': 'application/json', ...xsrfHeader() },
                 body: body ? JSON.stringify(body) : undefined,
             });
+            if (name === 'assistant.whatsapp.logout') previous.current = 'disconnected';
             await refresh();
         } catch (e) {
             setError(e.message);
         } finally {
-            setBusy(false);
+            setBusy(null);
         }
     };
 
-    return { status, error, busy, run };
+    const connect = () => run('assistant.whatsapp.connect');
+    const disconnect = () => {
+        if (window.confirm('Desconectar o WhatsApp? O login sai deste Cockpit, e pra voltar é preciso ler o QR de novo.')) {
+            run('assistant.whatsapp.logout');
+        }
+    };
+    const setActive = (active) => run('assistant.whatsapp.conversation', { active });
+
+    return { status, error, busy, qrExpired, connect, disconnect, setActive };
 }
 
-/** Estado, QR, interruptor e botões. `buttonClass`: o do dock ou o das Configurações. */
-export function WhatsAppBody({ status, error, busy, run, buttonClass }) {
+export function WhatsAppStatus({ status }) {
+    const state = STATE[status.state] ?? { label: status.state, dot: 'stopped' };
+    return (
+        <span className="wa-status">
+            <span className="status-dot" data-status={state.dot} />
+            {state.label}
+            {status.state === 'connected' && status.number && <b>{formatPhone(status.number)}</b>}
+        </span>
+    );
+}
+
+function Switch({ checked, disabled, onChange, label }) {
+    return (
+        <label className="wa-switch" data-disabled={disabled ? '' : undefined}>
+            <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+            <span className="wa-switch-track" aria-hidden="true" />
+            <span>{label}</span>
+        </label>
+    );
+}
+
+export function CopyChip({ text }) {
+    const [copied, setCopied] = useState(false);
+    const copy = () =>
+        navigator.clipboard?.writeText(text).then(() => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+        });
+    return (
+        <button type="button" className="wa-chip" onClick={copy} title="Copiar">
+            <code>{text}</code>
+            <span className="wa-chip-hint">{copied ? 'copiado' : 'copiar'}</span>
+        </button>
+    );
+}
+
+function QrBlock({ status, qrExpired, busy, connect, buttonClass }) {
+    if (status.state === 'qr' && status.qr) {
+        return (
+            <div className="wa-qr-row">
+                <img className="wa-qr" src={status.qr} alt="QR code do WhatsApp" width={176} height={176} />
+                <ol className="wa-qr-steps">
+                    <li>Abra o WhatsApp no celular.</li>
+                    <li>
+                        Toque em <b>Aparelhos conectados</b> → <b>Conectar um aparelho</b>.
+                    </li>
+                    <li>Aponte a câmera para este QR.</li>
+                </ol>
+            </div>
+        );
+    }
+    if (status.state === 'connecting') return <p className="wa-muted">Conectando ao WhatsApp…</p>;
+    return (
+        <div className="wa-row">
+            {qrExpired && <span className="wa-muted">O QR expirou.</span>}
+            <button type="button" className={buttonClass} disabled={busy !== null} onClick={connect}>
+                {busy === 'assistant.whatsapp.connect' ? 'Gerando o QR…' : qrExpired ? 'Gerar outro QR' : 'Conectar'}
+            </button>
+        </div>
+    );
+}
+
+function Step({ n, done, title, children }) {
+    return (
+        <li className="wa-step" data-done={done ? '' : undefined}>
+            <span className="step-badge">{done ? <CheckIcon size={11} /> : n}</span>
+            <div className="wa-step-body">
+                <strong>{title}</strong>
+                {children}
+            </div>
+        </li>
+    );
+}
+
+/** Tela completa, em Configurações. */
+export function WhatsAppSetup({ whatsapp }) {
+    const { status, error, busy, qrExpired, connect, disconnect, setActive } = whatsapp;
     const connected = status.state === 'connected';
+    const active = connected && Boolean(status.active);
 
     return (
         <>
-            <p className="assistant-wa-state">
-                {STATE_LABEL[status.state] ?? status.state}
-                {connected && status.number && <> como <b>+{status.number}</b></>}
-            </p>
+            <ol className="wa-steps">
+                <Step n={1} done={connected} title="Conectar o seu número">
+                    {connected ? (
+                        <p className="wa-muted">Pronto. Só o chat com você mesmo é lido.</p>
+                    ) : (
+                        <QrBlock status={status} qrExpired={qrExpired} busy={busy} connect={connect} buttonClass="btn btn-primary btn-sm" />
+                    )}
+                </Step>
 
-            {status.state === 'qr' && status.qr && (
-                <>
-                    <img className="assistant-wa-qr" src={status.qr} alt="QR code do WhatsApp" width={200} height={200} />
-                    <p className="assistant-wa-hint">No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho.</p>
-                </>
-            )}
+                <Step n={2} done={active} title="Ligar a conversa">
+                    <Switch
+                        checked={active}
+                        disabled={!connected || busy !== null}
+                        onChange={setActive}
+                        label={active ? 'Ligada' : connected ? 'Desligada' : 'Conecte o número primeiro'}
+                    />
+                    <p className="wa-muted">
+                        {active
+                            ? 'O que você mandar em "Mensagem para mim" vai para o assistente.'
+                            : 'Desligada, o chat com você mesmo continua só seu.'}
+                    </p>
+                </Step>
 
-            {connected && (
-                <label className="assistant-wa-switch">
-                    <input type="checkbox" checked={Boolean(status.active)} disabled={busy} onChange={(e) => run('assistant.whatsapp.conversation', { active: e.target.checked })} />
-                    Conversar pelo WhatsApp
-                </label>
-            )}
+                <Step n={3} done={false} title="Conversar">
+                    <p className="wa-muted">
+                        No celular, abra o chat com você mesmo e escreva, ou mande uma nota de voz. A resposta chega com <code>*Cockpit:*</code> na frente,
+                        e a de uma nota de voz começa com <code>Ouvi: "…"</code>, o que foi entendido. Os avisos dos projetos também chegam.
+                    </p>
+                    <div className="wa-row">
+                        <span className="wa-muted">Pelo próprio chat:</span>
+                        <CopyChip text="/cockpit-start" />
+                        <CopyChip text="/cockpit-stop" />
+                    </div>
+                </Step>
+            </ol>
 
-            {error && <p className="assistant-error">{error}</p>}
+            {error && <p className="form-error" style={{ margin: 0 }}>{error}</p>}
 
-            <div className="assistant-wa-actions">
-                {status.state === 'disconnected' && (
-                    <button type="button" className={buttonClass} disabled={busy} onClick={() => run('assistant.whatsapp.connect')}>
-                        Conectar
-                    </button>
-                )}
+            <footer className="wa-footer">
+                <span className="wa-muted">API não oficial do WhatsApp: o número pode ser bloqueado.</span>
                 {status.state !== 'disconnected' && (
-                    <button type="button" className={buttonClass} disabled={busy} onClick={() => run('assistant.whatsapp.logout')}>
+                    <button type="button" className="btn btn-danger btn-sm" disabled={busy !== null} onClick={disconnect}>
                         Desconectar
                     </button>
                 )}
-            </div>
+            </footer>
         </>
     );
 }
@@ -96,7 +216,7 @@ export function WhatsAppBody({ status, error, busy, run, buttonClass }) {
 export default function WhatsAppControl() {
     const [open, setOpen] = useState(false);
     const whatsapp = useWhatsApp({ poll: open });
-    const { status } = whatsapp;
+    const { status, busy, error, qrExpired, connect, setActive } = whatsapp;
 
     if (!status || status.state === 'unavailable') return null;
 
@@ -115,7 +235,16 @@ export default function WhatsAppControl() {
             </button>
             {open && (
                 <div className="assistant-wa-pop" role="dialog" aria-label="WhatsApp">
-                    <WhatsAppBody {...whatsapp} buttonClass="assistant-head-btn" />
+                    <WhatsAppStatus status={status} />
+                    {connected ? (
+                        <Switch checked={Boolean(status.active)} disabled={busy !== null} onChange={setActive} label="Conversar pelo WhatsApp" />
+                    ) : (
+                        <QrBlock status={status} qrExpired={qrExpired} busy={busy} connect={connect} buttonClass="assistant-head-btn" />
+                    )}
+                    {error && <p className="assistant-error">{error}</p>}
+                    <a className="wa-muted" href={route('settings.index')}>
+                        Mais em Configurações
+                    </a>
                 </div>
             )}
         </span>

@@ -3,7 +3,7 @@ import Terminal from '@/Components/Terminal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { speak, stopSpeaking } from '@/assistant/speak';
-import { useWhatsApp, WhatsAppBody } from '@/assistant/WhatsAppControl';
+import { CopyChip, useWhatsApp, WhatsAppSetup, WhatsAppStatus } from '@/assistant/WhatsAppControl';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
@@ -265,30 +265,22 @@ function WhatsAppSection() {
     const { status } = whatsapp;
 
     return (
-        <section className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <h2 className="card-title" style={{ margin: 0 }}>WhatsApp do assistente</h2>
-            <div style={{ fontSize: '13px' }}>
-                <strong>Como conversar</strong>
-                <ol style={{ margin: '6px 0 0', paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                    <li>Clique em <b>Conectar</b> e leia o QR no celular (WhatsApp → Aparelhos conectados → Conectar um aparelho).</li>
-                    <li>Abra o chat com você mesmo ("Mensagem para mim", o seu próprio número).</li>
-                    <li>Ligue <b>Conversar pelo WhatsApp</b> aqui ou mande <code>/cockpit-start</code> nesse chat.</li>
-                    <li>Escreva normalmente. A resposta chega com <code>*Cockpit:*</code> na frente, e os avisos dos projetos também.</li>
-                    <li><code>/cockpit-stop</code> encerra; o chat volta a ser só seu.</li>
-                </ol>
-                <p className="muted" style={{ margin: '8px 0 0' }}>API não oficial do WhatsApp: o número pode ser bloqueado. Outras conversas nunca são lidas.</p>
-            </div>
+        <section className="card wa-card">
+            <header className="wa-head">
+                <div>
+                    <h2 className="card-title" style={{ margin: 0 }}>WhatsApp do assistente</h2>
+                    <p className="wa-muted">Converse com o assistente pelo celular, no chat com você mesmo.</p>
+                </div>
+                {status && <WhatsAppStatus status={status} />}
+            </header>
             {!status && <Spinner />}
             {status?.state === 'unavailable' && (
-                <p className="form-error" style={{ margin: 0 }}>
-                    Container <code>whatsapp</code> fora do ar. Suba com <code>docker compose up -d whatsapp</code>.
-                </p>
-            )}
-            {status && status.state !== 'unavailable' && (
-                <div className="assistant-wa-settings">
-                    <WhatsAppBody {...whatsapp} buttonClass="btn btn-primary" />
+                <div className="callout wa-row">
+                    <span>O container do WhatsApp não está rodando. Suba com</span>
+                    <CopyChip text="docker compose up -d whatsapp" />
                 </div>
             )}
+            {status && status.state !== 'unavailable' && <WhatsAppSetup whatsapp={whatsapp} />}
         </section>
     );
 }
