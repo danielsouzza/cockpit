@@ -114,7 +114,9 @@ server.registerTool(
     {
         title: "Mandar instrução para um projeto",
         description:
-            "Cria uma tarefa numerada (#id) e manda pro Claude daquele projeto (abre o terminal se estiver fechado). O Cockpit já pede pra ele rodar num subagente em segundo plano — o terminal fica livre pro usuário — e responder com a marca da tarefa. A instrução deve ser completa e autossuficiente: o Claude do projeto não ouviu a conversa. Quando a tarefa terminar, chega um aviso [Cockpit] com o número dela e a resposta (ou, se for grande, a indicação de ler com get_task). Se o usuário pediu algo pra fazer com a resposta (ex.: repassar pra outro projeto), descreva em `then`: volta junto no aviso pra você executar.",
+            "Cria uma tarefa numerada (#id) e manda pro Claude daquele projeto (abre o terminal se estiver fechado). O Cockpit já pede pra ele rodar num subagente em segundo plano — o terminal fica livre pro usuário — e responder com a marca da tarefa. A instrução deve ser completa e autossuficiente: o Claude do projeto não ouviu a conversa. Quando a tarefa terminar, chega um aviso [Cockpit] com o número dela e a resposta (ou, se for grande, a indicação de ler com get_task). Se o usuário pediu algo pra fazer com a resposta (ex.: repassar pra outro projeto), descreva em `then`: volta junto no aviso pra você executar. " +
+            "Modo plano: quando o usuário pedir pra planejar, fazer um plano ou pensar antes de mexer, use modo: \"plano\". O projeto reabre em modo plano de verdade (mesma conversa), o plano abre no Cockpit pro usuário aprovar ou comentar e, aprovado, ele executa no modo auto; a tarefa volta pra você no fim. " +
+            "Se o projeto estiver ocupado, a resposta diz o que ele está fazendo: decida pelo que o usuário falou (pediu pra parar ou é urgente = se_ocupado: \"interromper\"; 'depois', 'quando terminar' ou continuação do que ele já faz = \"fila\"). Na dúvida, pergunte \"interrompo ou coloco na fila?\" e chame de novo.",
         inputSchema: {
             project: z.string().describe("id (de list_projects) ou nome do projeto"),
             instruction: z.string().min(1).describe("o que o Claude do projeto deve fazer"),
@@ -122,14 +124,25 @@ server.registerTool(
                 .string()
                 .optional()
                 .describe("o que fazer quando ele responder, ex.: 'mandar a resposta pro projeto Site Yara implementar o consumo da API'"),
+            modo: z.enum(["direto", "plano"]).optional().describe("plano = o projeto planeja em modo plano e o usuário aprova no Cockpit; padrão direto"),
+            se_ocupado: z.enum(["fila", "interromper"]).optional().describe("só no modo plano, com o projeto ocupado: o que o usuário decidiu"),
         },
     },
-    async ({ project, instruction, then }) => {
+    async ({ project, instruction, then, modo, se_ocupado }) => {
         try {
             const match = await resolveProject(project);
-            const result = await api(`projects/${match.id}/instructions`, { method: "POST", body: JSON.stringify({ text: instruction, then }) });
+            const body = { text: instruction, then, mode: modo === "plano" ? "plan" : undefined, if_busy: { fila: "queue", interromper: "interrupt" }[se_ocupado] };
+            const result = await api(`projects/${match.id}/instructions`, { method: "POST", body: JSON.stringify(body) });
+            const plan = result.mode === "plan";
             return text(
-                `Tarefa #${result.task} enviada para ${match.name}${result.queued ? " (ele estava ocupado: entrou na fila)" : ""}.` +
+                `Tarefa #${result.task} enviada para ${match.name}` +
+                    (plan
+                        ? result.queued
+                            ? " em modo plano: ele está ocupado, começa assim que terminar o turno atual."
+                            : " em modo plano: o plano vai abrir no Cockpit pro usuário aprovar."
+                        : result.queued
+                          ? " (ele estava ocupado: entrou na fila)."
+                          : ".") +
                     (then ? " Quando ela terminar, o aviso traz o próximo passo." : ""),
             );
         } catch (err) {

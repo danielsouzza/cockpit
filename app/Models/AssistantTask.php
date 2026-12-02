@@ -16,7 +16,23 @@ class AssistantTask extends Model
 
     public const STATUS_DONE = 'done';
 
-    protected $fillable = ['project_id', 'instruction', 'next_step', 'status', 'reply', 'finished_at'];
+    // Modo plano (mode = "plan"): queued (projeto ocupado, espera o turno
+    // acabar) → planning (reaberto em modo plano) → approved (aprovado no
+    // modal; reabre no auto no fim do turno) → executing → done.
+    public const STATUS_QUEUED = 'queued';
+
+    public const STATUS_PLANNING = 'planning';
+
+    public const STATUS_APPROVED = 'approved';
+
+    public const STATUS_EXECUTING = 'executing';
+
+    public const MODE_PLAN = 'plan';
+
+    /** Status em que a marca de concluída na resposta fecha a tarefa. */
+    public const ANSWERABLE = [self::STATUS_PENDING, self::STATUS_PLANNING, self::STATUS_EXECUTING];
+
+    protected $fillable = ['project_id', 'instruction', 'next_step', 'mode', 'status', 'reply', 'finished_at'];
 
     protected $casts = ['finished_at' => 'datetime'];
 

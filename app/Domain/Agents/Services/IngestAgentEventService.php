@@ -5,8 +5,10 @@ namespace App\Domain\Agents\Services;
 use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Assistant\AssistantTasks;
 use App\Events\AgentSessionUpdated;
+use App\Jobs\AdvanceAssistantTask;
 use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
+use App\Models\AssistantTask;
 use App\Models\Project;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 
@@ -93,6 +95,13 @@ class IngestAgentEventService
 
         if ($agentSession->status === AgentSession::STATUS_NEEDS_INPUT && $previousStatus !== AgentSession::STATUS_NEEDS_INPUT) {
             NotifyAssistant::dispatch($agentSession->id, $agentSession->status);
+        }
+
+        // Turno acabou: plano aprovado vai executar, ou a próxima tarefa de
+        // plano da fila começa. Em fila: reabrir o terminal leva segundos.
+        if (in_array($agentSession->status, [AgentSession::STATUS_AWAITING_REVIEW, AgentSession::STATUS_IDLE], true)
+            && AssistantTask::query()->where('project_id', $agentSession->project_id)->whereIn('status', [AssistantTask::STATUS_QUEUED, AssistantTask::STATUS_APPROVED])->exists()) {
+            AdvanceAssistantTask::dispatch($agentSession->project_id);
         }
     }
 

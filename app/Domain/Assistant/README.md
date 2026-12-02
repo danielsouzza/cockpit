@@ -62,6 +62,28 @@ não volta pro assistente.
 - Projeto que não seguir o pedido (sem a marca) não avisa — dá pra ver
   com `get_project`.
 
+## Modo plano
+
+`send_instruction(..., modo: "plano")`, quando o usuário pede pra planejar:
+
+1. O projeto reabre com `--permission-mode plan` e `--resume` (mesma
+   conversa); o modo vale só pra esse processo, não fica gravado na sessão.
+   A tarefa roda na sessão principal, sem subagente: o `ExitPlanMode`
+   precisa acontecer ali pra o plano abrir no modal.
+2. Projeto ocupado e sem `se_ocupado`: a API responde 409 com o que ele
+   está fazendo, e o assistente pergunta "interrompo ou coloco na fila?".
+   `fila` espera o fim do turno (job `AdvanceAssistantTask`); `interromper`
+   reabre na hora (o restart já corta o turno).
+3. Aprovar no modal nega o `ExitPlanMode` com "aprovado, encerre o turno"
+   (`AssistantTasks::APPROVED_REASON`). No fim desse turno, o projeto reabre
+   no modo `auto` e recebe "execute o plano". O allow direto sairia do plano
+   pro modo padrão (sessões sem `defaultMode`), e cada edição viraria
+   pedido no modal.
+4. Rejeitar com comentário segue igual: ele revisa e reapresenta.
+5. Status: `queued` → `planning` → `approved` → `executing` → `done`. A
+   marca de concluída só fecha a tarefa em `pending`, `planning` ou
+   `executing` (escrita logo depois de aprovar, não vale).
+
 ## Peças
 
 - `scripts/cockpit-hook.php` — `Stop` manda `last_message`

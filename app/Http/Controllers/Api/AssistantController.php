@@ -70,6 +70,10 @@ class AssistantController extends Controller
             // Próximo passo combinado com o usuário pra quando o projeto
             // responder (ex.: repassar a resposta pra outro projeto).
             'then' => ['nullable', 'string', 'max:5000'],
+            // plan = reabre o projeto em modo plano; o plano passa pelo modal.
+            'mode' => ['nullable', 'in:direct,plan'],
+            // Modo plano com o projeto no meio de um turno: espera ou corta.
+            'if_busy' => ['nullable', 'in:queue,interrupt'],
         ]);
         // Pedido esperando o usuário (permissão/pergunta/plano): o texto cairia
         // em cima do prompt. A decisão é dele, no modal do Cockpit.
@@ -82,6 +86,10 @@ class AssistantController extends Controller
 
         $queued = $agentSession->status === AgentSession::STATUS_RUNNING;
 
+        if (($data['mode'] ?? null) === 'plan') {
+            return $this->instructPlan($project, $agentSession, $data);
+        }
+
         $task = $this->tasks->create($project, $data['text'], $data['then'] ?? null);
 
         if (! $this->dispatcher->deliver($agentSession, $this->tasks->prompt($task))) {
@@ -91,6 +99,42 @@ class AssistantController extends Controller
         }
 
         return response()->json(['ok' => true, 'queued' => $queued, 'task' => $task->id]);
+    }
+
+    /**
+     * Modo plano: precisa reabrir o terminal do projeto. Ocupado e sem
+     * `if_busy`, devolve o que ele está fazendo pro assistente perguntar
+     * ao usuário (interromper ou enfileirar) — não decide sozinho.
+     *
+     * @param  array{text: string, then?: ?string, if_busy?: ?string}  $data
+     */
+    private function instructPlan(Project $project, AgentSession $agentSession, array $data): JsonResponse
+    {
+        $busy = $agentSession->status === AgentSession::STATUS_RUNNING;
+        $ifBusy = $data['if_busy'] ?? null;
+
+        if ($busy && $ifBusy === null) {
+            $doing = $agentSession->summary ?: ($agentSession->activity ?: 'outro pedido');
+
+            return response()->json([
+                'busy' => true,
+                'doing' => $doing,
+                'message' => "O {$project->name} está no meio de: «{$doing}». Pra planejar, o terminal dele reabre em modo plano. "
+                    .'Se o usuário já disse o que fazer, chame de novo com se_ocupado (interromper = corta agora; fila = começa quando ele terminar). '
+                    .'Se não disse, pergunte: "interrompo ou coloco na fila?".',
+            ], 409);
+        }
+
+        $wait = $busy && $ifBusy === 'queue';
+        $task = $this->tasks->create($project, $data['text'], $data['then'] ?? null, AssistantTask::MODE_PLAN, AssistantTask::STATUS_QUEUED);
+
+        if (! $wait && ! $this->tasks->startPlanning($task)) {
+            $task->delete();
+
+            return response()->json(['message' => 'Não consegui abrir o terminal desse projeto (agent-runner fora do ar?).'], 502);
+        }
+
+        return response()->json(['ok' => true, 'queued' => $wait, 'mode' => 'plan', 'task' => $task->id]);
     }
 
     /**

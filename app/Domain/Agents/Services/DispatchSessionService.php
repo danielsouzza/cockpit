@@ -49,7 +49,7 @@ class DispatchSessionService
      * Only for spawns nobody is watching (the voice assistant) — typed
      * input would otherwise land in that dialog and exit `claude`.
      */
-    public function ensureSpawned(AgentSession $agentSession, ?string $initialPrompt = null, bool $trustFolder = false, bool $restart = false): ?string
+    public function ensureSpawned(AgentSession $agentSession, ?string $initialPrompt = null, bool $trustFolder = false, bool $restart = false, ?string $permissionMode = null): ?string
     {
         $agentSession->load('project');
         $account = $agentSession->project->claudeAccount();
@@ -71,7 +71,8 @@ class DispatchSessionService
                 ->post(config('cockpit.agent_runner_url')."/sessions/{$agentSession->id}/spawn", [
                     'project_path' => $agentSession->project->path,
                     'resume_session_id' => $agentSession->claude_session_id,
-                    'permission_mode' => $agentSession->permission_mode,
+                    // $permissionMode: só este processo (modo plano/auto das tarefas do assistente).
+                    'permission_mode' => $permissionMode ?? $agentSession->permission_mode,
                     'initial_prompt' => $initialPrompt,
                     'trust_folder' => $trustFolder,
                     // Conta do Claude do projeto (fixa ou a principal).
@@ -116,14 +117,18 @@ class DispatchSessionService
      * and submits — used by the voice assistant, both to talk to its own
      * session and to hand instructions to a project. A fresh process
      * gets the same pause spawnWithPrompt() uses.
+     *
+     * $restart + $permissionMode: reabre o `claude` (--resume) naquele modo
+     * antes de digitar — o modo plano das tarefas do assistente.
      */
-    public function deliver(AgentSession $agentSession, string $text): bool
+    public function deliver(AgentSession $agentSession, string $text, bool $restart = false, ?string $permissionMode = null): bool
     {
         // Duas tentativas: o processo pode morrer entre "já está aberto" e a
         // digitação (agent-runner reiniciado, `claude` saiu) — aí o texto
         // cairia no vazio. Na segunda, ensureSpawned abre de novo.
         for ($attempt = 0; $attempt < 2; $attempt++) {
-            $status = $this->ensureSpawned($agentSession, trustFolder: true);
+            // Só a 1ª tentativa reabre; na 2ª o processo já é o novo.
+            $status = $this->ensureSpawned($agentSession, trustFolder: true, restart: $restart && $attempt === 0, permissionMode: $permissionMode);
 
             if ($status === null) {
                 return false;
