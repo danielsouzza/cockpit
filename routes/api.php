@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AgentEventController;
 use App\Http\Controllers\Api\AgentSessionExitController;
 use App\Http\Controllers\Api\AgentSessionLimitController;
+use App\Http\Controllers\Api\AssistantAudioController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\ProjectSetupController;
 use App\Http\Controllers\VoiceAssistantController;
@@ -39,4 +40,5 @@ Route::middleware('cockpit.hook')->group(function () {
     // Canal WhatsApp (whatsapp/): o que a pessoa escreve no chat consigo
     // mesma entra igual ao chat digitado no dock.
     Route::post('/assistant/inbound', [VoiceAssistantController::class, 'message']);
+    Route::post('/assistant/inbound-audio', AssistantAudioController::class);
 });

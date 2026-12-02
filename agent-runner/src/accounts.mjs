@@ -20,6 +20,18 @@ const SHARED = ["projects", "settings.json", "CLAUDE.md", "commands", "agents", 
 
 export const DEFAULT_ACCOUNT = "default";
 
+/** Pastas de config de todas as contas extras (as que existem). */
+export function accountDirs() {
+    try {
+        return fs
+            .readdirSync(ACCOUNTS_DIR, { withFileTypes: true })
+            .filter((e) => e.isDirectory() && validSlug(e.name))
+            .map((e) => path.join(ACCOUNTS_DIR, e.name));
+    } catch {
+        return [];
+    }
+}
+
 function validSlug(slug) {
     return typeof slug === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(slug);
 }

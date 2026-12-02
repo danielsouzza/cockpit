@@ -68,9 +68,12 @@ command and open `http://cockpit.localhost`.
   your own "Message yourself" chat. In **Settings → WhatsApp do
   assistente**, click **Conectar** and scan the QR code (WhatsApp →
   Linked devices). Then turn the conversation on there, or send
-  `/cockpit-start` in that chat. Replies come back prefixed with
-  `*Cockpit:*`, along with the assistant's notices about your projects.
-  `/cockpit-stop` ends it. Only that chat is read, and only text. It
+  `/cockpit-start` in that chat. Write, or send a voice note: voice
+  notes are transcribed by Claude's own speech recognition (the same as
+  dictation), and the reply starts with `Ouvi: "…"`, the exact
+  transcript. Replies come back prefixed with `*Cockpit:*`, along with
+  the assistant's notices about your projects. `/cockpit-stop` ends it.
+  Only that chat is read: text and voice notes up to 5 minutes. It
   uses an unofficial WhatsApp API (Baileys), so your number may be
   banned. See the "Canal WhatsApp" section in
   [app/Domain/Assistant/README.md](app/Domain/Assistant/README.md).

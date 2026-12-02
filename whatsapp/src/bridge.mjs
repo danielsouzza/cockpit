@@ -4,19 +4,47 @@
 import { bareJid, decide } from "./selfChat.mjs";
 
 const SENT_IDS_LIMIT = 200;
+// "Ouvi" de nota de voz espera a resposta do assistente pra ir junto;
+// sem resposta nesse prazo, sai sozinho.
+const HEARD_FLUSH_MS = 180_000;
+// "Digitando…" antes de cada mensagem, pra não parecer robô: proporcional
+// ao texto, com um pouco de variação, entre o mínimo e o máximo.
+const TYPING_MS_PER_CHAR = 25;
+const TYPING_MIN_MS = 800;
+const TYPING_MAX_MS = 4000;
+
+/** Quanto tempo "digitando" antes de mandar `text`; `random` em [0, 1) dá ±15%. */
+export function typingDelay(text, random = Math.random) {
+    const base = Math.min(TYPING_MAX_MS, Math.max(TYPING_MIN_MS, text.length * TYPING_MS_PER_CHAR));
+    return Math.round(base * (0.85 + random() * 0.3));
+}
 
 /**
  * @param {object} deps
  * @param {(events: {onState: Function, onMessages: Function}) => {send: Function, logout: Function}} deps.openSession
  * @param {{load: () => object, save: (data: object) => void}} deps.store  onde a conversa ligada sobrevive ao restart
  * @param {(text: string) => Promise<void>} deps.forward  entrega ao assistente (Laravel)
+ * @param {(ogg: Buffer) => Promise<string>} deps.deliverAudio  transcreve e entrega (Laravel); devolve o texto ouvido
  * @param {string} deps.prefix
+ * @param {(ms: number) => Promise<void>} [deps.delay]  espera da digitação (testes trocam)
  */
-export function createBridge({ openSession, store, forward, prefix, log = console }) {
+export function createBridge({
+    openSession,
+    store,
+    forward,
+    deliverAudio,
+    prefix,
+    delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    random = Math.random,
+    log = console,
+}) {
     let session = null;
     let active = store.load()?.active === true;
     const conn = { state: "disconnected", qr: null, me: null, lid: null };
     const sentIds = new Set();
+    let heard = [];
+    let heardTimer = null;
+    let queue = Promise.resolve();
 
     const events = {
         onState(patch) {
@@ -34,6 +62,8 @@ export function createBridge({ openSession, store, forward, prefix, log = consol
     async function handle(decision) {
         if (decision.action === "start") return setActive(true);
         if (decision.action === "stop") return setActive(false);
+        if (decision.action === "audio") return hear(decision.msg);
+        if (decision.action === "too_long") return say("áudio longo demais: mande notas de até 5 min.");
         if (decision.action !== "forward") return;
         try {
             await forward(decision.text);
@@ -43,19 +73,73 @@ export function createBridge({ openSession, store, forward, prefix, log = consol
         }
     }
 
-    /** Manda pro próprio número; false se não estiver conectado. */
-    async function say(text) {
-        if (!session || conn.state !== "connected" || !conn.me) return false;
-        const id = await session.send(bareJid(conn.me), `${prefix} ${text}`);
-        sentIds.add(id);
-        if (sentIds.size > SENT_IDS_LIMIT) sentIds.delete(sentIds.values().next().value);
-        return true;
+    /** Nota de voz: o texto que a transcrição devolveu entra no próximo "Ouvi". */
+    async function hear(msg) {
+        try {
+            heard.push(await deliverAudio(await session.download(msg)));
+        } catch (e) {
+            log.warn?.(`whatsapp: nota de voz não transcrita: ${e.message}`);
+            return say(`não consegui transcrever o áudio (${e.message}).`);
+        }
+        clearTimeout(heardTimer);
+        heardTimer = setTimeout(() => say(takeHeard().trim()), HEARD_FLUSH_MS);
+    }
+
+    /** `Ouvi: "a" / "b"` + linha em branco, e esvazia; "" se não houver. */
+    function takeHeard() {
+        clearTimeout(heardTimer);
+        if (heard.length === 0) return "";
+        const line = `Ouvi: ${heard.map((t) => `"${t}"`).join(" / ")}`;
+        heard = [];
+        return `${line}\n\n`;
+    }
+
+    const online = () => session && conn.state === "connected" && conn.me;
+
+    /**
+     * Manda pro próprio número, na fila: uma mensagem de cada vez, cada uma
+     * com o "digitando…" antes. Resolve false se não estiver conectado (ou
+     * cair no meio); nunca rejeita.
+     */
+    function say(text) {
+        const job = queue.then(() => deliver(`${prefix} ${text}`));
+        queue = job;
+        return job;
+    }
+
+    async function deliver(body) {
+        if (!online()) return false;
+        const current = session;
+        const jid = bareJid(conn.me);
+        try {
+            await presence(current, jid, true);
+            await delay(typingDelay(body, random));
+            if (!online()) return false;
+            const id = await current.send(jid, body);
+            sentIds.add(id);
+            if (sentIds.size > SENT_IDS_LIMIT) sentIds.delete(sentIds.values().next().value);
+            await presence(current, jid, false);
+            return true;
+        } catch (e) {
+            log.warn?.(`whatsapp: mensagem não enviada: ${e.message}`);
+            return false;
+        }
+    }
+
+    /** "digitando…" ligado/desligado; falhar aqui não impede o envio. */
+    async function presence(current, jid, on) {
+        try {
+            await current.typing?.(jid, on);
+        } catch (e) {
+            log.warn?.(`whatsapp: presença não enviada: ${e.message}`);
+        }
     }
 
     async function setActive(on) {
         active = on;
         store.save({ active });
-        await say(on ? "conversa iniciada. Mande /cockpit-stop para encerrar." : "conversa encerrada. Mande /cockpit-start para voltar.");
+        // confirmação na fila; quem ligou (Cockpit ou o chat) não espera a digitação
+        void say(on ? "conversa iniciada. Mande /cockpit-stop para encerrar." : "conversa encerrada. Mande /cockpit-start para voltar.");
     }
 
     return {
@@ -76,10 +160,14 @@ export function createBridge({ openSession, store, forward, prefix, log = consol
 
         setActive,
 
-        /** Resposta do assistente: só com a conversa ligada. */
+        /** Resposta do assistente: só com a conversa ligada. Entra na fila e volta na hora. */
         async reply(text) {
-            if (!active) return { sent: false };
-            return { sent: await say(text) };
+            if (!active || conn.state !== "connected") return { sent: false };
+            void say(takeHeard() + text);
+            return { sent: true };
         },
+
+        /** Quando a fila de mensagens esvaziar (testes). */
+        idle: () => queue,
     };
 }

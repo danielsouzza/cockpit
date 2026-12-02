@@ -111,15 +111,17 @@ corre risco de bloqueio pelo WhatsApp; use por sua conta.
    próprio número).
 3. Ligue **Conversar pelo WhatsApp** em Configurações, ou mande
    `/cockpit-start` nesse chat. O assistente confirma.
-4. Escreva como no chat do Cockpit. A mensagem aparece no painel do
-   assistente, e a resposta volta no WhatsApp com `*Cockpit:*` na
-   frente. Com a conversa ligada, as respostas aos avisos dos projetos
-   (terminou, precisa de você) também chegam.
+4. Escreva como no chat do Cockpit, ou mande uma nota de voz. A
+   mensagem aparece no painel do assistente, e a resposta volta no
+   WhatsApp com `*Cockpit:*` na frente. A resposta a uma nota de voz
+   começa com `Ouvi: "…"`: o texto exato que a transcrição devolveu, não
+   a IA repetindo. Com a conversa ligada, as respostas aos avisos dos
+   projetos (terminou, precisa de você) também chegam.
 5. `/cockpit-stop` (ou desligar em Configurações) encerra. O chat volta
    a ser só seu: nada mais é lido nem repassado.
 
-Só texto, por enquanto: foto, áudio e figurinha são ignorados. Outras
-conversas nunca são lidas. **Desconectar** em Configurações (ou tirar o
+Texto e nota de voz (até 5 min); foto, vídeo e figurinha são ignorados.
+Outras conversas nunca são lidas. **Desconectar** em Configurações (ou tirar o
 aparelho no celular) apaga o login.
 
 ### Como funciona
@@ -127,6 +129,9 @@ aparelho no celular) apaga o login.
 ```
 celular, chat consigo mesmo ─► container whatsapp (whatsapp/, Baileys)
   └─ conversa ligada ─► POST /api/assistant/inbound ─► igual ao POST /assistant/message
+  └─ nota de voz ─► POST /api/assistant/inbound-audio (o OGG) ─► AssistantAudioController
+       └─ agent-runner POST /transcribe ─► OGG/Opus → PCM 16 kHz ─► voice_stream do Claude (o do ditado)
+       └─ "(áudio do WhatsApp, transcrito) <texto>" pro assistente; o texto volta pro "Ouvi"
 assistente responde ─► hook Stop ─► IngestAgentEventService ─► evento AssistantReplied
   └─ ForwardReplyToWhatsApp (fila) ─► POST /reply no bridge ─► "*Cockpit:* resposta"
 ```
@@ -147,6 +152,22 @@ assistente responde ─► hook Stop ─► IngestAgentEventService ─► event
 - **Sem loop:** o que o bridge mandou (prefixo `*Cockpit:*`, ou
   `COCKPIT_WHATSAPP_PREFIX`, e o id da mensagem) nunca volta como
   pergunta.
+- **Nota de voz:** o Claude Code não ouve áudio, então ela vira texto
+  antes, pelo mesmo reconhecimento do Claude do ditado
+  (`agent-runner/src/transcribe.mjs`, sem chave nem custo extra; usa o
+  login da conta da sessão do assistente, ou de outra conta logada se
+  esse venceu). O áudio vai inteiro de uma vez depois que o serviço
+  abre, e o prazo do final cresce com a duração: 66 s de fala levam uns
+  15 s. O assistente recebe o texto com a marca
+  `(áudio do WhatsApp, transcrito)`, pra relevar erro de transcrição.
+- **"Ouvi":** o texto transcrito espera a próxima resposta do assistente
+  e vai no começo dela; sem resposta em 3 min, sai sozinho. Se um aviso
+  de projeto chegar antes da resposta, o "Ouvi" vai junto dele.
+- **"Digitando…":** toda mensagem do bridge sai com o "digitando…" antes
+  (presença `composing`) e uma espera proporcional ao texto, de 0,8 s a
+  4 s, uma mensagem de cada vez, pra não parecer robô. O `/reply` entra
+  na fila e volta na hora. No chat consigo mesmo, o celular pode não
+  mostrar o "digitando…" de um aparelho conectado; a espera vale igual.
 - **Avisos dos projetos também vão:** com a conversa ligada, a resposta
   do assistente aos avisos `[Cockpit] …` também vai pro WhatsApp. É de
   propósito: falar dos agentes sem estar no computador.

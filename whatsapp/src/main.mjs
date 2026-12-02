@@ -49,10 +49,24 @@ async function forward(text) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
+/** Nota de voz → Laravel, que transcreve (Claude, via agent-runner) e entrega ao assistente. */
+async function deliverAudio(ogg) {
+    const res = await fetch(`${cockpitUrl}/api/assistant/inbound-audio`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "audio/ogg", Accept: "application/json" },
+        body: ogg,
+        signal: AbortSignal.timeout(240_000),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.message ?? `HTTP ${res.status}`);
+    return json.text;
+}
+
 const bridge = createBridge({
     openSession: sessionFactory({ authDir, logger: pino({ level: process.env.LOG_LEVEL ?? "warn" }) }),
     store,
     forward,
+    deliverAudio,
     prefix,
 });
 

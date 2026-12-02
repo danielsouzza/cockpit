@@ -3,9 +3,10 @@ import fs from "node:fs";
 import http from "node:http";
 import { WebSocketServer } from "ws";
 import { loadToken } from "./token.mjs";
-import { accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
+import { accountDirs, accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
 import { attachPage, attachPreview, sendPreviewCommand } from "./previewBridge.mjs";
 import { attachDictation, readAccessToken } from "./dictate.mjs";
+import { findAccessToken, transcribeRoute } from "./transcribe.mjs";
 import {
     spawnSession,
     attachClient,
@@ -220,6 +221,16 @@ app.post("/sessions/:id/input", (req, res) => {
     writeToSession(req.params.id, data);
     res.json({ ok: true });
 });
+
+// Nota de voz do canal WhatsApp do assistente → texto, pelo
+// reconhecimento do Claude (transcribe.mjs). Token: o da conta da sessão
+// do assistente; vencido, o de qualquer outra conta logada.
+app.post(
+    "/transcribe",
+    ...transcribeRoute({
+        tokenFor: (session) => findAccessToken([getSession(session)?.configDir, claudeConfigDir(null), ...accountDirs()].filter(Boolean)),
+    }),
+);
 
 app.post("/paste-image", (req, res) => {
     const { project_path, data, mime } = req.body ?? {};
