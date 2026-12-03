@@ -18,6 +18,14 @@ export function sessionFactory({ authDir, logger, log = console }) {
     return function openSession(events) {
         let sock = null;
         let keys = null;
+        let saveCredsNow = null;
+        // Gravações da sessão em andamento: o desligamento espera todas.
+        const pending = new Set();
+        const track = (promise) => {
+            pending.add(promise);
+            promise.finally(() => pending.delete(promise)).catch(() => {});
+            return promise;
+        };
         let closed = false;
         let qrCount = 0;
         let retries = 0;
@@ -38,7 +46,10 @@ export function sessionFactory({ authDir, logger, log = console }) {
 
         async function start() {
             const { state, saveCreds } = await useMultiFileAuthState(authDir);
+            const setKeys = state.keys.set.bind(state.keys);
+            state.keys.set = (data) => track(setKeys(data));
             keys = state.keys;
+            saveCredsNow = () => track(saveCreds());
             const { version } = await fetchLatestBaileysVersion().catch(() => ({}));
             if (closed) return;
 
@@ -52,7 +63,7 @@ export function sessionFactory({ authDir, logger, log = console }) {
                 shouldIgnoreJid: (jid) => Boolean(isJidBroadcast(jid) || isJidNewsletter(jid)),
             });
 
-            sock.ev.on("creds.update", saveCreds);
+            sock.ev.on("creds.update", () => saveCredsNow());
 
             sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
                 if (closed) return;
@@ -126,6 +137,15 @@ export function sessionFactory({ authDir, logger, log = console }) {
             async download(msg) {
                 if (!sock) throw new Error("WhatsApp não conectado.");
                 return downloadMediaMessage(msg, "buffer", {}, { logger, reuploadRequest: sock.updateMediaMessage });
+            },
+            /** Desligar: para de receber, espera as gravações e grava o login uma última vez. */
+            async close() {
+                closed = true;
+                try {
+                    sock?.end(undefined);
+                } catch {}
+                await Promise.allSettled([...pending]);
+                await saveCredsNow?.();
             },
             async logout() {
                 closed = true;

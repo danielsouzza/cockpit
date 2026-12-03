@@ -9,6 +9,8 @@ import { createContacts } from "../src/contacts.mjs";
 const ME = "5511999990000:12@s.whatsapp.net";
 const OWN = "5511999990000@s.whatsapp.net";
 
+const clockNow = { value: 1_800_000_000_000 };
+
 function setup({ saved = {}, forward = async () => {}, deliverAudio = async () => "abre o terminal", delay = async () => {}, typing = async () => {}, onWhatsApp = ["559391174309"] } = {}) {
     const sessions = [];
     const forwarded = [];
@@ -18,6 +20,7 @@ function setup({ saved = {}, forward = async () => {}, deliverAudio = async () =
         store,
         delay,
         random: () => 0.5,
+        now: () => clockNow.value,
         contacts: createContacts({ data: [], load() { return this.data; }, save(list) { this.data = list; } }),
         forward: async (text) => {
             forwarded.push(text);
@@ -77,7 +80,7 @@ function setup({ saved = {}, forward = async () => {}, deliverAudio = async () =
 }
 
 test("começa desconectado; a conversa ligada sobrevive a um restart", () => {
-    assert.deepEqual(setup().bridge.status(), { state: "disconnected", qr: null, number: null, active: false, notices: true });
+    assert.deepEqual(setup().bridge.status(), { state: "disconnected", qr: null, number: null, active: false, notices: true, decryptFailures: 0 });
     assert.equal(setup({ saved: { active: true } }).bridge.status().active, true);
 });
 
@@ -88,10 +91,10 @@ test("conectar abre uma sessão só; o QR e o número aparecem no status", async
     assert.equal(sessions.length, 1);
 
     sessions[0].events.onState({ state: "qr", qr: "2@abc" });
-    assert.deepEqual(bridge.status(), { state: "qr", qr: "2@abc", number: null, active: false, notices: true });
+    assert.deepEqual(bridge.status(), { state: "qr", qr: "2@abc", number: null, active: false, notices: true, decryptFailures: 0 });
 
     sessions[0].events.onState({ state: "connected", me: ME, lid: null });
-    assert.deepEqual(bridge.status(), { state: "connected", qr: null, number: "5511999990000", active: false, notices: true });
+    assert.deepEqual(bridge.status(), { state: "connected", qr: null, number: "5511999990000", active: false, notices: true, decryptFailures: 0 });
 });
 
 test("sessão encerrada (deslogou, QR esgotou): conectar abre outra", async () => {
@@ -527,4 +530,28 @@ test("conectou sem nenhum contato guardado: pede a sincronização dos contatos;
     session.events.onState({ state: "connecting" });
     session.events.onState({ state: "connected", me: ME, lid: null });
     assert.equal(sessions.at(-1).resynced, 1);
+});
+
+test("desligar: fecha a sessão (pra ela gravar o que falta)", async () => {
+    const { bridge, connected } = setup();
+    const session = await connected();
+    let closed = 0;
+    session.close = async () => closed++;
+    await bridge.close();
+    assert.equal(closed, 1);
+    await setup().bridge.close(); // sem sessão: não quebra
+});
+
+test("mensagem do próprio celular que não deu pra decifrar: conta no status por 10 min (a tela avisa)", async () => {
+    const { bridge, connected } = setup({ saved: { active: true } });
+    const session = await connected();
+    const cipher = (id, fromMe = true) => ({ key: { id, fromMe, remoteJid: OWN }, messageStubType: 2 });
+
+    await session.events.onMessages("append", [cipher("C1"), cipher("C2"), cipher("C3", false)]);
+    assert.equal(bridge.status().decryptFailures, 2);
+
+    clockNow.value += 9 * 60_000;
+    assert.equal(bridge.status().decryptFailures, 2);
+    clockNow.value += 61_000;
+    assert.equal(bridge.status().decryptFailures, 0);
 });

@@ -148,6 +148,9 @@ services:
   # (~/.cockpit/hook_token). Ver app/Domain/Assistant/README.md.
   whatsapp:
     build: ./whatsapp
+    # Desligar com calma: a sessão de criptografia precisa ir pro disco
+    # antes de o processo sair (ver whatsapp/src/shutdown.mjs).
+    stop_grace_period: 20s
     user: "${COCKPIT_UID:-1000}:${COCKPIT_GID:-1000}"
     environment:
       HOME: ${COCKPIT_HOST_HOME}

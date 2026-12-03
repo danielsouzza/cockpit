@@ -8,6 +8,7 @@ import QRCode from "qrcode";
 import { createBridge } from "./bridge.mjs";
 import { createContacts } from "./contacts.mjs";
 import { createServer } from "./server.mjs";
+import { createShutdown } from "./shutdown.mjs";
 import { sessionFactory } from "./session.mjs";
 
 const dataDir = process.env.COCKPIT_WHATSAPP_DIR ?? path.join(homedir(), ".cockpit", "whatsapp");
@@ -92,6 +93,20 @@ const bridge = createBridge({
 // Login salvo: volta sozinho. Sem login, o QR só sai quando pedirem no Cockpit.
 if (fs.existsSync(path.join(authDir, "creds.json"))) bridge.connect();
 
-createServer({ bridge, token, qrToDataUrl: (qr) => QRCode.toDataURL(qr, { margin: 1, width: 264 }) }).listen(port, "0.0.0.0", () =>
+const server = createServer({ bridge, token, qrToDataUrl: (qr) => QRCode.toDataURL(qr, { margin: 1, width: 264 }) }).listen(port, "0.0.0.0", () =>
     console.log(`cockpit-whatsapp ouvindo na ${port}`),
 );
+
+// SIGTERM do Docker (a cada recriação do container): fecha com calma.
+const shutdown = createShutdown({
+    steps: [
+        ["http", () => new Promise((resolve) => server.close(() => resolve()))],
+        ["sessão", () => bridge.close()],
+    ],
+    exit: (code) => {
+        console.log("cockpit-whatsapp desligado, sessão gravada");
+        process.exit(code);
+    },
+});
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

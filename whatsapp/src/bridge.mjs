@@ -8,6 +8,10 @@ const SENT_IDS_LIMIT = 200;
 // "Ouvi" de nota de voz espera a resposta do assistente pra ir junto;
 // sem resposta nesse prazo, sai sozinho.
 const HEARD_FLUSH_MS = 180_000;
+// Mensagem do próprio celular que chegou sem dar pra decifrar (stub
+// CIPHERTEXT): a tela avisa enquanto houver alguma nessa janela.
+const CIPHERTEXT = 2;
+const DECRYPT_WINDOW_MS = 10 * 60_000;
 // "Digitando…" antes de cada mensagem, pra não parecer robô: proporcional
 // ao texto, com um pouco de variação, entre o mínimo e o máximo.
 const TYPING_MS_PER_CHAR = 25;
@@ -38,6 +42,7 @@ export function createBridge({
     delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     random = Math.random,
     contacts = null,
+    now = () => Date.now(),
     log = console,
 }) {
     let session = null;
@@ -50,6 +55,7 @@ export function createBridge({
     let heard = [];
     let heardTimer = null;
     let queue = Promise.resolve();
+    let decryptFailures = [];
 
     const events = {
         /** Contatos sincronizados pelo WhatsApp (nomes salvos no celular). */
@@ -68,6 +74,10 @@ export function createBridge({
         },
         async onMessages(type, messages) {
             for (const msg of messages) {
+                if (msg?.key?.fromMe && msg.messageStubType === CIPHERTEXT) {
+                    decryptFailures.push(now());
+                    log.warn?.("whatsapp: mensagem do seu celular chegou sem dar pra decifrar (sessão de criptografia com o celular).");
+                }
                 await handle(decide(type, msg, { me: conn.me, lid: conn.lid, active, prefix, sentIds }));
             }
         },
@@ -162,7 +172,17 @@ export function createBridge({
     }
 
     return {
-        status: () => ({ state: conn.state, qr: conn.qr, number: conn.me ? bareJid(conn.me).split("@")[0] : null, active, notices }),
+        status: () => {
+            decryptFailures = decryptFailures.filter((at) => at > now() - DECRYPT_WINDOW_MS);
+            return {
+                state: conn.state,
+                qr: conn.qr,
+                number: conn.me ? bareJid(conn.me).split("@")[0] : null,
+                active,
+                notices,
+                decryptFailures: decryptFailures.length,
+            };
+        },
 
         async connect() {
             if (session) return;
@@ -200,6 +220,11 @@ export function createBridge({
                 void say(takeHeard() + text);
             }
             return { sent: true };
+        },
+
+        /** Desligar: a sessão grava o que falta antes de o processo sair. */
+        async close() {
+            await session?.close?.();
         },
 
         /** Contatos salvos, pelo nome ou pedaço do número. */
