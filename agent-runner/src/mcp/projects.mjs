@@ -15,7 +15,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { loadToken } from "../token.mjs";
-import { switchWhatsApp } from "./whatsappSwitch.mjs";
+import { CHANNELS, switchChannel } from "./channelSwitch.mjs";
 
 const token = loadToken();
 // Same env agent-runner already has (http://app/api/agent-events): only
@@ -254,19 +254,20 @@ projectTool(
 );
 
 server.registerTool(
-    "whatsapp",
+    "canal",
     {
-        title: "Ligar ou desligar o WhatsApp",
+        title: "Ligar ou desligar o WhatsApp ou o Telegram",
         description:
-            "Liga ou desliga o canal WhatsApp quando o usuário pedir (ex.: 'para de me mandar no WhatsApp', 'desliga os avisos do WhatsApp', 'volta a me avisar pelo WhatsApp'). conversation=false encerra a conversa pelo WhatsApp (nada mais vai nem vem de lá); notices=false para só os avisos dos projetos (as respostas ao que ele mandar pelo WhatsApp continuam). Confirme ao usuário o que ficou.",
+            "Liga ou desliga um canal (whatsapp ou telegram) quando o usuário pedir (ex.: 'para de me mandar no WhatsApp', 'desliga os avisos do Telegram'). conversation=false encerra a conversa por aquele canal (nada mais vai nem vem de lá); notices=false para só os avisos dos projetos (as respostas ao que ele mandar por lá continuam). Confirme ao usuário o que ficou.",
         inputSchema: {
-            conversation: z.boolean().optional().describe("conversa pelo WhatsApp ligada (true) ou desligada (false)"),
-            notices: z.boolean().optional().describe("avisos dos projetos no WhatsApp ligados (true) ou desligados (false)"),
+            channel: z.enum(CHANNELS).describe("whatsapp ou telegram"),
+            conversation: z.boolean().optional().describe("conversa pelo canal ligada (true) ou desligada (false)"),
+            notices: z.boolean().optional().describe("avisos dos projetos no canal ligados (true) ou desligados (false)"),
         },
     },
-    async ({ conversation, notices }) => {
+    async ({ channel, conversation, notices }) => {
         try {
-            return text(await switchWhatsApp(api, { conversation, notices }));
+            return text(await switchChannel(api, { channel, conversation, notices }));
         } catch (err) {
             return failure(err);
         }

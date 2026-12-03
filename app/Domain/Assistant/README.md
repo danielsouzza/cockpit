@@ -181,7 +181,7 @@ corre risco de bloqueio pelo WhatsApp; use por sua conta.
 5. `/cockpit-stop` (ou desligar em Configurações) encerra. O chat volta
    a ser só seu: nada mais é lido nem repassado. Também dá para pedir
    ao assistente ("desliga os avisos do WhatsApp", "para de me mandar no
-   WhatsApp"): ele usa a ferramenta `whatsapp` do MCP `projects`.
+   WhatsApp"): ele usa a ferramenta `canal` do MCP `projects`.
 
 Texto e nota de voz (até 5 min); foto, vídeo e figurinha são ignorados.
 Outras conversas nunca são lidas. **Desconectar** em Configurações (ou tirar o
@@ -196,15 +196,16 @@ celular, chat consigo mesmo ─► container whatsapp (whatsapp/, Baileys)
        └─ agent-runner POST /transcribe ─► OGG/Opus → PCM 16 kHz ─► voice_stream do Claude (o do ditado)
        └─ "(WhatsApp, áudio transcrito) <texto>" pro assistente; o texto volta pro "Ouvi"
 assistente responde ─► hook Stop ─► IngestAgentEventService ─► evento AssistantReplied
-  └─ ForwardReplyToWhatsApp (fila) ─► POST /reply no bridge ─► "*Cockpit:* resposta"
+  └─ Channels\ForwardReplyToChannels (fila) ─► WhatsAppChannel ─► POST /reply no bridge ─► "*Cockpit:* resposta"
 ```
 
 - **Pouco acoplamento:** o bridge é um container à parte. O Laravel só
   conhece `config('cockpit.whatsapp.url')` (vazio desliga o canal), o
-  evento `AssistantReplied` e o `WhatsApp\WhatsAppBridge`.
+  evento `AssistantReplied` e o `WhatsApp\WhatsAppBridge`, embrulhado
+  no `WhatsApp\WhatsAppChannel` (ver "Canais" abaixo).
 - **O que vai para o WhatsApp:** o `Stop` do assistente traz a resposta,
   e o prompt do turno (o `summary` que o `UserPromptSubmit` gravou) diz
-  de onde veio a pergunta (`WhatsApp\WhatsAppTurn`):
+  de onde veio a pergunta (`Channels\TurnOrigin`):
   - começa com `(WhatsApp) ` ou `(WhatsApp, áudio transcrito) ` → vai,
     como resposta;
   - começa com `[Cockpit]` (aviso de projeto) → vai, como aviso;
@@ -246,6 +247,78 @@ assistente responde ─► hook Stop ─► IngestAgentEventService ─► event
 - **Login:** `~/.cockpit/whatsapp/auth` equivale ao login do WhatsApp.
   Não compartilhe. Deslogar pelo celular apaga a pasta, e o QR volta a
   ser pedido pelo botão.
+
+## Canais (WhatsApp, Telegram)
+
+Os canais de fora do navegador seguem um contrato só,
+`Channels\Contracts\AssistantChannel` (`deliver`, `toggle`, `summary`),
+registrados no `AppServiceProvider` com a tag `assistant.channels` e
+achados pelo `Channels\ChannelRegistry`. Um canal novo é implementar a
+interface e pôr na lista.
+
+- **Origem do turno** (`Channels\TurnOrigin`): a mensagem de um canal
+  entra com a marca dele (`(Telegram) …`, `(Telegram, áudio transcrito) …`);
+  a resposta volta só pra ele. Aviso de projeto (`[Cockpit] …`) vai pra
+  todo canal (cada um descarta se os avisos estiverem desligados). O que
+  foi digitado no Cockpit fica no Cockpit.
+- **Repasse:** `ForwardReplyToChannels` (fila) ouve o `AssistantReplied`.
+- **Pedidos com botões:** canal que também implementa
+  `Contracts\HandlesApprovals` recebe os pedidos dos agentes. O
+  `Approvals` dispara o `ApprovalChanged` (evento comum, além do broadcast
+  `ApprovalUpdated`), e o `SendApprovalToChannels` (fila) abre ou fecha a
+  mensagem.
+- **Ligar e desligar pelo assistente:** a ferramenta `canal`
+  (`{channel, conversation?, notices?}`) do MCP `projects` chama
+  `POST /api/assistant/channels/{canal}`.
+
+## Canal Telegram
+
+Conversa com o assistente por um bot seu no Telegram. API oficial (Bot
+API), sem QR nem sessão que cai, e com botões pra aprovar os pedidos dos
+agentes do celular.
+
+### Como usar
+
+1. No Telegram, fale com o [@BotFather](https://t.me/BotFather): `/newbot`
+   e copie o token.
+2. Em **Configurações → Telegram do assistente**, cole o token e salve.
+3. Clique em **Abrir no Telegram** e toque em **Iniciar**: o link leva um
+   código que pareia o seu chat. Depois disso, só ele é ouvido.
+4. Mande texto ou nota de voz. A resposta volta no mesmo chat (sem o
+   `Ouvi: "…"` do WhatsApp: a nota de voz já fica visível no chat).
+5. Pedidos dos agentes (permissão, pergunta de escolha única, plano)
+   chegam com botões. Respondido em qualquer lugar (Telegram, modal do
+   Cockpit, terminal), a mensagem fecha com o desfecho.
+6. Comandos no chat: `/parar` e `/voltar` (conversa), `/avisos` (liga ou
+   desliga avisos e pedidos).
+
+### Como funciona
+
+```
+telegram:poll (supervisord, container app) ─► getUpdates (long polling, 25 s)
+  └─ Telegram\TelegramPoller ─► Telegram\TelegramUpdateHandler
+       ├─ chat pareado, texto ─► "(Telegram) <texto>" no assistente
+       ├─ nota de voz ─► getFile ─► TranscribeAudio (o mesmo do WhatsApp) ─► "(Telegram, áudio transcrito) …"
+       ├─ botão "ap:<id>:<ação>" ─► Approvals::answer
+       └─ outro chat ─► ignorado (só "/start <código>" pareia, e uma vez)
+AssistantReplied ─► ForwardReplyToChannels ─► TelegramChannel ─► sendMessage (pedaços de 4096)
+ApprovalChanged ─► SendApprovalToChannels ─► TelegramChannel ─► mensagem com botões / editMessageText
+```
+
+- **Sem URL pública:** o long polling é a conexão saindo daqui; o
+  Telegram segura a resposta até chegar mensagem. O offset fica no banco,
+  então nada se perde num restart (o Telegram guarda os updates por 24 h).
+- **Tudo no Laravel:** não há container à parte. Token (criptografado),
+  bot, chat pareado e interruptores ficam em `Setting`
+  (`Telegram\TelegramSettings`). O poller relê a cada volta: trocar ou
+  desconectar o bot na tela vale na hora.
+- **Segurança:** qualquer um acha um bot pelo @, e o bot executa coisas
+  nesta máquina. Fora do chat pareado nada é respondido.
+- **Botões:** `Telegram\TelegramApprovalMessage` monta o texto, os
+  botões, a resposta de cada botão e o desfecho, no mesmo lugar.
+  Pergunta com várias questões ou múltipla escolha fica pro Cockpit.
+- **Limites da Bot API:** baixa arquivos até 20 MB (a nota de voz vai até
+  5 MB, como no WhatsApp).
 
 ## Limites conhecidos
 

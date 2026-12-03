@@ -3,6 +3,7 @@
 namespace App\Domain\Agents;
 
 use App\Domain\Assistant\AssistantTasks;
+use App\Events\ApprovalChanged;
 use App\Events\ApprovalUpdated;
 use App\Models\AgentSession;
 use App\Models\Approval;
@@ -42,7 +43,7 @@ class Approvals
             'payload' => $payload,
         ]);
 
-        ApprovalUpdated::broadcastFor($approval);
+        $this->changed($approval);
 
         return $approval;
     }
@@ -75,7 +76,7 @@ class Approvals
             $planTask->update(['status' => AssistantTask::STATUS_APPROVED]);
         }
 
-        ApprovalUpdated::broadcastFor($approval);
+        $this->changed($approval);
 
         return $approval;
     }
@@ -126,12 +127,19 @@ class Approvals
         ];
     }
 
+    /** Navegador (broadcast) e canais de fora (Telegram) ficam sabendo. */
+    private function changed(Approval $approval): void
+    {
+        ApprovalUpdated::broadcastFor($approval);
+        ApprovalChanged::dispatch($approval);
+    }
+
     /** @param  iterable<Approval>  $approvals */
     private function close(iterable $approvals, string $status): void
     {
         foreach ($approvals as $approval) {
             $approval->update(['status' => $status]);
-            ApprovalUpdated::broadcastFor($approval);
+            $this->changed($approval);
         }
     }
 

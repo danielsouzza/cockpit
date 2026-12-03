@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AgentInstructionsController;
 use App\Http\Controllers\ApprovalController;
+use App\Http\Controllers\AssistantTelegramController;
 use App\Http\Controllers\AssistantWhatsAppController;
 use App\Http\Controllers\ClaudeAccountController;
 use App\Http\Controllers\ClaudeLoginController;
@@ -90,6 +91,11 @@ Route::post('/assistant/whatsapp/connect', [AssistantWhatsAppController::class, 
 Route::post('/assistant/whatsapp/logout', [AssistantWhatsAppController::class, 'logout'])->name('assistant.whatsapp.logout');
 Route::post('/assistant/whatsapp/conversation', [AssistantWhatsAppController::class, 'conversation'])->name('assistant.whatsapp.conversation');
 Route::post('/assistant/whatsapp/notices', [AssistantWhatsAppController::class, 'notices'])->name('assistant.whatsapp.notices');
+Route::get('/assistant/telegram', [AssistantTelegramController::class, 'status'])->name('assistant.telegram');
+Route::post('/assistant/telegram/connect', [AssistantTelegramController::class, 'connect'])->name('assistant.telegram.connect');
+Route::post('/assistant/telegram/conversation', [AssistantTelegramController::class, 'conversation'])->name('assistant.telegram.conversation');
+Route::post('/assistant/telegram/notices', [AssistantTelegramController::class, 'notices'])->name('assistant.telegram.notices');
+Route::post('/assistant/telegram/disconnect', [AssistantTelegramController::class, 'disconnect'])->name('assistant.telegram.disconnect');
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');

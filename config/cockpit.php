@@ -189,4 +189,18 @@ return [
         'url' => env('COCKPIT_WHATSAPP_URL', 'http://whatsapp:8093'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Canal Telegram do assistente
+    |--------------------------------------------------------------------------
+    |
+    | Bot da Bot API, por long polling (telegram:poll no supervisord): não
+    | precisa de URL pública. O token e o chat pareado ficam no banco
+    | (Configurações). Ver app/Domain/Assistant/README.md, "Canal Telegram".
+    |
+    */
+    'telegram' => [
+        'api_url' => env('COCKPIT_TELEGRAM_API_URL', 'https://api.telegram.org'),
+    ],
+
 ];

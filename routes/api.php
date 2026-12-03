@@ -5,10 +5,10 @@ use App\Http\Controllers\Api\AgentSessionExitController;
 use App\Http\Controllers\Api\AgentSessionLimitController;
 use App\Http\Controllers\Api\ApprovalController;
 use App\Http\Controllers\Api\AssistantAudioController;
+use App\Http\Controllers\Api\AssistantChannelSwitchController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\AssistantInboundController;
 use App\Http\Controllers\Api\AssistantPowersController;
-use App\Http\Controllers\Api\AssistantWhatsAppSwitchController;
 use App\Http\Controllers\Api\ProjectSetupController;
 use Illuminate\Support\Facades\Route;
 
@@ -62,6 +62,6 @@ Route::middleware('cockpit.hook')->group(function () {
     // mesma entra igual ao chat digitado no dock.
     Route::post('/assistant/inbound', AssistantInboundController::class);
     Route::post('/assistant/inbound-audio', AssistantAudioController::class);
-    // O assistente liga/desliga o canal quando o usuário pede (MCP projects).
-    Route::post('/assistant/whatsapp', AssistantWhatsAppSwitchController::class);
+    // O assistente liga/desliga um canal quando o usuário pede (MCP projects).
+    Route::post('/assistant/channels/{channel}', AssistantChannelSwitchController::class);
 });

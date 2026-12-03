@@ -8,6 +8,7 @@ import { elapsed, LIVE, useAssistantTasks, useConversation, useNow } from './use
 import { speechControls, useSpeech } from './useSpeech';
 import { claudeDictationSupported, useClaudeDictation } from './useClaudeDictation';
 import { speechInputSupported, useSpeechInput } from './useSpeechInput';
+import TelegramControl from './TelegramControl';
 import WhatsAppControl from './WhatsAppControl';
 
 /**
@@ -566,6 +567,7 @@ export default function AssistantDock() {
                         <span className="assistant-phase">{phaseText}</span>
                         <TasksMenu tasks={tasks} now={now} />
                         <span className="assistant-spacer" />
+                        <TelegramControl />
                         <WhatsAppControl />
                         {controls}
                         {muteButton}

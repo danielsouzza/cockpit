@@ -4,7 +4,9 @@ import Terminal from '@/Components/Terminal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { speak, stopSpeaking } from '@/assistant/speak';
-import { CopyChip, useWhatsApp, WhatsAppSetup, WhatsAppStatus } from '@/assistant/WhatsAppControl';
+import { CopyChip } from '@/assistant/channelUi';
+import { TelegramSetup, TelegramStatus, useTelegram } from '@/assistant/TelegramControl';
+import { useWhatsApp, WhatsAppSetup, WhatsAppStatus } from '@/assistant/WhatsAppControl';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
@@ -371,6 +373,24 @@ function WhatsAppSection() {
     );
 }
 
+function TelegramSection() {
+    const telegram = useTelegram({ poll: true });
+    const { status } = telegram;
+
+    return (
+        <section className="card wa-card">
+            <header className="wa-head">
+                <div>
+                    <h2 className="card-title" style={{ margin: 0 }}>Telegram do assistente</h2>
+                    <p className="wa-muted">Converse e aprove pedidos pelo seu bot.</p>
+                </div>
+                {status && <TelegramStatus status={status} />}
+            </header>
+            {status ? <TelegramSetup telegram={telegram} /> : <Spinner />}
+        </section>
+    );
+}
+
 function VoiceSection({ voice, providers }) {
     const { assistant } = usePage().props;
     const { data, setData, put, processing, errors, recentlySuccessful } = useForm({ provider: voice.provider, voice: voice.voice ?? '' });
@@ -472,6 +492,7 @@ export default function Settings({ voice, providers }) {
                     <ClaudeAccountsSection />
                     <InstructionsSection />
                     <AssistantSection />
+                    <TelegramSection />
                     <WhatsAppSection />
                     <VoiceSection voice={voice} providers={providers} />
                 </div>

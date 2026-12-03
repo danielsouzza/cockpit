@@ -1,13 +1,13 @@
 <?php
 
 use App\Domain\Agents\Services\SessionLiveness;
+use App\Domain\Assistant\AssistantTasks;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Projects\Presenters\SpaceTree;
 use App\Events\AgentSessionUpdated;
-use App\Domain\Assistant\AssistantTasks;
 use App\Jobs\NotifyAssistant;
-use App\Models\AssistantTask;
 use App\Models\AgentSession;
+use App\Models\AssistantTask;
 use App\Models\Integration;
 use App\Models\Project;
 use Illuminate\Http\Client\Request;
@@ -138,7 +138,7 @@ describe('api do MCP', function () {
         expect(AssistantTask::sole()->next_step)->toBe('mandar pro front consumir');
     });
 
-        it('avisa quando o projeto estava ocupado', function () {
+    it('avisa quando o projeto estava ocupado', function () {
         Http::fake(['runner/*' => Http::response(['status' => 'already_running', 'ok' => true])]);
         AgentSession::create(['project_id' => $this->project->id, 'status' => 'running']);
 
@@ -298,14 +298,16 @@ describe('voz', function () {
         Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input" && $r['data'] === 'no Navegante, roda os testes');
     });
 
-    it('start diz se o ditado nativo do claude está disponível', function (bool $native) {
-        Http::fake([
-            'runner/voice/status' => Http::response(['native' => $native]),
-            'runner/*' => Http::response(['status' => 'already_running', 'ok' => true]),
-        ]);
+    it('start entrega o chat do assistente', function () {
+        config(['cockpit.agent_runner_ws_url' => 'ws://runner-ws']);
+        Http::fake(['runner/*' => Http::response(['status' => 'already_running', 'ok' => true])]);
 
-        $this->postJson('/assistant/start')->assertOk()->assertJson(['native_voice' => $native]);
-    })->with([true, false]);
+        $response = $this->postJson('/assistant/start')->assertOk();
+
+        $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
+        expect($response->json('ws_url'))->toBe("ws://runner-ws/ws/chat/{$assistant->id}?token=".config('cockpit.hook_token'))
+            ->and($response->json())->not->toHaveKey('native_voice');
+    });
 
     it('start passa o endereço do ditado pelo reconhecimento do Claude, do terminal do assistente', function () {
         config(['cockpit.agent_runner_ws_url' => 'ws://runner-ws']);
@@ -315,14 +317,5 @@ describe('voz', function () {
 
         $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
         expect($response->json('dictate_url'))->toBe("ws://runner-ws/ws/dictate/{$assistant->id}?token=".config('cockpit.hook_token'));
-    });
-
-    it('agent-runner sem resposta: ditado do navegador', function () {
-        Http::fake([
-            'runner/voice/status' => Http::response('', 500),
-            'runner/*' => Http::response(['status' => 'already_running', 'ok' => true]),
-        ]);
-
-        $this->postJson('/assistant/start')->assertOk()->assertJson(['native_voice' => false]);
     });
 });

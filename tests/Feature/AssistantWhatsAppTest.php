@@ -268,7 +268,7 @@ describe('painel do WhatsApp no dock', function () {
 
 describe('o assistente liga e desliga o WhatsApp (MCP)', function () {
     it('exige o token', function () {
-        $this->postJson('/api/assistant/whatsapp', ['notices' => false])->assertUnauthorized();
+        $this->postJson('/api/assistant/channels/whatsapp', ['notices' => false])->assertUnauthorized();
         Http::assertNothingSent();
     });
 
@@ -277,30 +277,30 @@ describe('o assistente liga e desliga o WhatsApp (MCP)', function () {
             ? Http::response(['state' => 'connected', 'active' => false, 'notices' => false])
             : Http::response(['ok' => true]);
 
-        $this->withToken('secret')->postJson('/api/assistant/whatsapp', ['conversation' => false, 'notices' => false])
-            ->assertOk()->assertJson(['active' => false, 'notices' => false]);
+        $this->withToken('secret')->postJson('/api/assistant/channels/whatsapp', ['conversation' => false, 'notices' => false])
+            ->assertOk()->assertJson(['channel' => 'whatsapp', 'connected' => true, 'conversation' => false, 'notices' => false]);
 
         Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/conversation' && $r['active'] === false);
         Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/notices' && $r['on'] === false);
     });
 
     it('só os avisos: a conversa não é tocada', function () {
-        $this->withToken('secret')->postJson('/api/assistant/whatsapp', ['notices' => true])->assertOk();
+        $this->withToken('secret')->postJson('/api/assistant/channels/whatsapp', ['notices' => true])->assertOk();
 
         Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/notices' && $r['on'] === true);
         Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/conversation'));
     });
 
     it('sem nada pra mudar, ou valor que não é true/false: 422', function () {
-        $this->withToken('secret')->postJson('/api/assistant/whatsapp', [])->assertUnprocessable();
-        $this->withToken('secret')->postJson('/api/assistant/whatsapp', ['conversation' => 'sim'])->assertUnprocessable();
-        $this->withToken('secret')->postJson('/api/assistant/whatsapp', ['conversation' => true, 'notices' => 'não'])->assertUnprocessable();
+        $this->withToken('secret')->postJson('/api/assistant/channels/whatsapp', [])->assertUnprocessable();
+        $this->withToken('secret')->postJson('/api/assistant/channels/whatsapp', ['conversation' => 'sim'])->assertUnprocessable();
+        $this->withToken('secret')->postJson('/api/assistant/channels/whatsapp', ['conversation' => true, 'notices' => 'não'])->assertUnprocessable();
         Http::assertNothingSent();
     });
 
     it('bridge fora do ar: 502', function () {
         $this->whatsapp = fn () => Http::failedConnection();
 
-        $this->withToken('secret')->postJson('/api/assistant/whatsapp', ['notices' => false])->assertStatus(502);
+        $this->withToken('secret')->postJson('/api/assistant/channels/whatsapp', ['notices' => false])->assertStatus(502);
     });
 });

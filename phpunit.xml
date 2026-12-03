@@ -33,5 +33,6 @@
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
         <env name="COCKPIT_WHATSAPP_URL" value=""/>
+        <env name="COCKPIT_TELEGRAM_API_URL" value="http://telegram.test"/>
     </php>
 </phpunit>

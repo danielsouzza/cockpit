@@ -2,9 +2,9 @@
 // como usar. A tela completa fica em Configurações (WhatsAppSetup); o
 // cabeçalho do painel do assistente tem um atalho compacto. Tudo passa
 // pelo AssistantWhatsAppController, que repassa ao bridge (whatsapp/).
-import { CheckIcon } from '@/Components/ui/icons';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CopyChip, Step, Switch } from './channelUi';
 
 const POLL_MS = 2000;
 
@@ -92,31 +92,6 @@ export function WhatsAppStatus({ status }) {
     );
 }
 
-function Switch({ checked, disabled, onChange, label }) {
-    return (
-        <label className="wa-switch" data-disabled={disabled ? '' : undefined}>
-            <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-            <span className="wa-switch-track" aria-hidden="true" />
-            <span>{label}</span>
-        </label>
-    );
-}
-
-export function CopyChip({ text }) {
-    const [copied, setCopied] = useState(false);
-    const copy = () =>
-        navigator.clipboard?.writeText(text).then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
-        });
-    return (
-        <button type="button" className="wa-chip" onClick={copy} title="Copiar">
-            <code>{text}</code>
-            <span className="wa-chip-hint">{copied ? 'copiado' : 'copiar'}</span>
-        </button>
-    );
-}
-
 function QrBlock({ status, qrExpired, busy, connect, buttonClass }) {
     if (status.state === 'qr' && status.qr) {
         return (
@@ -140,18 +115,6 @@ function QrBlock({ status, qrExpired, busy, connect, buttonClass }) {
                 {busy === 'assistant.whatsapp.connect' ? 'Gerando o QR…' : qrExpired ? 'Gerar outro QR' : 'Conectar'}
             </button>
         </div>
-    );
-}
-
-function Step({ n, done, title, children }) {
-    return (
-        <li className="wa-step" data-done={done ? '' : undefined}>
-            <span className="step-badge">{done ? <CheckIcon size={11} /> : n}</span>
-            <div className="wa-step-body">
-                <strong>{title}</strong>
-                {children}
-            </div>
-        </li>
     );
 }
 

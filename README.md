@@ -81,6 +81,12 @@ command and open `http://cockpit.localhost`.
   (bell menu), clicking one focuses the app and opens the project. When
   the containers are down, the app shows a page with the command to
   start them and reloads by itself once they are back.
+- **Telegram (optional).** Talk to the assistant through your own bot,
+  and approve the agents' requests with buttons. Create a bot with
+  @BotFather, paste the token in **Settings → Telegram do assistente**
+  and open the pairing link. Official Bot API over long polling, so
+  Cockpit does not need a public URL. See the "Canal Telegram" section in
+  [`app/Domain/Assistant/README.md`](app/Domain/Assistant/README.md).
 - **WhatsApp (optional).** Talk to the assistant from your phone, in
   your own "Message yourself" chat. In **Settings → WhatsApp do
   assistente**, click **Conectar** and scan the QR code (WhatsApp →
@@ -248,6 +254,7 @@ change in `.env`:
 | `COCKPIT_INFRA_NETWORK` | `proxy` | Docker network shared by Traefik, projects and services |
 | `DB_CONNECTION` | `sqlite` | Cockpit's own database. Point it at a service if you prefer |
 | `COCKPIT_CODE_SERVER_URL` | `http://localhost:8092` | Embedded editor |
+| `COCKPIT_TELEGRAM_API_URL` | `https://api.telegram.org` | Bot API base URL of the assistant's Telegram channel |
 | `COCKPIT_WHATSAPP_URL` | `http://whatsapp:8093` | WhatsApp channel of the assistant. Empty turns it off |
 | `COCKPIT_WHATSAPP_PREFIX` | `*Cockpit:*` | Prefix of the assistant's WhatsApp replies (set on the `whatsapp` container) |
 
