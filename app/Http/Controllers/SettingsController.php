@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Assistant\ApprovalRelay;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Assistant\VoiceSettings;
 use Illuminate\Http\JsonResponse;
@@ -35,11 +36,17 @@ class SettingsController extends Controller
 
     public function updateAssistant(Request $request, AssistantWorkspace $assistant): RedirectResponse
     {
-        $data = $request->validate(['name' => ['required', 'string', 'max:30', 'regex:/^[\pL\pN][\pL\pN \'-]*$/u']], [
+        $data = $request->validate(['name' => ['required', 'string', 'max:30', 'regex:/^[\pL\pN][\pL\pN \'-]*$/u'], 'answer_approvals' => ['sometimes', 'boolean']], [
             'name.regex' => 'Use letras, números, espaço, hífen ou apóstrofo.',
         ]);
 
-        $assistant->rename($data['name']);
+        if ($data['name'] !== AssistantWorkspace::name()) {
+            $assistant->rename($data['name']);
+        }
+
+        if (array_key_exists('answer_approvals', $data)) {
+            ApprovalRelay::setEnabled((bool) $data['answer_approvals']);
+        }
 
         return back();
     }

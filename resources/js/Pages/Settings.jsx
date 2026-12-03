@@ -318,7 +318,8 @@ function InstructionsSection() {
 
 function AssistantSection() {
     const { assistant } = usePage().props;
-    const { data, setData, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '' });
+    const { data, setData, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '', answer_approvals: Boolean(assistant?.answer_approvals) });
+    const changed = data.name.trim() !== assistant?.name || data.answer_approvals !== Boolean(assistant?.answer_approvals);
 
     const submit = (e) => {
         e.preventDefault();
@@ -336,9 +337,18 @@ function AssistantSection() {
                 />
                 {errors.name && <p className="form-error">{errors.name}</p>}
             </div>
+            <label className="row" style={{ gap: '8px', alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input type="checkbox" checked={data.answer_approvals} onChange={(e) => setData('answer_approvals', e.target.checked)} style={{ marginTop: '3px' }} />
+                <span>
+                    Responder pedidos dos projetos pelo assistente
+                    <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
+                        Planos, permissões e perguntas: ele te conta (no Cockpit ou no WhatsApp) e responde quando você mandar. O modal continua valendo.
+                    </span>
+                </span>
+            </label>
             <div className="row" style={{ gap: '8px', justifyContent: 'flex-end' }}>
                 {recentlySuccessful && <span className="muted" style={{ fontSize: '13px' }}>Salvo</span>}
-                <button type="submit" className="btn btn-primary" disabled={processing || !data.name.trim() || data.name.trim() === assistant?.name}>
+                <button type="submit" className="btn btn-primary" disabled={processing || !data.name.trim() || !changed}>
                     {processing ? <Spinner /> : 'Salvar'}
                 </button>
             </div>

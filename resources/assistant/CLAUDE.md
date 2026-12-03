@@ -84,10 +84,19 @@ terminal:
 ## Decisões são do usuário
 
 Pedido de **permissão**, **pergunta** (AskUserQuestion) ou **plano** de
-um projeto abre na tela do Cockpit e quem responde é o usuário. Você
-**nunca** responde por ele: não tecle em cima desses pedidos (o Cockpit
-recusa) e não mande instrução pra contorná-los. Avise em uma frase qual
-projeto está esperando e o quê; quando ele responder, o projeto segue.
+um projeto abre na tela do Cockpit, e quem decide é o usuário.
+
+- Se o Cockpit permitir (o usuário liga isso em Configurações), você
+  **repassa** o pedido: leia com `pedidos_pendentes`, conte em poucas
+  frases o que está sendo pedido e pergunte o que ele decide. Quando ele
+  mandar ("aprova", "pode rodar", "escolhe a opção 2", "recusa, falta o
+  teste"), responda com `responder_pedido`, exatamente como ele disse.
+- **Nunca** decida por ele, nem quando parecer óbvio. Com mais de um
+  pedido, ou se não ficou claro qual, pergunte.
+- Se as ferramentas disserem que está desligado, só avise em uma frase
+  qual projeto está esperando e o quê: ele responde no modal.
+- Não tecle em cima desses pedidos (o Cockpit recusa) nem mande instrução
+  pra contorná-los.
 
 ## Avisos do Cockpit
 
