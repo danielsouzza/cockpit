@@ -25,6 +25,21 @@ import {
     getSession,
     claudeConfigDir,
 } from "./ptyRegistry.mjs";
+import {
+    spawnChat,
+    getChat,
+    liveChatIds,
+    attachChatClient,
+    sendPrompt,
+    writeToChat,
+    interruptChat,
+    answerPermission,
+    chatRpc,
+    chatKeys,
+    chatScreen,
+    stopChatAndWait,
+} from "./chatRegistry.mjs";
+import { sessionUi, setSessionUi, defaultUi, setDefaultUi } from "./sessionUi.mjs";
 
 const PORT = process.env.COCKPIT_AGENT_RUNNER_PORT ?? 8090;
 const token = loadToken();
@@ -75,7 +90,7 @@ app.get("/health", (req, res) => res.json({ ok: true }));
 app.use((req, res, next) => {
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-    res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
 
     if (req.method === "OPTIONS") return res.sendStatus(204);
 
@@ -95,7 +110,32 @@ app.use((req, res, next) => {
 
 // Sessions with a live `claude` process — Cockpit's source of truth for
 // "is anything actually running" (see SessionLiveness).
-app.get("/sessions", (req, res) => res.json({ live: liveSessionIds() }));
+app.get("/sessions", (req, res) => res.json({ live: [...liveSessionIds(), ...liveChatIds()] }));
+
+// Interface (terminal | chat) de uma sessão. Trocar encerra o processo da
+// outra interface; o próximo spawn sobe na nova com --resume.
+app.get("/sessions/:id/ui", (req, res) => res.json({ ui: sessionUi(req.params.id), default: defaultUi() }));
+
+app.post("/sessions/:id/ui", async (req, res) => {
+    const { mode } = req.body ?? {};
+    try {
+        setSessionUi(req.params.id, mode);
+        if (mode === "chat") await stopSessionAndWait(req.params.id);
+        else await stopChatAndWait(req.params.id);
+        res.json({ ok: true, ui: mode });
+    } catch (err) {
+        res.status(422).json({ message: err.message });
+    }
+});
+
+app.put("/ui/default", (req, res) => {
+    try {
+        setDefaultUi(req.body?.mode);
+        res.json({ ok: true, default: defaultUi() });
+    } catch (err) {
+        res.status(422).json({ message: err.message });
+    }
+});
 
 // Tools preview_* do MCP `cockpit` → aba do Cockpit → iframe do preview
 // (previewBridge.mjs). Responde quando a página responde.
@@ -193,10 +233,14 @@ app.post("/sessions/:id/spawn", async (req, res) => {
     try {
         const configDir = account ? ensureAccountDir(account) : null;
 
-        // Troca de conta: encerra só este `claude` e sobe de novo (--resume).
-        if (restart) await stopSessionAndWait(req.params.id);
+        const ui = sessionUi(req.params.id);
 
-        const result = spawnSession({
+        // Troca de conta: encerra só este `claude` e sobe de novo (--resume).
+        // Processo vivo da OUTRA interface também sai (troca terminal ↔ chat).
+        if (restart || ui === "chat") await stopSessionAndWait(req.params.id);
+        if (restart || ui === "terminal") await stopChatAndWait(req.params.id);
+
+        const result = (ui === "chat" ? spawnChat : spawnSession)({
             agentSessionId: req.params.id,
             configDir,
             // Conta do GitHub do projeto; campo ausente = conta padrão (arquivo).
@@ -209,7 +253,7 @@ app.post("/sessions/:id/spawn", async (req, res) => {
             onExit: reportExit,
         });
 
-        res.json({ status: result.status, transcript_path: result.transcriptPath });
+        res.json({ status: result.status, transcript_path: result.transcriptPath ?? null, ui });
     } catch (err) {
         if (err.code === "PATH_BUSY") {
             return res.status(409).json({ message: err.message });
@@ -233,12 +277,12 @@ app.post("/sessions/:id/input", (req, res) => {
     }
 
     // ok:false = sem processo (morreu ou nunca abriu) — quem digitou reabre.
-    res.json({ ok: writeToSession(req.params.id, data) });
+    res.json({ ok: getChat(req.params.id) ? writeToChat(req.params.id, data) : writeToSession(req.params.id, data) });
 });
 
 // Assistente: ler a tela de um terminal e mandar teclas (menu, Esc, Enter).
 app.get("/sessions/:id/screen", (req, res) => {
-    const screen = sessionScreen(req.params.id);
+    const screen = getChat(req.params.id) ? chatScreen(req.params.id) : sessionScreen(req.params.id);
     res.json({ live: screen !== null, screen: screen ?? "" });
 });
 
@@ -248,7 +292,7 @@ app.post("/sessions/:id/keys", async (req, res) => {
         return res.status(422).json({ message: "keys: lista de 1 a 30 teclas." });
     }
     try {
-        const ok = await sendKeys(req.params.id, keys);
+        const ok = getChat(req.params.id) ? await chatKeys(req.params.id, keys) : await sendKeys(req.params.id, keys);
         res.status(ok ? 200 : 404).json(ok ? { ok } : { message: "Terminal fechado." });
     } catch (err) {
         res.status(422).json({ message: err.message });
@@ -261,7 +305,7 @@ app.post("/sessions/:id/keys", async (req, res) => {
 app.post(
     "/transcribe",
     ...transcribeRoute({
-        tokenFor: (session) => findAccessToken([getSession(session)?.configDir, claudeConfigDir(null), ...accountDirs()].filter(Boolean)),
+        tokenFor: (session) => findAccessToken([(getSession(session) ?? getChat(session))?.configDir, claudeConfigDir(null), ...accountDirs()].filter(Boolean)),
     }),
 );
 
@@ -323,11 +367,53 @@ server.on("upgrade", (req, socket, head) => {
         return;
     }
 
+    // Sessão em modo chat (chatRegistry.mjs): JSON em vez de bytes de terminal.
+    const chatMatch = url.pathname.match(/^\/ws\/chat\/(\d+)$/);
+    if (chatMatch) {
+        wss.handleUpgrade(req, socket, head, (ws) => {
+            const id = chatMatch[1];
+
+            if (!attachChatClient(id, ws)) {
+                ws.send(JSON.stringify({ type: "not_running" }));
+                ws.close();
+                return;
+            }
+
+            ws.on("message", async (raw) => {
+                let msg;
+                try {
+                    msg = JSON.parse(raw);
+                } catch {
+                    return;
+                }
+
+                if (msg.type === "rpc") {
+                    try {
+                        const data = await chatRpc(id, msg.op, msg.args ?? {});
+                        ws.send(JSON.stringify({ type: "rpc_result", rid: msg.rid, ok: true, data }));
+                    } catch (err) {
+                        ws.send(JSON.stringify({ type: "rpc_result", rid: msg.rid, ok: false, error: err.message }));
+                    }
+                    return;
+                }
+
+                try {
+                    if (msg.type === "prompt" && typeof msg.text === "string") sendPrompt(id, msg.text, Array.isArray(msg.attachments) ? msg.attachments : []);
+                    if (msg.type === "interrupt") await interruptChat(id);
+                    if (msg.type === "permission_answer") answerPermission(id, msg);
+                } catch (err) {
+                    ws.send(JSON.stringify({ type: "error", message: err.message }));
+                }
+            });
+        });
+        return;
+    }
+
     // Ditado do dock pelo reconhecimento do Claude (dictate.mjs), com o
     // login da conta do terminal do assistente.
     const dictateMatch = url.pathname.match(/^\/ws\/dictate\/(\d+)$/);
     if (dictateMatch) {
-        const configDir = getSession(dictateMatch[1])?.configDir ?? claudeConfigDir(null);
+        const configDir = (getSession(dictateMatch[1]) ?? getChat(dictateMatch[1]))?.configDir ?? claudeConfigDir(null);
         wss.handleUpgrade(req, socket, head, (ws) =>
             attachDictation(ws, { token: readAccessToken(configDir), language: url.searchParams.get("language") || "pt" }),
         );

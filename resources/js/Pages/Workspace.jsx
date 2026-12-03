@@ -1,5 +1,5 @@
 import Spinner from '@/Components/Spinner';
-import TerminalView from '@/Components/Terminal';
+import AgentView from '@/Components/AgentView';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
 import { applySessionUpdate, folderRows, folderStatus, spaceStatus, statusText } from '@/Components/sidebar/spaces';
 import { COLS, DEFAULT_SIZE, MIN_H, MIN_W, ROWS, isValidPlacement, layout } from '@/Components/workspace/gridLayout';
@@ -83,7 +83,6 @@ function Pane({ pane, cell, hidden, zoomed, resizing, dragging, focused, nodeRef
 
     const status = agentSession?.status ?? 'idle';
     const notConnected = terminalState === 'not_running' || terminalState === 'exited';
-    const wsUrl = agentSession ? `${wsBase}/ws/sessions/${agentSession.id}?token=${hookToken}` : null;
 
     // Conecta só depois que o servidor subiu o `claude` (senão: "sem processo" e segundo clique).
     const [attempt, setAttempt] = useState(0);
@@ -169,7 +168,7 @@ function Pane({ pane, cell, hidden, zoomed, resizing, dragging, focused, nodeRef
                 {!agentSession ? (
                     <div className="ws-pane-empty">
                         <button type="button" className="btn btn-primary btn-sm" onClick={start} disabled={starting}>
-                            {starting ? <Spinner /> : 'Iniciar terminal'}
+                            {starting ? <Spinner /> : 'Iniciar Claude'}
                         </button>
                     </div>
                 ) : notConnected ? (
@@ -177,9 +176,11 @@ function Pane({ pane, cell, hidden, zoomed, resizing, dragging, focused, nodeRef
                         {terminalState === 'exited' ? 'Processo terminou.' : 'Sem processo rodando.'}
                     </div>
                 ) : (
-                    <TerminalView
-                        key={`${wsUrl}-${attempt}`}
-                        wsUrl={wsUrl}
+                    <AgentView
+                        key={`${agentSession.id}-${attempt}`}
+                        wsBase={wsBase}
+                        sessionId={agentSession.id}
+                        project={project}
                         agentRunnerHttpUrl={agentRunnerHttpUrl}
                         hookToken={hookToken}
                         projectPath={project.path}

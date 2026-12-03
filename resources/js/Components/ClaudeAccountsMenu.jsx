@@ -110,8 +110,7 @@ export default function ClaudeAccountsMenu() {
                     </div>
 
                     <Link href={route('settings.index')} className="flyout-foot" onClick={() => setOpen(false)}>
-                        {data && <span className="muted">Troca automática {data.auto_switch ? 'ligada' : 'desligada'} · </span>}
-                        Gerenciar em Configurações →
+                        Configurações →
                     </Link>
                 </Popover.Content>
             </Popover.Portal>

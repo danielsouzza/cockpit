@@ -9,7 +9,6 @@ use App\Models\AssistantTask;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -45,29 +44,13 @@ class VoiceAssistantController extends Controller
 
         return response()->json([
             'agent_session_id' => $session->id,
-            'ws_url' => config('cockpit.agent_runner_ws_url')."/ws/sessions/{$session->id}?token=".config('cockpit.hook_token'),
+            // Chat (agent-runner chatRegistry) — o mesmo componente dos projetos.
+            'ws_url' => config('cockpit.agent_runner_ws_url')."/ws/chat/{$session->id}?token=".config('cockpit.hook_token'),
             'spawned' => $status === 'spawned',
-            'native_voice' => $this->nativeVoice(),
             // Ditado pelo reconhecimento do Claude (agent-runner dictate.mjs):
             // microfone do navegador, texto parcial ao vivo.
             'dictate_url' => config('cockpit.agent_runner_ws_url')."/ws/dictate/{$session->id}?token=".config('cockpit.hook_token'),
         ]);
-    }
-
-    /**
-     * Ctrl+Espaço usa o ditado do próprio `claude` quando o agent-runner
-     * tem microfone; senão, o reconhecimento do navegador.
-     */
-    private function nativeVoice(): bool
-    {
-        try {
-            return (bool) Http::withToken(config('cockpit.hook_token'))
-                ->timeout(3)
-                ->get(config('cockpit.agent_runner_url').'/voice/status')
-                ->json('native');
-        } catch (Throwable) {
-            return false;
-        }
     }
 
     public function message(Request $request): JsonResponse

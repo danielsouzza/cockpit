@@ -26,7 +26,7 @@ export function looksLikeLimit(text) {
  * @returns {{ uuid: string, message: string } | null}
  */
 export function confirmLimit(projectPath, since) {
-    const dir = path.join(os.homedir(), ".claude", "projects", projectPath.replaceAll("/", "-"));
+    const dir = path.join(os.homedir(), ".claude", "projects", projectPath.replace(/[^a-zA-Z0-9]/g, "-"));
 
     let newest = null;
     try {

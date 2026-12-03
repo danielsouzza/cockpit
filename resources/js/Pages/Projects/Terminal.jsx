@@ -1,5 +1,5 @@
 import Spinner from '@/Components/Spinner';
-import TerminalView from '@/Components/Terminal';
+import AgentView from '@/Components/AgentView';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import Dialog from '@/Components/ui/Dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -1233,7 +1233,6 @@ export default function Terminal({
         });
     };
 
-    const wsUrl = agentSession ? `${agentRunnerWsUrl}/ws/sessions/${agentSession.id}?token=${hookToken}` : null;
     const notConnected = terminalState === 'not_running' || terminalState === 'exited';
 
     // Frente e branch entram no breadcrumb do topo, depois do espaço.
@@ -1327,7 +1326,7 @@ export default function Terminal({
                                     <div className="empty" style={{ flex: 1, justifyContent: 'center' }}>
                                         <span>Nenhum terminal iniciado nessa pasta ainda.</span>
                                         <button type="button" className="btn btn-primary" onClick={startTerminal} disabled={startingTerminal}>
-                                            {startingTerminal ? <Spinner /> : 'Iniciar terminal'}
+                                            {startingTerminal ? <Spinner /> : 'Iniciar Claude'}
                                         </button>
                                     </div>
                                 )}
@@ -1337,12 +1336,6 @@ export default function Terminal({
                                         <div className="term-head">
                                             <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 500 }}>claude</span>
                                             <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                {claudeAccount && claudeAccounts.length > 1 && (
-                                                    <AccountPicker
-                                                        project={project} accounts={claudeAccounts} current={claudeAccount}
-                                                        onSwitched={() => { setTerminalState('connecting'); setReconnect((n) => n + 1); }}
-                                                    />
-                                                )}
                                                 {githubAccount && githubAccounts.length > 1 && (
                                                     <AccountPicker
                                                         project={project} accounts={githubAccounts} current={githubAccount}
@@ -1360,10 +1353,15 @@ export default function Terminal({
                                         </div>
 
                                         <div className="term-body">
-                                            {wsUrl && !notConnected && (
-                                                <TerminalView
-                                                    key={`${agentSession.id}-${wsUrl}-${reconnect}`}
-                                                    wsUrl={wsUrl}
+                                            {!notConnected && (
+                                                <AgentView
+                                                    key={`${agentSession.id}-${reconnect}`}
+                                                    wsBase={agentRunnerWsUrl}
+                                                    sessionId={agentSession.id}
+                                                    project={project}
+                                                    claudeAccounts={claudeAccounts}
+                                                    claudeAccount={claudeAccount}
+                                                    onAccountSwitched={() => { setTerminalState('connecting'); setReconnect((n) => n + 1); }}
                                                     agentRunnerHttpUrl={agentRunnerHttpUrl}
                                                     hookToken={hookToken}
                                                     projectPath={project.path}
@@ -1374,7 +1372,7 @@ export default function Terminal({
                                             {notConnected && (
                                                 <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', padding: '0 24px', textAlign: 'center' }} className="text-muted">
                                                     {terminalState === 'exited'
-                                                        ? 'O processo do terminal terminou.'
+                                                        ? 'A sessão do Claude terminou.'
                                                         : 'Não achei um processo rodando pra essa pasta.'}{' '}
                                                     Clica em "Reconectar" pra continuar de onde parou.
                                                 </div>

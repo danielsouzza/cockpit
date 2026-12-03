@@ -100,11 +100,11 @@ não volta pro assistente.
   no servidor). Voz/modelo: `COCKPIT_ELEVENLABS_VOICE_ID`,
   `COCKPIT_ELEVENLABS_MODEL`.
 - `resources/js/assistant/` — microfone na topbar, Ctrl+Espaço (segurar),
-  painel com o terminal do assistente, fala das respostas (uma aba só).
+  painel com o chat do assistente (o mesmo `Components/chat/ChatView`
+  dos projetos), fala das respostas (uma aba só).
   Quem transcreve, em ordem: o reconhecimento do Claude
-  (`useClaudeDictation` + `agent-runner/src/dictate.mjs`), o ditado do
-  `claude` no terminal (`useNativeVoice`, só com microfone no runner) e o
-  do navegador. O do Claude é o que a extensão do VS Code faz: microfone
+  (`useClaudeDictation` + `agent-runner/src/dictate.mjs`) e o do
+  navegador. O do Claude é o que a extensão do VS Code faz: microfone
   do navegador → PCM 16 kHz → runner → `wss://api.anthropic.com/api/ws/
   speech_to_text/voice_stream` com o login OAuth da conta do terminal do
   assistente; volta `TranscriptText` (parcial, mostrado ao vivo no balão e
@@ -114,9 +114,8 @@ não volta pro assistente.
   documentado — se recusar (login vencido, mudou), o dock avisa e cai pros
   outros até ser ligado de novo.
   Clique rápido no microfone = ditado: grava sem segurar, com Cancelar e
-  Enviar (Enter envia, Esc cancela). No ditado nativo (`useNativeVoice`)
-  Ctrl+Espaço envia: o /voice em tap não pausa — parar já transcreve.
-  Na voz do navegador (agent-runner sem microfone) há também Pausar/
+  Enviar (Enter envia, Esc cancela).
+  Na voz do navegador há também Pausar/
   Retomar (Ctrl+Espaço pausa): a Web Speech API não pausa, então
   `useSpeechInput` encerra e reabre o reconhecedor guardando o texto — e
   reabre sozinho quando o Chrome encerra por silêncio, em vez de mandar o

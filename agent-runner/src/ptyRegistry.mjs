@@ -16,7 +16,7 @@ const MAX_BUFFER_CHARS = 200_000;
 const sessions = new Map();
 
 /** projectPath -> agentSessionId currently occupying it */
-const pathOwners = new Map();
+export const pathOwners = new Map();
 
 /**
  * Claude Code marks its own child processes (e.g. a Bash tool call) with
@@ -29,7 +29,7 @@ const pathOwners = new Map();
  * markers) so a spawned session is always a clean top-level one,
  * regardless of agent-runner's own ancestry.
  */
-function cleanEnv(configDir = null, githubToken = undefined) {
+export function cleanEnv(configDir = null, githubToken = undefined) {
     const env = { ...process.env };
     // Conta do Claude: pasta de config própria (ver accounts.mjs). A default
     // é a ~/.claude do host — explícita, pra o .claude.json dela ficar
@@ -87,11 +87,18 @@ export function getSession(agentSessionId) {
  * cleanly never got to flush its transcript to disk, leaving Cockpit
  * holding a claude_session_id Claude Code itself has no record of.
  */
-function resumeTargetExists(projectPath, sessionId) {
-    const encodedPath = projectPath.replaceAll("/", "-");
-    const transcriptPath = path.join(os.homedir(), ".claude", "projects", encodedPath, `${sessionId}.jsonl`);
+export function resumeTargetExists(projectPath, sessionId) {
+    return fs.existsSync(transcriptFile(projectPath, sessionId));
+}
 
-    return fs.existsSync(transcriptPath);
+/**
+ * O CLI troca todo caractere que não é letra/número por "-" (não só a
+ * barra: /home/x/.cockpit/assistant → -home-x--cockpit-assistant). As
+ * contas extras apontam projects/ pra ~/.claude/projects (accounts.mjs).
+ */
+export function transcriptFile(projectPath, sessionId) {
+    const encodedPath = projectPath.replace(/[^a-zA-Z0-9]/g, "-");
+    return path.join(os.homedir(), ".claude", "projects", encodedPath, `${sessionId}.jsonl`);
 }
 
 /**
@@ -173,9 +180,8 @@ export function onboardingDir(account = null) {
 // MCP `cockpit` em toda sessão (src/mcp/cockpit.mjs): configurar, subir,
 // logs e testar o projeto pelo Cockpit. Tools dele liberadas sem
 // perguntar — só gravam arquivo local do projeto.
-const COCKPIT_MCP = JSON.stringify({
-    mcpServers: { cockpit: { command: "node", args: [path.join(import.meta.dirname, "mcp", "cockpit.mjs")] } },
-});
+export const COCKPIT_MCP_SERVERS = { cockpit: { command: "node", args: [path.join(import.meta.dirname, "mcp", "cockpit.mjs")] } };
+const COCKPIT_MCP = JSON.stringify({ mcpServers: COCKPIT_MCP_SERVERS });
 
 /**
  * Pasta de config do `claude` de uma conta: a da conta extra, ou ~/.claude

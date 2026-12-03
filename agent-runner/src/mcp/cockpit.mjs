@@ -81,7 +81,7 @@ server.registerTool(
             install: z.string().optional().describe("Ex.: npm ci — roda só sem node_modules ou com lockfile mais novo"),
             command: z.string().optional().describe("Ex.: npm run dev -- --host 0.0.0.0 --port 5173 --strictPort"),
             port: z.number().int().describe("Porta interna do dev server (80 pra static)"),
-            env: z.record(z.string()).optional().describe("Variáveis do container; {host} vira <slug>.localhost"),
+            env: z.record(z.string(), z.string()).optional().describe("Variáveis do container; {host} vira <slug>.localhost"),
         },
     },
     (args) => call("POST", "node", args),
@@ -96,7 +96,7 @@ server.registerTool(
             file: z.string().describe("Arquivo compose na raiz, ex.: docker-compose.yml"),
             web: z.string().describe("Serviço que o browser acessa"),
             port: z.number().int().describe("Porta em que esse serviço escuta DENTRO do container"),
-            env: z.record(z.record(z.string())).optional().describe("{ serviço: { VAR: valor } }; {host} vira <slug>.localhost"),
+            env: z.record(z.string(), z.record(z.string(), z.string())).optional().describe("{ serviço: { VAR: valor } }; {host} vira <slug>.localhost"),
             connect: z
                 .array(z.string())
                 .optional()
@@ -113,7 +113,7 @@ server.registerTool(
             "Grava variáveis num .env do projeto (.env, .env.local, backend/.env…). Recusa arquivo versionado no git. Segredos que você não tem (API keys, tokens): pergunte ao usuário, não invente.",
         inputSchema: {
             file: z.string().default(".env"),
-            vars: z.record(z.string()),
+            vars: z.record(z.string(), z.string()),
         },
     },
     (args) => call("POST", "env", args),

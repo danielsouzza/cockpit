@@ -32,6 +32,15 @@ entre host e container só porque o caminho existe nos dois.
 docker compose up -d --build agent-runner   # ou só `docker compose up -d`, sobe junto
 ```
 
+`src/` é montado no container (`./agent-runner:/app`): reiniciar já pega
+código novo. Dependência nova no `package.json` precisa de rebuild **com
+`-V`** — `node_modules` é volume anônimo, e sem `-V` o Compose reaproveita
+o antigo (sem o pacote novo) e o serviço cai em loop:
+
+```bash
+docker compose up -d --build -V agent-runner
+```
+
 `restart: always` no compose — não precisa lembrar de manter
 vivo, sobrevive reboot. Pra debugar fora do Docker (mais lento pra
 iterar em algumas coisas, mais rápido pra outras):
@@ -98,6 +107,59 @@ disco. Se não tem processo vivo (`not_running`), o frontend mostra
 "reconectar", que chama `POST /agent-sessions/{id}/spawn` no Laravel de
 novo — spawna com `--resume <claude_session_id>` se a sessão já tinha
 um, senão do zero.
+
+## Modo chat (`chatRegistry.mjs`)
+
+Mesma sessão, outra interface: o `claude` roda sem TUI, falando JSON
+(stream-json + canal de controle) pelo Claude Agent SDK
+(`@anthropic-ai/claude-agent-sdk`) — o mesmo protocolo que a extensão
+oficial do VS Code usa. Continua sendo o CLI de verdade: hooks,
+CLAUDE.md, skills, MCP e `--resume` iguais. Um processo por sessão e
+por pasta (`pathOwners` compartilhado com o pty).
+
+A interface de cada sessão fica em `~/.cockpit/session-ui.json`
+(`sessionUi.mjs`); todo `POST /sessions/:id/spawn` sobe nela.
+
+- `GET /sessions/:id/ui` → `{ ui: "terminal" | "chat" }`
+- `POST /sessions/:id/ui` `{ mode }` — grava e encerra o processo da
+  outra interface; o próximo spawn retoma a conversa (`--resume`).
+- `PUT /ui/default` `{ mode }` — interface de sessões sem escolha.
+
+`GET /ws/chat/:id?token=...`
+
+agent-runner → navegador:
+```json
+{"type": "hello", "state": {...}, "history": [...], "pending": [...]}
+{"type": "sdk", "msg": {"type": "assistant" | "user" | "result" | "stream_event" | ...}}
+{"type": "state", "state": {"busy", "sessionId", "model", "permissionMode", "commands", "models"}}
+{"type": "permission", "request": {"id", "toolName", "input", "canAlways"}}
+{"type": "permission_resolved", "id": "..."}
+{"type": "exit"} / {"type": "not_running"} / {"type": "error", "message": "..."}
+```
+
+navegador → agent-runner:
+```json
+{"type": "prompt", "text": "...", "images": [{"mime": "image/png", "data": "<base64>"}]}
+{"type": "interrupt"}
+{"type": "permission_answer", "id": "...", "behavior": "allow" | "deny", "always": true, "updatedInput": {...}}
+{"type": "rpc", "rid": 1, "op": "<operação>", "args": {...}}   // → {"type":"rpc_result","rid":1,"ok":true,"data":...}
+```
+
+Operações (`chatRpc` em chatRegistry.mjs) — o que o menu `/` e os painéis
+da extensão fazem: `set_mode`, `set_model`, `set_effort`, `set_thinking`,
+`set_ultracode`, `set_fast`, `set_output_style`, `mcp_status`,
+`mcp_toggle`, `mcp_reconnect`, `context_usage`, `account`, `status`,
+`stop_task`, `list_sessions`, `resume_session`, `rewind` (arquivos via
+checkpoint + conversa via `resumeSessionAt`), `list_files` (menu `@`),
+`settings`, `add_permission_rule`, `remove_permission_rule`,
+`instructions`, `save_instruction`, `memory`, `delete_memory`.
+`resume_session` e `rewind` reiniciam o processo sem derrubar o WS (os
+clientes recebem um `hello` novo).
+
+`/sessions/:id/input`, `/screen` e `/keys` funcionam nos dois modos (no
+chat: texto até o Enter vira mensagem; Esc interrompe; 1/2/3 respondem
+a permissão pendente). Ao retomar, o histórico vem do `.jsonl` da
+sessão (o SDK não reemite).
 
 ## Notas de implementação
 

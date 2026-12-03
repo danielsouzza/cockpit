@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import * as Popover from '@radix-ui/react-popover';
 import { Fragment, useState } from 'react';
 import { elapsed, stepRunning } from './useConversation';
 
@@ -227,28 +228,48 @@ export default function Turn({ turn, now, speech, controls, onReplay, onInterrup
 }
 
 /** "Em andamento": tarefas que ele mandou pros projetos, ao vivo. */
-export function TasksStrip({ tasks, now }) {
+/** Tarefas que o assistente mandou pros projetos: dropdown no cabeçalho (estilo do seletor de frentes). */
+export function TasksMenu({ tasks, now }) {
+    const [open, setOpen] = useState(false);
     if (!tasks.length) return null;
+    const waiting = tasks.some((t) => t.status === 'needs_input');
+    const running = tasks.some((t) => t.status === 'running');
     return (
-        <div className="assistant-tasks" aria-label="Tarefas em andamento">
-            <span className="assistant-tasks-title">Em andamento</span>
-            {tasks.map((task) => (
-                <Link
-                    key={task.id}
-                    className="assistant-task"
-                    href={task.project ? route('projects.show', task.project.id) : '#'}
-                    title={task.instruction}
-                    data-status={task.status ?? undefined}
-                >
-                    <span className="assistant-dot" data-phase={task.status === 'running' ? 'thinking' : task.status === 'needs_input' ? 'paused' : 'idle'} />
-                    <span className="assistant-task-name">
-                        #{task.id} {task.project?.name ?? 'projeto'}
-                    </span>
-                    <span className="assistant-muted">
-                        {task.status === 'needs_input' ? 'esperando você' : (task.activity ?? (task.status === 'running' ? 'trabalhando' : 'na fila'))} · {elapsed(new Date(task.created_at).getTime(), now)}
-                    </span>
-                </Link>
-            ))}
-        </div>
+        <Popover.Root open={open} onOpenChange={setOpen}>
+            <Popover.Trigger asChild>
+                <button type="button" className="assistant-head-btn assistant-tasks-btn" title="Tarefas em andamento">
+                    <span className="assistant-dot" data-phase={waiting ? 'paused' : running ? 'thinking' : 'idle'} />
+                    {tasks.length} em andamento
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                </button>
+            </Popover.Trigger>
+            <Popover.Portal>
+                <Popover.Content side="bottom" align="start" sideOffset={8} collisionPadding={12} className="flyout assistant-tasks-flyout">
+                    <div className="flyout-head">
+                        <span className="flyout-title">Em andamento</span>
+                    </div>
+                    <div className="flyout-body">
+                        {tasks.map((task) => (
+                            <Link
+                                key={task.id}
+                                className="front-item assistant-task-item"
+                                href={task.project ? route('projects.show', task.project.id) : '#'}
+                                onClick={() => setOpen(false)}
+                                title={task.instruction}
+                            >
+                                <span className="assistant-dot" data-phase={task.status === 'running' ? 'thinking' : task.status === 'needs_input' ? 'paused' : 'idle'} />
+                                <span className="front-item-text">
+                                    <span className="front-item-name">#{task.id} {task.project?.name ?? 'projeto'}</span>
+                                    <span className="assistant-task-meta">
+                                        {task.status === 'needs_input' ? 'esperando você' : (task.activity ?? (task.status === 'running' ? 'trabalhando' : 'na fila'))} · {elapsed(new Date(task.created_at).getTime(), now)}
+                                    </span>
+                                    {task.instruction && <span className="assistant-task-instr">{task.instruction}</span>}
+                                </span>
+                            </Link>
+                        ))}
+                    </div>
+                </Popover.Content>
+            </Popover.Portal>
+        </Popover.Root>
     );
 }
