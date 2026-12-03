@@ -284,8 +284,9 @@ agentes do celular.
 2. Em **Configurações → Telegram do assistente**, cole o token e salve.
 3. Clique em **Abrir no Telegram** e toque em **Iniciar**: o link leva um
    código que pareia o seu chat. Depois disso, só ele é ouvido.
-4. Mande texto ou nota de voz. A resposta volta no mesmo chat (sem o
-   `Ouvi: "…"` do WhatsApp: a nota de voz já fica visível no chat).
+4. Mande texto, nota de voz ou imagem (foto ou arquivo de imagem, até
+   5 MB, com a legenda como pergunta). A resposta volta no mesmo chat
+   (sem o `Ouvi: "…"` do WhatsApp: a nota de voz já fica visível no chat).
 5. Pedidos dos agentes (permissão, pergunta de escolha única, plano)
    chegam com botões. Respondido em qualquer lugar (Telegram, modal do
    Cockpit, terminal), a mensagem fecha com o desfecho.
@@ -299,6 +300,7 @@ telegram:poll (supervisord, container app) ─► getUpdates (long polling, 25 s
   └─ Telegram\TelegramPoller ─► Telegram\TelegramUpdateHandler
        ├─ chat pareado, texto ─► "(Telegram) <texto>" no assistente
        ├─ nota de voz ─► getFile ─► TranscribeAudio (o mesmo do WhatsApp) ─► "(Telegram, áudio transcrito) …"
+       ├─ imagem ─► getFile ─► AssistantWorkspace::send(texto, anexo) ─► agent-runner POST /sessions/:id/prompt (só modo chat)
        ├─ botão "ap:<id>:<ação>" ─► Approvals::answer
        └─ outro chat ─► ignorado (só "/start <código>" pareia, e uma vez)
 AssistantReplied ─► ForwardReplyToChannels ─► TelegramChannel ─► sendMessage (pedaços de 4096)

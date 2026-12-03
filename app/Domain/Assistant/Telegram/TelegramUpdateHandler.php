@@ -20,6 +20,12 @@ class TelegramUpdateHandler
 {
     public const MAX_TEXT = 5000;
 
+    /** Limite da API do Claude por imagem. */
+    public const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+    /** Imagem mandada como arquivo (sem compressão): o que o Claude lê. */
+    private const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
     public function __construct(
         private readonly TelegramSettings $settings,
         private readonly AssistantWorkspace $assistant,
@@ -68,8 +74,9 @@ class TelegramUpdateHandler
             $text === '/avisos' => $this->switchNotices($reply),
             ! $this->settings->conversationOn() => $reply('Conversa desligada. /voltar pra ligar.'),
             isset($message['voice']) || isset($message['audio']) => $this->voice($api, $chatId, $message['voice'] ?? $message['audio'], $reply),
+            ($image = $this->imageOf($message)) !== null => $this->image($api, $chatId, $image, trim((string) ($message['caption'] ?? '')), $reply),
             $text !== '' => $this->text($api, $chatId, $text, $reply),
-            default => $reply('Por enquanto, só texto e áudio.'),
+            default => $reply('Por enquanto, só texto, áudio e imagem.'),
         };
     }
 
@@ -125,6 +132,54 @@ class TelegramUpdateHandler
         }
 
         if (! $this->assistant->send(TurnOrigin::mark('telegram', audio: true).$heard)) {
+            $reply('Não consegui falar com o assistente (agent-runner fora do ar?).');
+        }
+    }
+
+    /**
+     * Foto (a maior das versões que o Telegram guarda, sempre JPEG) ou
+     * imagem mandada como arquivo.
+     *
+     * @param  array<string, mixed>  $message
+     * @return array{file_id: string, file_size: int, mime: string}|null
+     */
+    private function imageOf(array $message): ?array
+    {
+        if (! empty($message['photo'])) {
+            $largest = end($message['photo']);
+
+            return ['file_id' => $largest['file_id'], 'file_size' => (int) ($largest['file_size'] ?? 0), 'mime' => 'image/jpeg'];
+        }
+
+        $document = $message['document'] ?? null;
+
+        return $document && in_array($document['mime_type'] ?? null, self::IMAGE_MIMES, true)
+            ? ['file_id' => $document['file_id'], 'file_size' => (int) ($document['file_size'] ?? 0), 'mime' => $document['mime_type']]
+            : null;
+    }
+
+    /** @param  array{file_id: string, file_size: int, mime: string}  $image */
+    private function image(TelegramApi $api, int|string $chatId, array $image, string $caption, \Closure $reply): void
+    {
+        if ($image['file_size'] > self::MAX_IMAGE_BYTES) {
+            $reply('Imagem grande demais (até 5 MB).');
+
+            return;
+        }
+
+        $api->sendChatAction($chatId);
+
+        try {
+            $data = $api->downloadFile($image['file_id']);
+        } catch (TelegramException $e) {
+            $reply("Não baixei a imagem: {$e->getMessage()}");
+
+            return;
+        }
+
+        $text = TurnOrigin::mark('telegram').mb_substr($caption !== '' ? $caption : '(imagem, sem legenda)', 0, self::MAX_TEXT);
+
+        if (! $this->assistant->send($text, [['kind' => 'image', 'mime' => $image['mime'], 'data' => base64_encode($data)]])) {
             $reply('Não consegui falar com o assistente (agent-runner fora do ar?).');
         }
     }

@@ -280,6 +280,20 @@ app.post("/sessions/:id/input", (req, res) => {
     res.json({ ok: getChat(req.params.id) ? writeToChat(req.params.id, data) : writeToSession(req.params.id, data) });
 });
 
+// Prompt com anexos (imagem que chegou pelo Telegram): só sessão em modo
+// chat, onde a imagem vai como bloco da mensagem. ok:false = sem chat aberto.
+const PROMPT_MIMES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+app.post("/sessions/:id/prompt", (req, res) => {
+    const { text, attachments = [] } = req.body ?? {};
+    const valid = Array.isArray(attachments) && attachments.every((a) => a?.kind === "image" && PROMPT_MIMES.includes(a.mime) && typeof a.data === "string");
+
+    if (typeof text !== "string" || !valid) {
+        return res.status(422).json({ message: `text e attachments (kind image, mime ${PROMPT_MIMES.join("|")}, data base64).` });
+    }
+
+    res.json({ ok: getChat(req.params.id) ? sendPrompt(req.params.id, text, attachments) : false });
+});
+
 // Assistente: ler a tela de um terminal e mandar teclas (menu, Esc, Enter).
 app.get("/sessions/:id/screen", (req, res) => {
     const screen = getChat(req.params.id) ? chatScreen(req.params.id) : sessionScreen(req.params.id);

@@ -5,6 +5,7 @@ namespace App\Domain\Agents\Services;
 use App\Domain\Projects\Services\ProjectOnboardingService;
 use App\Events\AgentSessionUpdated;
 use App\Models\AgentSession;
+use Closure;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
@@ -123,9 +124,29 @@ class DispatchSessionService
      */
     public function deliver(AgentSession $agentSession, string $text, bool $restart = false, ?string $permissionMode = null): bool
     {
-        // Duas tentativas: o processo pode morrer entre "já está aberto" e a
-        // digitação (agent-runner reiniciado, `claude` saiu) — aí o texto
-        // cairia no vazio. Na segunda, ensureSpawned abre de novo.
+        return $this->retrying($agentSession, fn () => $this->type($agentSession, $text), $restart, $permissionMode);
+    }
+
+    /**
+     * Como deliver(), com anexos (imagem que chegou por um canal). Só a
+     * sessão em modo chat recebe anexo: vai inteiro, numa mensagem só.
+     *
+     * @param  array<int, array{kind: string, mime: string, data: string}>  $attachments  data em base64
+     */
+    public function deliverPrompt(AgentSession $agentSession, string $text, array $attachments): bool
+    {
+        return $this->retrying($agentSession, fn () => $this->prompt($agentSession, $text, $attachments));
+    }
+
+    /**
+     * Duas tentativas: o processo pode morrer entre "já está aberto" e a
+     * escrita (agent-runner reiniciado, `claude` saiu) — aí a mensagem
+     * cairia no vazio. Na segunda, ensureSpawned abre de novo.
+     *
+     * @param  Closure(): bool  $write
+     */
+    private function retrying(AgentSession $agentSession, Closure $write, bool $restart = false, ?string $permissionMode = null): bool
+    {
         for ($attempt = 0; $attempt < 2; $attempt++) {
             // Só a 1ª tentativa reabre; na 2ª o processo já é o novo.
             $status = $this->ensureSpawned($agentSession, trustFolder: true, restart: $restart && $attempt === 0, permissionMode: $permissionMode);
@@ -138,12 +159,28 @@ class DispatchSessionService
                 Sleep::for(2)->seconds();
             }
 
-            if ($this->type($agentSession, $text)) {
+            if ($write()) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /** @param  array<int, array{kind: string, mime: string, data: string}>  $attachments */
+    private function prompt(AgentSession $agentSession, string $text, array $attachments): bool
+    {
+        try {
+            return (bool) Http::withToken(config('cockpit.hook_token'))
+                ->timeout(30)
+                ->post(config('cockpit.agent_runner_url')."/sessions/{$agentSession->id}/prompt", ['text' => $text, 'attachments' => $attachments])
+                ->throw()
+                ->json('ok', false);
+        } catch (Throwable $e) {
+            Log::error('Failed to send prompt with attachments.', ['agent_session_id' => $agentSession->id, 'error' => $e->getMessage()]);
+
+            return false;
+        }
     }
 
     /**

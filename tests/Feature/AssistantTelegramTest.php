@@ -187,6 +187,41 @@ describe('mensagem que chega do Telegram', function () {
             ->and(tgCalls('sendMessage'))->toBe([]);
     });
 
+    it('foto: baixa a maior versão e vai pro assistente como imagem, com a legenda', function () {
+        $this->telegram['getFile'] = fn (Request $r) => Http::response(['ok' => true, 'result' => ['file_path' => "photos/{$r['file_id']}.jpg"]]);
+
+        tgReceive(['message' => ['message_id' => 3, 'chat' => ['id' => TG_CHAT], 'caption' => 'que erro é esse?', 'photo' => [
+            ['file_id' => 'pequena', 'file_size' => 900, 'width' => 90],
+            ['file_id' => 'grande', 'file_size' => 90000, 'width' => 1280],
+        ]]]);
+
+        $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
+        Http::assertSent(fn (Request $r) => $r->url() === 'http://telegram.test/file/bot'.TG_TOKEN.'/photos/grande.jpg');
+        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/prompt"
+            && $r['text'] === '(Telegram) que erro é esse?'
+            && $r['attachments'] === [['kind' => 'image', 'mime' => 'image/jpeg', 'data' => base64_encode('OggS-voz')]]);
+        expect(assistantInputs())->toBe([]);
+    });
+
+    it('imagem mandada como arquivo, sem legenda: vai com o tipo dela', function () {
+        $this->telegram['getFile'] = ['file_path' => 'documents/print.png'];
+
+        tgReceive(['message' => ['message_id' => 4, 'chat' => ['id' => TG_CHAT], 'document' => ['file_id' => 'D1', 'mime_type' => 'image/png', 'file_size' => 2000]]]);
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/prompt')
+            && $r['text'] === '(Telegram) (imagem, sem legenda)' && $r['attachments'][0]['mime'] === 'image/png');
+    });
+
+    it('imagem grande demais ou arquivo que não é imagem: avisa, nada pro assistente', function () {
+        tgReceive(
+            ['message' => ['message_id' => 5, 'chat' => ['id' => TG_CHAT], 'photo' => [['file_id' => 'P', 'file_size' => 6 * 1024 * 1024]]]],
+            ['message' => ['message_id' => 6, 'chat' => ['id' => TG_CHAT], 'document' => ['file_id' => 'Z', 'mime_type' => 'application/zip']]],
+        );
+
+        expect(collect(tgCalls('sendMessage'))->pluck('text')->all())->toBe(['Imagem grande demais (até 5 MB).', 'Por enquanto, só texto, áudio e imagem.']);
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/prompt'));
+    });
+
     it('/parar desliga a conversa: o que vier depois não vai pro assistente; /voltar religa', function () {
         tgReceive(tgText('/parar'), tgText('oi'));
         expect(assistantInputs())->toBe([])

@@ -149,10 +149,14 @@ class AssistantWorkspace
 
     /**
      * What the user said (or a [Cockpit] notice) → the assistant's terminal.
+     *
+     * @param  array<int, array{kind: string, mime: string, data: string}>  $attachments  imagens em base64 (só no modo chat)
      */
-    public function send(string $text): bool
+    public function send(string $text, array $attachments = []): bool
     {
-        return $this->dispatcher->deliver($this->session(), $text);
+        return $attachments === []
+            ? $this->dispatcher->deliver($this->session(), $text)
+            : $this->dispatcher->deliverPrompt($this->session(), $text, $attachments);
     }
 
     private function writePersona(string $dir): void

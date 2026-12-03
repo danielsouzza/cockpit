@@ -161,6 +161,11 @@ chat: texto até o Enter vira mensagem; Esc interrompe; 1/2/3 respondem
 a permissão pendente). Ao retomar, o histórico vem do `.jsonl` da
 sessão (o SDK não reemite).
 
+`POST /sessions/:id/prompt` `{text, attachments: [{kind: "image", mime,
+data}]}` (data em base64; jpeg, png, gif, webp) manda uma mensagem com
+imagem, inteira, só no modo chat (`ok: false` sem chat aberto). É por
+onde a foto que chega pelo Telegram entra no assistente.
+
 ## Notas de implementação
 
 - `permission_mode` só é aplicado **na criação** do processo (flag
