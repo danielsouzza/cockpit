@@ -194,6 +194,7 @@ export function createBridge({
             const current = session;
             session = null;
             Object.assign(conn, { state: "disconnected", qr: null, me: null, lid: null });
+            decryptFailures = [];
             await current?.logout();
         },
 

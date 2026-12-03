@@ -555,3 +555,14 @@ test("mensagem do próprio celular que não deu pra decifrar: conta no status po
     clockNow.value += 61_000;
     assert.equal(bridge.status().decryptFailures, 0);
 });
+
+test("desconectar zera as falhas de decifrar (eram do aparelho anterior)", async () => {
+    const { bridge, connected } = setup({ saved: { active: true } });
+    const session = await connected();
+    await session.events.onMessages("append", [{ key: { id: "C1", fromMe: true, remoteJid: OWN }, messageStubType: 2 }]);
+    assert.equal(bridge.status().decryptFailures, 1);
+
+    await bridge.logout();
+
+    assert.equal(bridge.status().decryptFailures, 0);
+});
