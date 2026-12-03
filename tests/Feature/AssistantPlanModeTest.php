@@ -1,8 +1,10 @@
 <?php
 
 use App\Domain\Agents\Approvals;
+use App\Domain\Agents\Services\DispatchSessionService;
 use App\Events\ApprovalUpdated;
 use App\Jobs\AdvanceAssistantTask;
+use App\Jobs\ExecuteApprovedPlan;
 use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
 use App\Models\AssistantTask;
@@ -160,6 +162,8 @@ describe('aprovação do plano', function () {
         expect($this->task->fresh()->status)->toBe(AssistantTask::STATUS_APPROVED);
         Queue::assertNotPushed(NotifyAssistant::class);
         Queue::assertPushed(AdvanceAssistantTask::class, fn ($job) => $job->projectId === $this->project->id);
+        // é tarefa do assistente: quem reabre é o AdvanceAssistantTask, não o do plano do próprio terminal
+        Queue::assertNotPushed(ExecuteApprovedPlan::class);
 
         app()->call([new AdvanceAssistantTask($this->project->id), 'handle']);
 
@@ -203,10 +207,56 @@ describe('aprovação do plano', function () {
     });
 });
 
-it('plano que não é de tarefa do assistente continua sendo aprovado direto (allow)', function () {
-    $approval = app(Approvals::class)->create($this->project, 'plan', 'ExitPlanMode', ['tool_input' => ['plan' => '# Meu']]);
+// Plano do próprio terminal (sem tarefa do assistente), aprovado no modal:
+// o Claude Code sai do plano pro modo manual quando o hook libera o
+// ExitPlanMode, então o Cockpit nega com o motivo de aprovado e reabre o
+// terminal no auto no fim do turno, como já faz com as tarefas.
+describe('plano do próprio terminal aprovado no modal', function () {
+    beforeEach(function () {
+        $this->approval = app(Approvals::class)->create($this->project, 'plan', 'ExitPlanMode', ['tool_input' => ['plan' => '# Plano']]);
+        $this->session->update(['status' => AgentSession::STATUS_NEEDS_INPUT]);
+    });
 
-    $this->postJson(route('approvals.answer', $approval), ['decision' => 'allow'])->assertOk();
+    it('aprovar: nega o ExitPlanMode com o motivo de aprovado e, no fim do turno, reabre no auto e manda executar', function () {
+        app(Approvals::class)->answer($this->approval, ['decision' => 'allow']);
 
-    expect($approval->fresh()->hook_output['hookSpecificOutput']['permissionDecision'])->toBe('allow');
+        expect($this->approval->fresh()->hook_output['hookSpecificOutput'])->toBe([
+            'hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => Approvals::PLAN_APPROVED_REASON,
+        ]);
+
+        finishTurn($this);
+        Queue::assertPushed(ExecuteApprovedPlan::class, 1);
+        Queue::pushed(ExecuteApprovedPlan::class)->first()->handle(app(DispatchSessionService::class));
+
+        expect(spawns())->toHaveCount(1)
+            ->and(spawns()[0]['permission_mode'])->toBe('auto')
+            ->and(spawns()[0]['restart'])->toBeTrue()
+            ->and(spawns()[0]['resume_session_id'])->toBe('abc')
+            ->and(typed())->toBe([Approvals::PLAN_EXECUTE_PROMPT]);
+    });
+
+    it('só uma vez: o turno seguinte não reabre de novo', function () {
+        app(Approvals::class)->answer($this->approval, ['decision' => 'allow']);
+
+        finishTurn($this);
+        finishTurn($this);
+
+        Queue::assertPushed(ExecuteApprovedPlan::class, 1);
+    });
+
+    it('rejeitar: segue no modo plano com o comentário, nada reabre', function () {
+        app(Approvals::class)->answer($this->approval, ['decision' => 'deny', 'message' => 'faltou o teste']);
+
+        finishTurn($this);
+
+        Queue::assertNotPushed(ExecuteApprovedPlan::class);
+    });
+
+    it('turno que só continua rodando (sem terminar) ainda não reabre', function () {
+        app(Approvals::class)->answer($this->approval, ['decision' => 'allow']);
+
+        finishTurn($this, 'running');
+
+        Queue::assertNotPushed(ExecuteApprovedPlan::class);
+    });
 });

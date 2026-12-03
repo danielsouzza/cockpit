@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Agents\Approvals;
 use App\Events\ApprovalUpdated;
 use App\Models\AgentSession;
 use App\Models\Approval;
@@ -92,7 +93,7 @@ it('"responder no terminal" solta o hook sem decisão', function () {
     expect(poll($this, $id))->toMatchArray(['status' => 'answered', 'hook_output' => null]);
 });
 
-it('plano: aprovar repete a entrada; rejeitar nega com o comentário', function () {
+it('plano: aprovar nega com o motivo de aprovado; rejeitar nega com o comentário', function () {
     $input = ['plan' => "# Plano\n- passo 1"];
     $ok = hookPost($this, ['kind' => 'plan', 'tool_name' => 'ExitPlanMode', 'payload' => ['tool_input' => $input]])->json('id');
     $no = hookPost($this, ['kind' => 'plan', 'tool_name' => 'ExitPlanMode', 'payload' => ['tool_input' => $input]])->json('id');
@@ -100,7 +101,8 @@ it('plano: aprovar repete a entrada; rejeitar nega com o comentário', function 
     $this->postJson(route('approvals.answer', $ok), ['decision' => 'allow'])->assertOk();
     $this->postJson(route('approvals.answer', $no), ['decision' => 'deny', 'message' => 'faltou o teste'])->assertOk();
 
-    expect(poll($this, $ok)['hook_output']['hookSpecificOutput'])->toBe(['hookEventName' => 'PreToolUse', 'permissionDecision' => 'allow', 'updatedInput' => $input])
+    // aprovado: nega com o motivo e o Cockpit reabre no auto no fim do turno (AssistantPlanModeTest)
+    expect(poll($this, $ok)['hook_output']['hookSpecificOutput'])->toBe(['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => Approvals::PLAN_APPROVED_REASON])
         ->and(poll($this, $no)['hook_output']['hookSpecificOutput'])->toBe(['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => 'faltou o teste']);
 });
 
