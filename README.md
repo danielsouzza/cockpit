@@ -92,7 +92,9 @@ command and open `http://cockpit.localhost`.
   the assistant's notices about your projects (they have their own
   switch). What you type in Cockpit's chat is answered only in Cockpit.
   `/cockpit-stop` ends it, and you can also ask the assistant to turn
-  the conversation or the notices off.
+  the conversation or the notices off. You can also ask it to message
+  someone else ("manda pro João que eu chego às 8"): it looks up your
+  WhatsApp contacts and sends the text as you asked, typing first.
   Only that chat is read: text and voice notes up to 5 minutes. It
   uses an unofficial WhatsApp API (Baileys), so your number may be
   banned. See the "Canal WhatsApp" section in

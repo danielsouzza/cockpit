@@ -77,6 +77,12 @@ export function sessionFactory({ authDir, logger, log = console }) {
                 }
             });
 
+            // Contatos: nomes salvos no celular (sincronização do app) e o
+            // histórico da primeira conexão.
+            sock.ev.on("contacts.upsert", (list) => events.onContacts?.(list));
+            sock.ev.on("contacts.update", (list) => events.onContacts?.(list));
+            sock.ev.on("messaging-history.set", ({ contacts }) => contacts?.length && events.onContacts?.(contacts));
+
             sock.ev.on("messages.upsert", ({ type, messages }) => {
                 events.onMessages(type, messages).catch((e) => log.warn?.(`whatsapp: mensagem não tratada: ${e.message}`));
             });
@@ -89,6 +95,20 @@ export function sessionFactory({ authDir, logger, log = console }) {
                 if (!sock) throw new Error("WhatsApp não conectado.");
                 const sent = await sock.sendMessage(jid, { text });
                 return sent?.key?.id ?? null;
+            },
+            /** Primeira forma do número que existe no WhatsApp, na ordem dada; o jid dele ou null. */
+            async lookup(numbers) {
+                if (!sock) throw new Error("WhatsApp não conectado.");
+                for (const number of numbers) {
+                    const [hit] = (await sock.onWhatsApp(number)) ?? [];
+                    if (hit?.exists) return hit.jid;
+                }
+                return null;
+            },
+            /** Pede de novo a sincronização do app (traz os contatos com os nomes salvos). */
+            async resyncContacts() {
+                if (!sock) return;
+                await sock.resyncAppState(["critical_block", "critical_unblock_low", "regular_high", "regular_low", "regular"], true);
             },
             /** "digitando…" no chat (composing) ou parado (paused). */
             async typing(jid, on) {

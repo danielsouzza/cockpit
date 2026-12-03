@@ -15,6 +15,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { loadToken } from "../token.mjs";
+import { findContacts, sendWhatsApp } from "./whatsappContacts.mjs";
 import { switchWhatsApp } from "./whatsappSwitch.mjs";
 
 const token = loadToken();
@@ -267,6 +268,43 @@ server.registerTool(
     async ({ conversation, notices }) => {
         try {
             return text(await switchWhatsApp(api, { conversation, notices }));
+        } catch (err) {
+            return failure(err);
+        }
+    },
+);
+
+server.registerTool(
+    "whatsapp_contatos",
+    {
+        title: "Procurar contato no WhatsApp",
+        description:
+            "Procura nos contatos do WhatsApp do usuário (os nomes salvos no celular) pelo nome ou por um pedaço do número. Use antes de whatsapp_enviar quando o usuário disser um nome ('manda pro João'). Se vier mais de um, pergunte qual; se não vier nenhum, peça o número.",
+        inputSchema: { busca: z.string().min(1).describe("nome (ou parte) ou pedaço do número") },
+    },
+    async ({ busca }) => {
+        try {
+            return text(await findContacts(api, busca));
+        } catch (err) {
+            return failure(err);
+        }
+    },
+);
+
+server.registerTool(
+    "whatsapp_enviar",
+    {
+        title: "Mandar mensagem no WhatsApp",
+        description:
+            "Manda uma mensagem pelo WhatsApp do usuário para outra pessoa, só quando ele pedir. `para` é o `para:` de whatsapp_contatos ou o número que ele ditou (com DDI e DDD, ex.: +55 93 9117-4309). O texto vai como ele pediu, sem prefixo, com 'digitando…' antes. Nunca invente número; com destinatário ou texto em dúvida, pergunte antes. Confirme ao usuário pra quem foi.",
+        inputSchema: {
+            para: z.string().min(1).describe("jid do contato (de whatsapp_contatos) ou número com DDI e DDD"),
+            texto: z.string().min(1).describe("a mensagem, como o usuário pediu"),
+        },
+    },
+    async ({ para, texto }) => {
+        try {
+            return text(await sendWhatsApp(api, { to: para, text: texto }));
         } catch (err) {
             return failure(err);
         }

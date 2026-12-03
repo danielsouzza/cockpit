@@ -6,12 +6,14 @@ import path from "node:path";
 import pino from "pino";
 import QRCode from "qrcode";
 import { createBridge } from "./bridge.mjs";
+import { createContacts } from "./contacts.mjs";
 import { createServer } from "./server.mjs";
 import { sessionFactory } from "./session.mjs";
 
 const dataDir = process.env.COCKPIT_WHATSAPP_DIR ?? path.join(homedir(), ".cockpit", "whatsapp");
 const authDir = path.join(dataDir, "auth");
 const stateFile = path.join(dataDir, "state.json");
+const contactsFile = path.join(dataDir, "contacts.json");
 const cockpitUrl = (process.env.COCKPIT_URL ?? "http://app").replace(/\/$/, "");
 const prefix = process.env.COCKPIT_WHATSAPP_PREFIX || "*Cockpit:*";
 const port = Number(process.env.PORT ?? 8093);
@@ -62,11 +64,28 @@ async function deliverAudio(ogg) {
     return json.text;
 }
 
+/** Contatos sincronizados pelo WhatsApp, guardados entre restarts. */
+const contacts = createContacts({
+    load() {
+        try {
+            return JSON.parse(fs.readFileSync(contactsFile, "utf8"));
+        } catch {
+            return [];
+        }
+    },
+    save(list) {
+        const tmp = `${contactsFile}.${process.pid}`;
+        fs.writeFileSync(tmp, JSON.stringify(list));
+        fs.renameSync(tmp, contactsFile);
+    },
+});
+
 const bridge = createBridge({
     openSession: sessionFactory({ authDir, logger: pino({ level: process.env.LOG_LEVEL ?? "warn" }) }),
     store,
     forward,
     deliverAudio,
+    contacts,
     prefix,
 });
 

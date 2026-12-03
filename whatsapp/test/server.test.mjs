@@ -11,6 +11,8 @@ const bridge = {
     setActive: async (on) => calls.push(["active", on]),
     reply: async (text, kind) => (calls.push(["reply", text, kind]), { sent: true }),
     setNotices: async (on) => calls.push(["notices", on]),
+    contacts: (q) => (calls.push(["contacts", q]), [{ name: "José", number: "559391174309", jid: "559391174309@s.whatsapp.net" }]),
+    sendTo: async (to, text) => (calls.push(["send", to, text]), { sent: true, jid: "559391174309@s.whatsapp.net" }),
 };
 
 let base;
@@ -63,4 +65,17 @@ test("pedido inválido: 422 sem chamar o bridge; rota desconhecida: 404", async 
     assert.equal((await call("/reply", { method: "POST", body: { text: "x", kind: "spam" } })).status, 422);
     assert.equal((await call("/nada")).status, 404);
     assert.deepEqual(calls, []);
+});
+
+test("contatos e envio pra outra pessoa", async () => {
+    calls.length = 0;
+    const found = await call("/contacts?q=jos%C3%A9");
+    assert.deepEqual(await found.json(), { contacts: [{ name: "José", number: "559391174309", jid: "559391174309@s.whatsapp.net" }] });
+
+    const sent = await call("/send", { method: "POST", body: { to: "+55 93 9117-4309", text: "oi" } });
+    assert.deepEqual(await sent.json(), { sent: true, jid: "559391174309@s.whatsapp.net" });
+
+    assert.equal((await call("/send", { method: "POST", body: { to: "", text: "oi" } })).status, 422);
+    assert.equal((await call("/send", { method: "POST", body: { to: "+55 93 9117-4309" } })).status, 422);
+    assert.deepEqual(calls, [["contacts", "josé"], ["send", "+55 93 9117-4309", "oi"]]);
 });

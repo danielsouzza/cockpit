@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\AssistantAudioController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\AssistantInboundController;
 use App\Http\Controllers\Api\AssistantPowersController;
+use App\Http\Controllers\Api\AssistantWhatsAppContactsController;
 use App\Http\Controllers\Api\AssistantWhatsAppSwitchController;
 use App\Http\Controllers\Api\ProjectSetupController;
 use Illuminate\Support\Facades\Route;
@@ -64,4 +65,7 @@ Route::middleware('cockpit.hook')->group(function () {
     Route::post('/assistant/inbound-audio', AssistantAudioController::class);
     // O assistente liga/desliga o canal quando o usuário pede (MCP projects).
     Route::post('/assistant/whatsapp', AssistantWhatsAppSwitchController::class);
+    // Contatos e mensagem pra outra pessoa, quando o usuário pede (MCP projects).
+    Route::get('/assistant/whatsapp/contacts', [AssistantWhatsAppContactsController::class, 'index']);
+    Route::post('/assistant/whatsapp/send', [AssistantWhatsAppContactsController::class, 'send']);
 });

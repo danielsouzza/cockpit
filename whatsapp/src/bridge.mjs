@@ -1,6 +1,7 @@
 // Entre a sessão do WhatsApp (session.mjs) e o Cockpit (server.mjs):
 // guarda se a conversa está ligada, repassa o que a pessoa escreve e
 // manda as respostas do assistente pro próprio número, com o prefixo.
+import { phoneCandidates } from "./contacts.mjs";
 import { bareJid, decide } from "./selfChat.mjs";
 
 const SENT_IDS_LIMIT = 200;
@@ -36,6 +37,7 @@ export function createBridge({
     prefix,
     delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     random = Math.random,
+    contacts = null,
     log = console,
 }) {
     let session = null;
@@ -50,8 +52,17 @@ export function createBridge({
     let queue = Promise.resolve();
 
     const events = {
+        /** Contatos sincronizados pelo WhatsApp (nomes salvos no celular). */
+        onContacts(list) {
+            contacts?.upsert(list);
+        },
         onState(patch) {
             Object.assign(conn, { qr: null }, patch);
+            // Sem contatos guardados (login novo, ou antes deste recurso): pede
+            // ao WhatsApp a sincronização, que traz os nomes salvos no celular.
+            if (conn.state === "connected" && contacts && contacts.count() === 0) {
+                Promise.resolve(session?.resyncContacts?.()).catch((e) => log.warn?.(`whatsapp: contatos não sincronizados: ${e.message}`));
+            }
             if (conn.state !== "connected") Object.assign(conn, { me: null, lid: null });
             if (conn.state === "disconnected") session = null;
         },
@@ -105,15 +116,20 @@ export function createBridge({
      * cair no meio); nunca rejeita.
      */
     function say(text) {
-        const job = queue.then(() => deliver(`${prefix} ${text}`));
+        return enqueue(null, `${prefix} ${text}`);
+    }
+
+    /** `to` null = o próprio número (as mensagens do assistente). */
+    function enqueue(to, body) {
+        const job = queue.then(() => deliver(to, body));
         queue = job;
         return job;
     }
 
-    async function deliver(body) {
+    async function deliver(to, body) {
         if (!online()) return false;
         const current = session;
-        const jid = bareJid(conn.me);
+        const jid = to ?? bareJid(conn.me);
         try {
             await presence(current, jid, true);
             await delay(typingDelay(body, random));
@@ -184,6 +200,34 @@ export function createBridge({
                 void say(takeHeard() + text);
             }
             return { sent: true };
+        },
+
+        /** Contatos salvos, pelo nome ou pedaço do número. */
+        contacts: (query) => contacts?.search(query) ?? [],
+
+        /**
+         * Mensagem pra outra pessoa, quando o usuário pede ao assistente: o
+         * texto como está (sem o prefixo), com "digitando…" no chat dela, na
+         * mesma fila. `to`: jid de um contato ou número ditado.
+         */
+        async sendTo(to, text) {
+            const body = String(text ?? "").trim();
+            if (!online()) return { sent: false, error: "WhatsApp não conectado." };
+            if (body === "") return { sent: false, error: "Texto vazio." };
+
+            let jid = String(to ?? "").includes("@") ? String(to) : null;
+            if (!jid) {
+                const candidates = phoneCandidates(to);
+                if (candidates.length === 0) return { sent: false, error: `Número inválido: ${to}.` };
+                jid = await session.lookup(candidates);
+                if (!jid) return { sent: false, error: `Esse número não está no WhatsApp: ${to}.` };
+            }
+
+            const sent = await enqueue(jid, body);
+            if (!sent) return { sent: false, error: "Não consegui enviar (o WhatsApp caiu no meio?)." };
+            const number = jid.split("@")[0];
+            const name = (contacts?.search(number) ?? []).find((c) => c.jid === jid)?.name ?? null;
+            return { sent: true, jid, number, name };
         },
 
         /** Quando a fila de mensagens esvaziar (testes). */
