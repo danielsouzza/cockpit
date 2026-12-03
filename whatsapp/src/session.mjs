@@ -17,6 +17,7 @@ export function sessionFactory({ authDir, logger, log = console }) {
 
     return function openSession(events) {
         let sock = null;
+        let keys = null;
         let closed = false;
         let qrCount = 0;
         let retries = 0;
@@ -37,6 +38,7 @@ export function sessionFactory({ authDir, logger, log = console }) {
 
         async function start() {
             const { state, saveCreds } = await useMultiFileAuthState(authDir);
+            keys = state.keys;
             const { version } = await fetchLatestBaileysVersion().catch(() => ({}));
             if (closed) return;
 
@@ -105,10 +107,16 @@ export function sessionFactory({ authDir, logger, log = console }) {
                 }
                 return null;
             },
-            /** Pede de novo a sincronização do app (traz os contatos com os nomes salvos). */
+            /**
+             * Pede o retrato completo da sincronização do app, que traz todos os
+             * contatos com os nomes salvos. Sem zerar a versão guardada, o
+             * WhatsApp manda só as mudanças desde a última vez (nenhum contato).
+             */
             async resyncContacts() {
-                if (!sock) return;
-                await sock.resyncAppState(["critical_block", "critical_unblock_low", "regular_high", "regular_low", "regular"], true);
+                if (!sock || !keys) return;
+                const collections = ["critical_block", "critical_unblock_low", "regular_high", "regular_low", "regular"];
+                await keys.set({ "app-state-sync-version": Object.fromEntries(collections.map((name) => [name, null])) });
+                await sock.resyncAppState(collections, true);
             },
             /** "digitando…" no chat (composing) ou parado (paused). */
             async typing(jid, on) {
