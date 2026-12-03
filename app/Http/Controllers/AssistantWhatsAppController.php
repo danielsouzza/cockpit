@@ -39,6 +39,15 @@ class AssistantWhatsAppController extends Controller
         return $this->send('conversation', ['active' => $request->input('active')]);
     }
 
+    public function notices(Request $request): JsonResponse
+    {
+        if (! is_bool($request->input('on'))) {
+            return response()->json(['message' => 'on deve ser true ou false.'], 422);
+        }
+
+        return $this->send('notices', ['on' => $request->input('on')]);
+    }
+
     /**
      * @param  array<string, mixed>  $body
      */

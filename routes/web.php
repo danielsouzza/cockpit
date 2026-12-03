@@ -89,6 +89,7 @@ Route::get('/assistant/whatsapp', [AssistantWhatsAppController::class, 'status']
 Route::post('/assistant/whatsapp/connect', [AssistantWhatsAppController::class, 'connect'])->name('assistant.whatsapp.connect');
 Route::post('/assistant/whatsapp/logout', [AssistantWhatsAppController::class, 'logout'])->name('assistant.whatsapp.logout');
 Route::post('/assistant/whatsapp/conversation', [AssistantWhatsAppController::class, 'conversation'])->name('assistant.whatsapp.conversation');
+Route::post('/assistant/whatsapp/notices', [AssistantWhatsAppController::class, 'notices'])->name('assistant.whatsapp.notices');
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');

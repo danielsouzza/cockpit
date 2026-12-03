@@ -6,8 +6,9 @@ use App\Events\AssistantReplied;
 use Illuminate\Contracts\Queue\ShouldQueue;
 
 /**
- * Resposta do assistente → WhatsApp. Em fila: o hook que trouxe a
- * resposta precisa responder rápido, e o bridge pode estar fora do ar.
+ * Resposta do assistente → WhatsApp, só a do que veio de lá e a dos avisos
+ * dos projetos (WhatsAppTurn). Em fila: o hook que trouxe a resposta
+ * precisa responder rápido, e o bridge pode estar fora do ar.
  */
 class ForwardReplyToWhatsApp implements ShouldQueue
 {
@@ -17,6 +18,10 @@ class ForwardReplyToWhatsApp implements ShouldQueue
 
     public function handle(AssistantReplied $event): void
     {
-        $this->bridge->reply($event->text);
+        $kind = WhatsAppTurn::kind($event->prompt);
+
+        if ($kind !== null) {
+            $this->bridge->reply($event->text, $kind);
+        }
     }
 }

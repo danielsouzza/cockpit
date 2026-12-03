@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\WhatsApp\WhatsAppTurn;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,8 +19,6 @@ use Throwable;
 class AssistantAudioController extends Controller
 {
     public const MAX_BYTES = 5 * 1024 * 1024;
-
-    public const MARK = '(áudio do WhatsApp, transcrito) ';
 
     public function __invoke(Request $request, AssistantWorkspace $assistant): JsonResponse
     {
@@ -50,7 +49,8 @@ class AssistantAudioController extends Controller
         }
 
         if ($response->failed()) {
-            return response()->json(['message' => $response->json('message') ?? 'Não consegui transcrever o áudio.'], 502);
+            return response()->json(['message' => $response->json('message')
+                ?? "O agent-runner não transcreveu (HTTP {$response->status()}). Se ele é de uma versão antiga, reinicie: docker compose up -d --renew-anon-volumes agent-runner."], 502);
         }
 
         $text = trim((string) $response->json('text'));
@@ -59,7 +59,7 @@ class AssistantAudioController extends Controller
             return response()->json(['message' => 'Não entendi o áudio.'], 422);
         }
 
-        if (! $assistant->send(self::MARK.$text)) {
+        if (! $assistant->send(WhatsAppTurn::AUDIO.$text)) {
             return response()->json(['message' => 'Não consegui falar com o assistente (agent-runner fora do ar?).'], 502);
         }
 

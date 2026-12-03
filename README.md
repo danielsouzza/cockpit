@@ -89,7 +89,10 @@ command and open `http://cockpit.localhost`.
   notes are transcribed by Claude's own speech recognition (the same as
   dictation), and the reply starts with `Ouvi: "…"`, the exact
   transcript. Replies come back prefixed with `*Cockpit:*`, along with
-  the assistant's notices about your projects. `/cockpit-stop` ends it.
+  the assistant's notices about your projects (they have their own
+  switch). What you type in Cockpit's chat is answered only in Cockpit.
+  `/cockpit-stop` ends it, and you can also ask the assistant to turn
+  the conversation or the notices off.
   Only that chat is read: text and voice notes up to 5 minutes. It
   uses an unofficial WhatsApp API (Baileys), so your number may be
   banned. See the "Canal WhatsApp" section in
