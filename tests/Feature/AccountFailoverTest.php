@@ -1,6 +1,8 @@
 <?php
 
+use App\Domain\Agents\Accounts\AccountFailover;
 use App\Domain\Agents\Accounts\UsageLimit;
+use App\Jobs\HandleUsageLimit;
 use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
 use App\Models\ClaudeAccount;
@@ -73,13 +75,18 @@ it('pula conta no limite e conta sem login; sem nenhuma livre não troca', funct
     Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/spawn'));
 });
 
-it('assistente nunca troca de conta', function () {
+it('assistente também troca de conta e continua o que estava respondendo, sem avisar a si mesmo', function () {
+    Queue::fake();
     Setting::put('claude.auto_switch', true);
     $this->project->update(['kind' => Project::KIND_ASSISTANT]);
 
     reportLimit()->assertOk();
+    (new HandleUsageLimit($this->session, LIMIT_MSG))->handle(app(AccountFailover::class));
 
-    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/spawn'));
+    expect($this->project->fresh()->claude_account_id)->toBe($this->pessoal->id);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), "/sessions/{$this->session->id}/spawn")
+        && $r['account'] === 'pessoal' && $r['initial_prompt'] === 'continue');
+    Queue::assertNotPushed(NotifyAssistant::class);
 });
 
 it('liga e desliga a troca automática em Configurações', function () {

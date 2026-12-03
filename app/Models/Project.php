@@ -86,8 +86,10 @@ class Project extends Model
     /** Conta com que o `claude` deste projeto sobe: a fixa, senão a principal. */
     public function claudeAccount(): ClaudeAccount
     {
+        // O assistente usa a principal; só tem conta própria quando a troca
+        // automática o tirou de uma conta que bateu no limite.
         if ($this->isAssistant()) {
-            return ClaudeAccount::primary();
+            return $this->fixedClaudeAccount ?? ClaudeAccount::primary();
         }
 
         // Instância (worktree) sem conta própria herda a do projeto principal.

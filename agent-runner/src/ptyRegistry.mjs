@@ -1,4 +1,5 @@
 import pty from "node-pty";
+import { claudeProjectDir } from "./claudePaths.mjs";
 import { confirmLimit, looksLikeLimit } from "./usageLimit.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -78,7 +79,8 @@ export function getSession(agentSessionId) {
 
 /**
  * Claude Code stores each session's transcript at
- * ~/.claude/projects/<cwd with slashes turned into dashes>/<session-id>.jsonl.
+ * ~/.claude/projects/<cwd with every non-alphanumeric turned into a dash>/<session-id>.jsonl
+ * (claudePaths.mjs).
  * `--resume` on an id with no transcript there hard-fails ("No
  * conversation found...") and the CLI just exits — which without this
  * check turns into an infinite "Reconectar" loop, since the session ID
@@ -88,8 +90,7 @@ export function getSession(agentSessionId) {
  * holding a claude_session_id Claude Code itself has no record of.
  */
 function resumeTargetExists(projectPath, sessionId) {
-    const encodedPath = projectPath.replaceAll("/", "-");
-    const transcriptPath = path.join(os.homedir(), ".claude", "projects", encodedPath, `${sessionId}.jsonl`);
+    const transcriptPath = path.join(claudeProjectDir(projectPath), `${sessionId}.jsonl`);
 
     return fs.existsSync(transcriptPath);
 }

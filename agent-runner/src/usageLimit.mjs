@@ -9,8 +9,8 @@
  * a conversa, inclusive avisos de limite antigos.
  */
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { claudeProjectDir } from "./claudePaths.mjs";
 
 const HINT = /hit your[^\n]{0,40}limit|usage limit reached/i;
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g;
@@ -26,7 +26,7 @@ export function looksLikeLimit(text) {
  * @returns {{ uuid: string, message: string } | null}
  */
 export function confirmLimit(projectPath, since) {
-    const dir = path.join(os.homedir(), ".claude", "projects", projectPath.replaceAll("/", "-"));
+    const dir = claudeProjectDir(projectPath);
 
     let newest = null;
     try {

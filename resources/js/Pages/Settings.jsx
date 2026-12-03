@@ -162,7 +162,7 @@ function ClaudeAccountsSection() {
         <section className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
                 <h2 className="card-title" style={{ margin: 0 }}>Contas do Claude</h2>
-                <p className="muted" style={{ margin: '4px 0 0', fontSize: '13px' }}>A principal é usada pelo assistente e pelos projetos sem conta própria.</p>
+                <p className="muted" style={{ margin: '4px 0 0', fontSize: '13px' }}>A principal é usada pelo assistente e pelos projetos sem conta própria. Com a troca automática, quem bate no limite (o assistente também) passa sozinho para outra conta livre.</p>
             </div>
 
             {accounts === null ? (
