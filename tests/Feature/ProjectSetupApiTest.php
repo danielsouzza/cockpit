@@ -96,7 +96,7 @@ it('sessão já viva recebe o prompt digitado', function () {
 
     app(SetupSession::class)->start($this->project);
 
-    Http::assertSent(fn ($request) => str_ends_with($request->url(), '/input') && str_contains($request['data'], 'MCP cockpit'));
+    expect(collect(sentTexts())->contains(fn ($t) => str_contains($t, 'MCP cockpit')))->toBeTrue();
 });
 
 it('prompt de criação leva descrição, serviços escolhidos e GitHub', function () {

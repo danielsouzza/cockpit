@@ -4,6 +4,7 @@ namespace App\Domain\Assistant\WhatsApp;
 
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -60,7 +61,13 @@ class WhatsAppBridge
      */
     public function reply(string $text, string $kind): void
     {
-        $this->command('reply', ['text' => $text, 'kind' => $kind]);
+        // Uma segunda tentativa (o bridge reiniciando); sem ela e sem registro,
+        // a resposta sumia sem rastro.
+        if ($this->command('reply', ['text' => $text, 'kind' => $kind]) || $this->command('reply', ['text' => $text, 'kind' => $kind])) {
+            return;
+        }
+
+        Log::warning('WhatsApp: resposta não entregue ao bridge.', ['kind' => $kind, 'chars' => mb_strlen($text)]);
     }
 
     /**

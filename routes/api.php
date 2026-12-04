@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AgentEventController;
 use App\Http\Controllers\Api\AgentSessionExitController;
+use App\Http\Controllers\Api\AgentSessionInterruptedController;
 use App\Http\Controllers\Api\AgentSessionLimitController;
 use App\Http\Controllers\Api\AgentSessionUsageController;
 use App\Http\Controllers\Api\AndroidDeviceController;
@@ -23,6 +24,7 @@ Route::middleware('cockpit.hook')->group(function () {
     Route::post('/agent-sessions/{agentSession}/exited', AgentSessionExitController::class);
     Route::post('/agent-sessions/{agentSession}/limit', AgentSessionLimitController::class);
     Route::post('/agent-sessions/{agentSession}/usage', AgentSessionUsageController::class);
+    Route::post('/agent-sessions/{agentSession}/interrupted', AgentSessionInterruptedController::class);
 
     // Pedidos que esperam o usuário no modal (hook bloqueante — cockpit-hook.php).
     Route::post('/approvals', [ApprovalController::class, 'store']);

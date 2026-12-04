@@ -99,8 +99,7 @@ function tgAssistantStop(string $lastMessage, string $prompt): void
 
 function assistantInputs(): array
 {
-    return Http::recorded(fn (Request $r) => str_ends_with($r->url(), '/input') && $r['data'] !== "\r")
-        ->map(fn ($pair) => $pair[0]['data'])->values()->all();
+    return sentTexts();
 }
 
 describe('conectar o bot', function () {
@@ -173,6 +172,14 @@ describe('mensagem que chega do Telegram', function () {
             ->and(tgCalls('sendChatAction')[0])->toBe(['chat_id' => TG_CHAT, 'action' => 'typing']);
     });
 
+    it('"digitando…" recusado pelo Telegram (limite, rede) não perde a mensagem', function () {
+        $this->telegram['sendChatAction'] = fn () => Http::response(['ok' => false, 'description' => 'Too Many Requests'], 429);
+
+        tgReceive(tgText('como está o Navegante?'));
+
+        expect(assistantInputs())->toBe(['(Telegram) como está o Navegante?']);
+    });
+
     it('nota de voz: baixa, transcreve e entra com a marca de áudio, sem eco do que ouviu', function () {
         $this->runner = fn (Request $r) => str_contains($r->url(), '/transcribe')
             ? Http::response(['text' => ' abre o terminal '])
@@ -200,7 +207,7 @@ describe('mensagem que chega do Telegram', function () {
         Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/prompt"
             && $r['text'] === '(Telegram) que erro é esse?'
             && $r['attachments'] === [['kind' => 'image', 'mime' => 'image/jpeg', 'data' => base64_encode('OggS-voz')]]);
-        expect(assistantInputs())->toBe([]);
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/input'));
     });
 
     it('imagem mandada como arquivo, sem legenda: vai com o tipo dela', function () {

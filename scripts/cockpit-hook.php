@@ -407,6 +407,13 @@ function lastAssistantMessageFromTranscript(?string $path): ?string
     foreach (array_reverse(explode("\n", $tail)) as $line) {
         $entry = json_decode($line, true);
 
+        // Chegou no prompt deste turno sem achar texto: o turno não teve
+        // resposta em texto (só ferramenta). Seguir voltando pegaria a
+        // resposta do turno anterior, e ela iria de novo pro canal.
+        if (isTurnPrompt($entry)) {
+            return null;
+        }
+
         if (($entry['type'] ?? null) !== 'assistant') {
             continue;
         }
@@ -425,6 +432,20 @@ function lastAssistantMessageFromTranscript(?string $path): ?string
     }
 
     return null;
+}
+
+/** Mensagem do usuário que abriu um turno (não resultado de ferramenta nem meta). */
+function isTurnPrompt(?array $entry): bool
+{
+    if (($entry['type'] ?? null) !== 'user' || ($entry['isMeta'] ?? false) || ($entry['isSidechain'] ?? false)) {
+        return false;
+    }
+
+    $content = $entry['message']['content'] ?? null;
+
+    return is_string($content)
+        ? trim($content) !== ''
+        : array_filter((array) $content, fn ($block) => ($block['type'] ?? null) === 'text') !== [];
 }
 
 function gitChangedFiles(string $cwd): array

@@ -142,3 +142,36 @@ it('sem transcript, sem tamanho', function () {
 
     expect($body)->not->toHaveKey('context_tokens');
 });
+
+it('turno sem texto (só ferramenta) não pega a resposta do turno anterior', function () {
+    $transcript = $this->dir.'/t.jsonl';
+    file_put_contents($transcript, implode("\n", [
+        json_encode(['type' => 'user', 'message' => ['content' => '(Telegram) como está o Navegante?']]),
+        json_encode(['type' => 'assistant', 'message' => ['content' => [['type' => 'text', 'text' => 'Passou nos testes.']]]]),
+        json_encode(['type' => 'user', 'message' => ['content' => [['type' => 'text', 'text' => '(Telegram) desliga os avisos']]]]),
+        json_encode(['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'name' => 'mcp__projects__canal']]]]),
+        json_encode(['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'content' => 'ok']]]]),
+        json_encode(['type' => 'user', 'isMeta' => true, 'message' => ['content' => 'lembrete do sistema']]),
+        '',
+    ]));
+
+    $body = ($this->run)(['hook_event_name' => 'Stop', 'transcript_path' => $transcript]);
+
+    expect($body)->not->toHaveKey('last_message');
+});
+
+it('resultado de ferramenta no meio do turno não corta a busca', function () {
+    $transcript = $this->dir.'/t.jsonl';
+    file_put_contents($transcript, implode("\n", [
+        json_encode(['type' => 'user', 'message' => ['content' => 'oi']]),
+        json_encode(['type' => 'assistant', 'message' => ['content' => [['type' => 'text', 'text' => 'Olhei o terminal.']]]]),
+        json_encode(['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'content' => 'tela']]]]),
+        json_encode(['type' => 'user', 'isSidechain' => true, 'message' => ['content' => 'subagente']]),
+        json_encode(['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'name' => 'Read']]]]),
+        '',
+    ]));
+
+    $body = ($this->run)(['hook_event_name' => 'Stop', 'transcript_path' => $transcript]);
+
+    expect($body['last_message'])->toBe('Olhei o terminal.');
+});

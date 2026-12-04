@@ -76,16 +76,27 @@ class Approvals
         $approvesTask = $planTask !== null && ($answer['decision'] ?? 'allow') === 'allow';
         $approvesOwnPlan = $approval->kind === 'plan' && $planTask === null && ($answer['decision'] ?? 'allow') === 'allow';
 
-        $approval->update([
+        $output = match (true) {
+            ($answer['decision'] ?? null) === 'terminal' => null,
+            $approvesTask => ['hookSpecificOutput' => ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => AssistantTasks::APPROVED_REASON]],
+            $approvesOwnPlan => ['hookSpecificOutput' => ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => self::PLAN_APPROVED_REASON]],
+            default => $this->hookOutput($approval, $answer),
+        };
+
+        // Só grava se ainda estiver pendente: o modal, o Telegram e o
+        // assistente podem responder ao mesmo tempo, e o hook pode ter
+        // desistido (vencido) — vale o primeiro.
+        $answered = Approval::query()->whereKey($approval->id)->pending()->update([
             'status' => Approval::ANSWERED,
-            'hook_output' => match (true) {
-                ($answer['decision'] ?? null) === 'terminal' => null,
-                $approvesTask => ['hookSpecificOutput' => ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => AssistantTasks::APPROVED_REASON]],
-                $approvesOwnPlan => ['hookSpecificOutput' => ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => self::PLAN_APPROVED_REASON]],
-                default => $this->hookOutput($approval, $answer),
-            },
+            'hook_output' => json_encode($output),
             'answered_at' => now(),
         ]);
+
+        if ($answered === 0) {
+            throw new RuntimeException('Esse pedido já foi resolvido.');
+        }
+
+        $approval->refresh();
 
         if ($approvesTask) {
             $planTask->update(['status' => AssistantTask::STATUS_APPROVED]);
@@ -190,17 +201,19 @@ class Approvals
                     ])
                     : ['behavior' => 'deny', 'message' => $message !== '' ? $message : 'O usuário negou pelo Cockpit.'],
             ]],
-            'question' => ['hookSpecificOutput' => [
-                'hookEventName' => 'PreToolUse',
-                'permissionDecision' => 'allow',
-                'updatedInput' => [
-                    ...$toolInput,
-                    'answers' => array_map(fn ($a) => is_array($a) ? implode(', ', $a) : (string) $a, $answer['answers'] ?? []),
-                ],
-            ]],
+            'question' => ['hookSpecificOutput' => ! $allow
+                ? ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => $message !== '' ? $message : 'O usuário não quis responder.']
+                : [
+                    'hookEventName' => 'PreToolUse',
+                    'permissionDecision' => 'allow',
+                    'updatedInput' => [
+                        ...$toolInput,
+                        'answers' => array_map(fn ($a) => is_array($a) ? implode(', ', $a) : (string) $a, $answer['answers'] ?? []),
+                    ],
+                ]],
             'plan' => ['hookSpecificOutput' => $allow
-                ? ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'allow', 'updatedInput' => $toolInput]
-                : ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => $message !== '' ? $message : 'O usuário rejeitou o plano pelo Cockpit.']],
+                    ? ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'allow', 'updatedInput' => $toolInput]
+                    : ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => $message !== '' ? $message : 'O usuário rejeitou o plano pelo Cockpit.']],
         };
     }
 }

@@ -146,15 +146,16 @@ class AssistantWorkspace
     }
 
     /**
-     * Esc no `claude` do assistente: encerra o turno em andamento. O hook
-     * Stop não roda quando o usuário interrompe, então o status sai de
-     * "running" aqui mesmo. false = não havia terminal pra receber.
+     * Encerra o turno em andamento do assistente (no chat, a interrupção do
+     * SDK; um Esc no buffer de texto não interrompia nada e grudava na
+     * próxima mensagem). O hook Stop não roda quando o turno é interrompido,
+     * então o status sai de "running" aqui mesmo. false = sem processo.
      */
     public function interrupt(): bool
     {
         $session = $this->session();
 
-        if (! $this->dispatcher->press($session, "\e")) {
+        if (! $this->dispatcher->interrupt($session)) {
             return false;
         }
 
