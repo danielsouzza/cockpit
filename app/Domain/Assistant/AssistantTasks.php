@@ -37,7 +37,42 @@ class AssistantTasks
     /** Motivo que o hook devolve ao aprovar o plano de uma tarefa. */
     public const APPROVED_REASON = 'Plano aprovado pelo usuário no Cockpit. O Cockpit vai reabrir você no modo auto pra executar: encerre este turno agora, sem fazer mais nada e sem escrever a marca de concluída.';
 
+    /** Status de tarefa aberta (o que `tarefas_abertas` lista e se pode fechar). */
+    public const OPEN = [
+        AssistantTask::STATUS_PENDING,
+        AssistantTask::STATUS_QUEUED,
+        AssistantTask::STATUS_PLANNING,
+        AssistantTask::STATUS_APPROVED,
+        AssistantTask::STATUS_EXECUTING,
+    ];
+
     public function __construct(private readonly DispatchSessionService $dispatcher) {}
+
+    /**
+     * Fecha uma tarefa que o usuário não quer mais. Só no Cockpit: o
+     * projeto não é interrompido. Plano fechado pode ser o que segurava a
+     * fila daquele projeto: a próxima começa. false = já estava fechada.
+     */
+    public function close(AssistantTask $task): bool
+    {
+        if (! in_array($task->status, self::OPEN, true)) {
+            return false;
+        }
+
+        $task->update(['status' => AssistantTask::STATUS_CANCELLED, 'finished_at' => now()]);
+
+        // A fila de planos anda já, se o projeto estiver parado. No meio de
+        // um turno, a próxima abriria reiniciando o terminal e cortando o
+        // trabalho: anda no fim do turno (IngestAgentEventService).
+        $session = $task->project?->agentSessions()->latest('id')->first();
+        $busy = in_array($session?->status, [AgentSession::STATUS_RUNNING, AgentSession::STATUS_NEEDS_INPUT], true);
+
+        if ($task->mode === AssistantTask::MODE_PLAN && $task->project && ! $busy) {
+            $this->advance($task->project);
+        }
+
+        return true;
+    }
 
     public function create(Project $project, string $instruction, ?string $nextStep, ?string $mode = null, string $status = AssistantTask::STATUS_PENDING): AssistantTask
     {

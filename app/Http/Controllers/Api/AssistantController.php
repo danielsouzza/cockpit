@@ -152,6 +152,41 @@ class AssistantController extends Controller
         return response()->json(['ok' => true, 'queued' => $wait, 'mode' => 'plan', 'task' => $task->id]);
     }
 
+    /** Tarefas abertas que o assistente mandou (`?project=` filtra), da mais antiga pra mais nova. */
+    public function openTasks(Request $request): JsonResponse
+    {
+        $tasks = AssistantTask::query()
+            ->whereIn('status', AssistantTasks::OPEN)
+            ->when($request->query('project'), fn ($q, $project) => $q->where('project_id', (int) $project))
+            ->with('project:id,name')
+            ->oldest('id')
+            ->get();
+
+        return response()->json(['tasks' => $tasks->map(fn (AssistantTask $task) => [
+            'id' => $task->id,
+            'project' => $task->project?->name,
+            'status' => $task->status,
+            'mode' => $task->mode,
+            'created_at' => $task->created_at,
+            'instruction' => Str::limit($task->instruction, 197),
+        ])->values()]);
+    }
+
+    /** Fecha as tarefas que o usuário mandou fechar (ver AssistantTasks::close). */
+    public function closeTasks(Request $request): JsonResponse
+    {
+        $ids = $request->validate(['ids' => ['required', 'array', 'max:100'], 'ids.*' => ['integer']])['ids'];
+        $found = AssistantTask::query()->with('project')->whereIn('id', $ids)->get()->keyBy('id');
+        $result = ['closed' => [], 'already' => [], 'missing' => []];
+
+        foreach (array_values(array_unique(array_map('intval', $ids))) as $id) {
+            $task = $found->get($id);
+            $result[$task === null ? 'missing' : ($this->tasks->close($task) ? 'closed' : 'already')][] = $id;
+        }
+
+        return response()->json($result);
+    }
+
     /**
      * Uma tarefa e a resposta dela, em partes de AssistantTasks::PART
      * caracteres (`?offset=`): documentação longa não cabe numa saída só.
