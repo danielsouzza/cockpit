@@ -152,6 +152,33 @@ modo, modelo, esforço, thinking e modo rápido, direto no chat da sessão;
 mortos sem mandar o usuário abrir nada. Quando um projeto bate no limite
 de uso, recebe um aviso `[Cockpit]` (AccountFailover).
 
+## Conta e modelo do assistente
+
+- **Conta:** calculada sempre (`ClaudeAccounts::forAssistant`), nunca fixa.
+  É a principal; se ela estiver no limite (com a troca automática ligada),
+  a primeira conta logada e livre. Trocar a principal leva o assistente
+  junto (e os projetos sem conta fixa): ocioso reabre na hora, no meio de
+  uma resposta reabre quando o turno acaba (`restart_pending`).
+- **Limite sem conta livre:** a sessão fica esperando (`limited_at`), o
+  assistente avisa pelo canal de onde veio a mensagem quando volta, e
+  voltam sozinhos, continuando, quando uma conta libera: o horário
+  passa (`cockpit:resume-limited`, a cada minuto) ou o usuário usa
+  "Liberar" em Configurações → Contas do Claude (limite resetado, créditos).
+  O assistente volta sempre. Projeto parado há mais de
+  `cockpit.resume_auto_within` (60 min) não volta sozinho: o cache já
+  venceu, a volta regravaria a conversa inteira (em 03/12, um "continue"
+  automático regravou 813 mil tokens) e seguiria um trabalho talvez
+  abandonado. O assistente pergunta ao usuário, uma vez; um prompt novo
+  (`UserPromptSubmit`) tira a sessão da espera.
+- **Modelo:** Configurações → Assistente (`AssistantModel`). A lista vem do
+  próprio Claude Code (o `init.models` do chat do assistente, `GET
+  /sessions/:id/models` no runner), com a versão de hoje ("Sonnet 5.5",
+  "Fable 5.2"), e fica guardada pra quando ele estiver fechado. Guarda-se a
+  família: ela acompanha a versão mais nova quando o Claude Code do
+  container é atualizado, e família nova aparece sozinha; família que sumir
+  volta pro padrão da conta. Vai em todo spawn dele; aberto, troca na hora
+  no chat (`POST /sessions/:id/model`) ou reabre no terminal.
+
 ## Decisões ficam com o usuário
 
 Permissão, pergunta (AskUserQuestion) e plano (ExitPlanMode) de qualquer

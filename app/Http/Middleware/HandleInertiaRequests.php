@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Domain\Assistant\ApprovalRelay;
+use App\Domain\Assistant\AssistantModel;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Assistant\VoiceSettings;
 use App\Domain\Projects\Presenters\SpaceTree;
@@ -40,7 +41,7 @@ class HandleInertiaRequests extends Middleware
             // só roda quando a página é renderizada, e `only: [...]` em
             // reloads parciais pula.
             'spaces' => fn () => app(SpaceTree::class)->all(),
-            'assistant' => fn () => ['name' => AssistantWorkspace::name(), 'voice' => app(VoiceSettings::class)->current(), 'answer_approvals' => ApprovalRelay::enabled()],
+            'assistant' => fn () => ['name' => AssistantWorkspace::name(), 'voice' => app(VoiceSettings::class)->current(), 'answer_approvals' => ApprovalRelay::enabled(), 'model' => AssistantModel::current()],
             // Contas do Claude na barra do topo: só o banco (login de cada
             // uma é consulta ao agent-runner — o painel busca ao abrir).
             'claudeAccountsNav' => fn () => $this->claudeAccounts(),

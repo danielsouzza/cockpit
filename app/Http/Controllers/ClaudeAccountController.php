@@ -62,9 +62,23 @@ class ClaudeAccountController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    public function primary(ClaudeAccount $account): JsonResponse
+    /** Troca a principal; quem a segue vai junto (ClaudeAccounts::makePrimary). */
+    public function primary(ClaudeAccount $account, AccountFailover $failover): JsonResponse
     {
-        $this->accounts->makePrimary($account);
+        $moved = $this->accounts->makePrimary($account);
+        $failover->resumeWaiting();
+
+        return response()->json([...$this->index()->getData(true), ...$moved]);
+    }
+
+    /**
+     * O usuário liberou o limite (resetou, comprou créditos): a conta volta
+     * a valer na hora, e quem estava parado esperando conta continua.
+     */
+    public function release(ClaudeAccount $account, AccountFailover $failover): JsonResponse
+    {
+        $account->update(['limited_until' => null, 'limit_message' => null]);
+        $failover->resumeWaiting();
 
         return $this->index();
     }

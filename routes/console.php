@@ -12,3 +12,5 @@ Artisan::command('inspire', function () {
 // app/Domain/Integrations/Services/SyncWorkItemsService.php. No-op
 // while zero integrations are configured.
 Schedule::command('integrations:sync')->everyFiveMinutes();
+// Sessão parada por limite volta quando a conta libera (AccountFailover).
+Schedule::command('cockpit:resume-limited')->everyMinute()->withoutOverlapping();

@@ -269,7 +269,23 @@ export function prepareClaudeConfig(configDir, projectPath) {
     }
 }
 
-export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit }) {
+/**
+ * Argumentos do `claude` no terminal. Prompt primeiro: --mcp-config e
+ * --allowedTools são variádicos e engoliriam um argumento posicional
+ * depois deles. `model`: o do assistente (Configurações); sem ele, o
+ * padrão da conta.
+ */
+export function claudeArgs({ initialPrompt, resumeSessionId, permissionMode, model, cockpitMcp }) {
+    const args = [];
+    if (initialPrompt) args.push(initialPrompt);
+    if (resumeSessionId) args.push("--resume", resumeSessionId);
+    if (permissionMode) args.push("--permission-mode", permissionMode);
+    if (model) args.push("--model", model);
+    if (cockpitMcp) args.push("--mcp-config", cockpitMcp, "--allowedTools", "mcp__cockpit");
+    return args;
+}
+
+export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit }) {
     const key = String(agentSessionId);
     const existing = sessions.get(key);
 
@@ -297,15 +313,13 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
     // todo projeto do Cockpit é preparado (antes, só o do assistente).
     if (!projectPath.startsWith(onboardingDir())) prepareClaudeConfig(configDir, projectPath);
 
-    // Prompt primeiro: --mcp-config/--allowedTools são variádicos e
-    // engoliriam um argumento posicional depois deles.
-    const args = [];
-    if (initialPrompt) args.push(initialPrompt);
-    if (canResume) args.push("--resume", resumeSessionId);
-    if (permissionMode) args.push("--permission-mode", permissionMode);
-    if (!projectPath.startsWith(onboardingDir())) {
-        args.push("--mcp-config", COCKPIT_MCP, "--allowedTools", "mcp__cockpit");
-    }
+    const args = claudeArgs({
+        initialPrompt,
+        resumeSessionId: canResume ? resumeSessionId : undefined,
+        permissionMode,
+        model,
+        cockpitMcp: projectPath.startsWith(onboardingDir()) ? undefined : COCKPIT_MCP,
+    });
 
     const logPath = path.join(LOG_DIR, `session-${key}.log`);
     const logStream = fs.createWriteStream(logPath, { flags: "a" });

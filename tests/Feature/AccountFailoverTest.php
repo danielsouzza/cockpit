@@ -75,7 +75,7 @@ it('pula conta no limite e conta sem login; sem nenhuma livre não troca', funct
     Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/spawn'));
 });
 
-it('assistente também troca de conta e continua o que estava respondendo, sem avisar a si mesmo', function () {
+it('assistente troca pra conta livre sem ficar fixado nela (ver AssistantAccountTest)', function () {
     Queue::fake();
     Setting::put('claude.auto_switch', true);
     $this->project->update(['kind' => Project::KIND_ASSISTANT]);
@@ -83,9 +83,8 @@ it('assistente também troca de conta e continua o que estava respondendo, sem a
     reportLimit()->assertOk();
     (new HandleUsageLimit($this->session, LIMIT_MSG))->handle(app(AccountFailover::class));
 
-    expect($this->project->fresh()->claude_account_id)->toBe($this->pessoal->id);
-    Http::assertSent(fn ($r) => str_ends_with($r->url(), "/sessions/{$this->session->id}/spawn")
-        && $r['account'] === 'pessoal' && $r['initial_prompt'] === 'continue');
+    expect($this->project->fresh()->claude_account_id)->toBeNull();
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/spawn') && $r['account'] === 'pessoal' && $r['initial_prompt'] === 'continue');
     Queue::assertNotPushed(NotifyAssistant::class);
 });
 

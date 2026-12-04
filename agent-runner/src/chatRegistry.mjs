@@ -13,6 +13,7 @@ import { listSessions, query } from "@anthropic-ai/claude-agent-sdk";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { limitOnce } from "./contextBudget.mjs";
+import { changeModel, listModels } from "./chatModel.mjs";
 import { changedOnly, usageOf } from "./usage.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -91,7 +92,7 @@ export function liveChatIds() {
  * sessão / rewind sem o navegador perder a conexão).
  */
 export function spawnChat(args) {
-    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit, onUsage, clients } = args;
+    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit, onUsage, clients } = args;
     const key = String(agentSessionId);
     if (chats.has(key)) return { status: "already_running" };
 
@@ -151,6 +152,8 @@ export function spawnChat(args) {
             resumeSessionAt: canResume ? resumeSessionAt : undefined,
             // 'default': pergunta pelo canUseTool (sem modo, o CLI pode cair no auto).
             permissionMode: permissionMode ?? "default",
+            // O do assistente (Configurações); sem ele, o padrão da conta.
+            model: model || undefined,
             env: cleanEnv(configDir, githubToken, context),
             pathToClaudeCodeExecutable: CLAUDE_BIN,
             abortController,
@@ -542,6 +545,19 @@ const EFFORTS = ["low", "medium", "high", "xhigh"];
  * Tudo que o menu / e os painéis da extensão fazem, via controle do CLI
  * ou lendo os arquivos que o próprio CLI lê.
  */
+/** Modelos que o Claude Code ofereceu a esta sessão (null = sem chat ou ainda carregando). */
+export function chatModels(agentSessionId) {
+    return listModels(getChat(agentSessionId));
+}
+
+/** Troca de modelo pedida pelo Cockpit (modelo do assistente em Configurações). null = sem chat. */
+export async function setChatModel(agentSessionId, model) {
+    const entry = getChat(agentSessionId);
+    if (!entry) return null;
+    await changeModel(entry, model, patchState);
+    return entry.state.model;
+}
+
 export async function chatRpc(agentSessionId, op, args = {}) {
     const entry = getChat(agentSessionId);
     if (!entry) throw new Error("Sessão sem processo.");
@@ -552,8 +568,8 @@ export async function chatRpc(agentSessionId, op, args = {}) {
             await q.setPermissionMode(args.mode);
             return patchState(entry, { permissionMode: args.mode });
         case "set_model":
-            await q.setModel(args.model || undefined);
-            return patchState(entry, { model: args.model || null });
+            await changeModel(entry, args.model, patchState);
+            return entry.state;
         case "set_effort":
             if (args.level != null && !EFFORTS.includes(args.level)) throw new Error("Esforço inválido.");
             await q.applyFlagSettings({ effortLevel: args.level ?? null });

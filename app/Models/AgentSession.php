@@ -35,6 +35,8 @@ class AgentSession extends Model
         'summary',
         'activity',
         'claude_account_id',
+        'limited_at',
+        'restart_pending',
         'last_message',
         'context_tokens',
         'files_changed',
@@ -47,6 +49,8 @@ class AgentSession extends Model
         'context_tokens' => 'integer',
         'started_at' => 'datetime',
         'finished_at' => 'datetime',
+        'limited_at' => 'datetime',
+        'restart_pending' => 'boolean',
     ];
 
     public function project(): BelongsTo

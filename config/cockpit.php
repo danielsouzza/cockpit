@@ -140,6 +140,15 @@ return [
     | infra-pgadmin) so `php artisan services:adopt` can register them.
     |
     */
+    /*
+    | Projeto parado no limite de uso volta sozinho ("continue") quando uma
+    | conta libera, mas só se parou há menos destes minutos. Mais que isso, o
+    | cache do prompt (1h) já venceu: a volta regravaria a conversa inteira e
+    | continuaria um trabalho que o usuário pode nem querer mais, então o
+    | assistente pergunta. O assistente sempre volta sozinho.
+    */
+    'resume_auto_within' => (int) env('COCKPIT_RESUME_AUTO_WITHIN', 60),
+
     'infra' => [
         'network' => env('COCKPIT_INFRA_NETWORK', 'proxy'),
         'legacy' => [

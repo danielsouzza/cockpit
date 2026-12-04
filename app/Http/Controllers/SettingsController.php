@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Assistant\ApprovalRelay;
+use App\Domain\Assistant\AssistantModel;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Assistant\VoiceSettings;
 use Illuminate\Http\JsonResponse;
@@ -22,9 +23,11 @@ class SettingsController extends Controller
 {
     public function __construct(private VoiceSettings $voice) {}
 
-    public function index(): Response
+    public function index(AssistantModel $model): Response
     {
         return Inertia::render('Settings', [
+            // Do Claude Code, com a versão de hoje (AssistantModel).
+            'assistantModels' => $model->options(),
             'voice' => $this->voice->current(),
             'providers' => collect(VoiceSettings::PROVIDERS)->map(fn ($p) => [
                 'id' => $p,
@@ -34,10 +37,15 @@ class SettingsController extends Controller
         ]);
     }
 
-    public function updateAssistant(Request $request, AssistantWorkspace $assistant): RedirectResponse
+    public function updateAssistant(Request $request, AssistantWorkspace $assistant, AssistantModel $model): RedirectResponse
     {
-        $data = $request->validate(['name' => ['required', 'string', 'max:30', 'regex:/^[\pL\pN][\pL\pN \'-]*$/u'], 'answer_approvals' => ['sometimes', 'boolean']], [
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:30', 'regex:/^[\pL\pN][\pL\pN \'-]*$/u'],
+            'answer_approvals' => ['sometimes', 'boolean'],
+            'model' => ['sometimes', 'nullable', Rule::in(AssistantModel::values())],
+        ], [
             'name.regex' => 'Use letras, números, espaço, hífen ou apóstrofo.',
+            'model.in' => 'Esse modelo não está entre os que o Claude Code oferece à conta.',
         ]);
 
         if ($data['name'] !== AssistantWorkspace::name()) {
@@ -46,6 +54,10 @@ class SettingsController extends Controller
 
         if (array_key_exists('answer_approvals', $data)) {
             ApprovalRelay::setEnabled((bool) $data['answer_approvals']);
+        }
+
+        if (array_key_exists('model', $data)) {
+            $model->change($data['model']);
         }
 
         return back();
