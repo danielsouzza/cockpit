@@ -35,7 +35,8 @@ class AccountFailover
 
         $from->update(['limited_until' => UsageLimit::resetsAt($message), 'limit_message' => mb_substr($message, 0, 255)]);
 
-        $next = self::enabled() && ! $project->isAssistant() ? $this->next($from) : null;
+        // O assistente também troca: continua o que estava respondendo na conta nova.
+        $next = self::enabled() ? $this->next($from) : null;
         ClaudeAccountSwitched::broadcastFor($project, $from, $next);
 
         if (! $project->isAssistant()) {

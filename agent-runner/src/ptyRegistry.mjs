@@ -1,4 +1,5 @@
 import pty from "node-pty";
+import { claudeProjectDir } from "./claudePaths.mjs";
 import { confirmLimit, looksLikeLimit } from "./usageLimit.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -78,7 +79,8 @@ export function getSession(agentSessionId) {
 
 /**
  * Claude Code stores each session's transcript at
- * ~/.claude/projects/<cwd with slashes turned into dashes>/<session-id>.jsonl.
+ * ~/.claude/projects/<cwd with every non-alphanumeric turned into a dash>/<session-id>.jsonl
+ * (claudePaths.mjs).
  * `--resume` on an id with no transcript there hard-fails ("No
  * conversation found...") and the CLI just exits — which without this
  * check turns into an infinite "Reconectar" loop, since the session ID
@@ -92,13 +94,11 @@ export function resumeTargetExists(projectPath, sessionId) {
 }
 
 /**
- * O CLI troca todo caractere que não é letra/número por "-" (não só a
- * barra: /home/x/.cockpit/assistant → -home-x--cockpit-assistant). As
- * contas extras apontam projects/ pra ~/.claude/projects (accounts.mjs).
+ * Transcript da sessão (pasta: claudePaths.mjs). As contas extras
+ * apontam projects/ pra ~/.claude/projects (accounts.mjs).
  */
 export function transcriptFile(projectPath, sessionId) {
-    const encodedPath = projectPath.replace(/[^a-zA-Z0-9]/g, "-");
-    return path.join(os.homedir(), ".claude", "projects", encodedPath, `${sessionId}.jsonl`);
+    return path.join(claudeProjectDir(projectPath), `${sessionId}.jsonl`);
 }
 
 /**
