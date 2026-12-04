@@ -4,6 +4,7 @@ namespace App\Domain\Integrations\Services;
 
 use App\Domain\Agents\Accounts\ClaudeAccounts;
 use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Assistant\AssistantTurn;
 use App\Models\AgentSession;
 use App\Models\Integration;
 use App\Models\Project;
@@ -163,7 +164,7 @@ class GitHubAccounts
     {
         $session = $project->agentSessions()->latest('id')->first();
         $isLive = $session && in_array((string) $session->id, $live, true);
-        $running = $isLive && in_array($session->status, [AgentSession::STATUS_RUNNING, AgentSession::STATUS_NEEDS_INPUT], true);
+        $running = $isLive && AssistantTurn::projectBusy($project, $session);
 
         return [$session, $isLive, $running];
     }

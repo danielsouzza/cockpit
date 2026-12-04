@@ -99,7 +99,7 @@ class PullRequestService
             'defaultBase' => $defaultBase,
             'bases' => $bases,
             'commits' => $this->commitsAhead($project, $defaultBase),
-            'uncommitted' => count(array_filter(explode("\n", $this->git($project, ['status', '--porcelain'])->output()))),
+            'uncommitted' => $this->uncommitted($project),
             'reviewers' => $reviewers,
             'existing' => $existing ? ['number' => $existing['number'], 'url' => $existing['html_url'], 'title' => $existing['title']] : null,
         ];
@@ -128,6 +128,12 @@ class PullRequestService
         $token = $this->token($project);
         [$owner, $repo] = $this->repository($project);
         $branch = $this->currentBranch($project);
+
+        // O push vai pra branch atual antes do PR: na base (ou na padrão do
+        // repositório), os commits locais iriam direto pra ela.
+        if ($branch === $base || $branch === $this->defaultBranch($project)) {
+            throw new RuntimeException("O projeto está na branch {$branch}, que é a base: o PR empurraria os commits direto pra ela. Crie uma branch pro trabalho antes.");
+        }
 
         $this->push($project, $token, $owner, $repo, $branch);
 
@@ -210,6 +216,20 @@ class PullRequestService
         }
 
         return $parsed;
+    }
+
+    /** Arquivos alterados e não commitados (ficariam fora do PR). */
+    public function uncommitted(Project $project): int
+    {
+        return count(array_filter(explode("\n", $this->git($project, ['status', '--porcelain'])->output())));
+    }
+
+    /** A branch padrão do remoto (origin/HEAD), ou null se o clone não sabe. */
+    private function defaultBranch(Project $project): ?string
+    {
+        $ref = trim($this->git($project, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])->output());
+
+        return $ref === '' ? null : Str::after($ref, 'origin/');
     }
 
     private function currentBranch(Project $project): string

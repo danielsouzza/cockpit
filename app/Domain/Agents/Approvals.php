@@ -106,6 +106,18 @@ class Approvals
         return (bool) Cache::pull(self::APPROVED_PLAN_KEY.$session->id, false);
     }
 
+    /**
+     * O pedido venceu sem resposta (o hook desistiu) e o terminal está
+     * perguntando: a resposta continua sendo do usuário, no terminal.
+     */
+    public static function expiredWait(Project $project): bool
+    {
+        $session = $project->agentSessions()->latest('id')->first();
+
+        return $session?->status === AgentSession::STATUS_NEEDS_INPUT
+            && Approval::query()->where('project_id', $project->id)->latest('id')->value('status') === Approval::EXPIRED;
+    }
+
     /** Hook desistiu de esperar (timeout): o terminal assume. */
     public function expire(Approval $approval): void
     {

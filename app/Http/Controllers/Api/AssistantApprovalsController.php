@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\Agents\Approvals;
 use App\Domain\Assistant\ApprovalRelay;
+use App\Domain\Assistant\AssistantTurn;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
 use Illuminate\Http\JsonResponse;
@@ -41,6 +42,11 @@ class AssistantApprovalsController extends Controller
 
         if (! in_array($decision, ['allow', 'deny'], true)) {
             return response()->json(['message' => 'decision deve ser allow ou deny.'], 422);
+        }
+
+        // Aprovar é do usuário; recusar (mais seguro) o assistente pode quando ele mandar.
+        if ($decision === 'allow' && ! AssistantTurn::fromUser()) {
+            return response()->json(['message' => AssistantTurn::REFUSAL], 403);
         }
 
         if ($approval->kind === 'question' && $decision === 'allow' && (! is_array($answers) || $answers === [])) {
