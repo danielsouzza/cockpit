@@ -99,7 +99,9 @@ class TelegramUpdateHandler
 
     private function text(TelegramApi $api, int|string $chatId, string $text, \Closure $reply): void
     {
-        $api->sendChatAction($chatId);
+        // "digitando…" é enfeite: Telegram recusando (429, rede) não pode
+        // impedir a mensagem de chegar ao assistente.
+        rescue(fn () => $api->sendChatAction($chatId), report: false);
 
         if (! $this->assistant->send(TurnOrigin::mark('telegram').mb_substr($text, 0, self::MAX_TEXT))) {
             $reply('Não consegui falar com o assistente (agent-runner fora do ar?).');
@@ -115,7 +117,9 @@ class TelegramUpdateHandler
             return;
         }
 
-        $api->sendChatAction($chatId);
+        // "digitando…" é enfeite: Telegram recusando (429, rede) não pode
+        // impedir a mensagem de chegar ao assistente.
+        rescue(fn () => $api->sendChatAction($chatId), report: false);
 
         try {
             $heard = $this->transcriber->transcribe($api->downloadFile($voice['file_id']));
@@ -167,7 +171,9 @@ class TelegramUpdateHandler
             return;
         }
 
-        $api->sendChatAction($chatId);
+        // "digitando…" é enfeite: Telegram recusando (429, rede) não pode
+        // impedir a mensagem de chegar ao assistente.
+        rescue(fn () => $api->sendChatAction($chatId), report: false);
 
         try {
             $data = $api->downloadFile($image['file_id']);

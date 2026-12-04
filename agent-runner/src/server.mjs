@@ -40,6 +40,7 @@ import {
     stopChatAndWait,
 } from "./chatRegistry.mjs";
 import { sessionUi, setSessionUi, defaultUi, setDefaultUi } from "./sessionUi.mjs";
+import { interruptSession, interrupts } from "./interrupt.mjs";
 
 const PORT = process.env.COCKPIT_AGENT_RUNNER_PORT ?? 8090;
 const token = loadToken();
@@ -68,6 +69,20 @@ function reportLimit(agentSessionId, message) {
         signal: AbortSignal.timeout(5000),
     }).catch((err) => console.warn(`[limit ${agentSessionId}] could not notify Cockpit:`, err.message));
 }
+
+/** Turno interrompido (Parar, Esc): o hook Stop não roda, o Cockpit tira a sessão de "rodando". */
+function reportInterrupted(agentSessionId) {
+    if (!/^\d+$/.test(agentSessionId)) return;
+
+    const url = new URL(`/api/agent-sessions/${agentSessionId}/interrupted`, COCKPIT_URL);
+    fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        signal: AbortSignal.timeout(5000),
+    }).catch((err) => console.warn(`[interrupt ${agentSessionId}] could not notify Cockpit:`, err.message));
+}
+
+const interruptDeps = { getChat, interruptChat, writeToSession, report: reportInterrupted };
 
 const app = express();
 // 15mb: default 100kb is plenty for spawn/resize bodies but a pasted
@@ -302,6 +317,12 @@ app.get("/sessions/:id/screen", (req, res) => {
     res.json({ live: screen !== null, screen: screen ?? "" });
 });
 
+// Interrompe o turno em andamento (dock do assistente): no chat, o SDK; no
+// terminal, Esc. ok:false = sem processo.
+app.post("/sessions/:id/interrupt", async (req, res) => {
+    res.json({ ok: await interruptSession(req.params.id, interruptDeps) });
+});
+
 app.post("/sessions/:id/keys", async (req, res) => {
     const { keys } = req.body ?? {};
     if (!Array.isArray(keys) || keys.length === 0 || keys.length > 30) {
@@ -309,6 +330,7 @@ app.post("/sessions/:id/keys", async (req, res) => {
     }
     try {
         const ok = getChat(req.params.id) ? await chatKeys(req.params.id, keys) : await sendKeys(req.params.id, keys);
+        if (ok && interrupts(keys)) reportInterrupted(req.params.id);
         res.status(ok ? 200 : 404).json(ok ? { ok } : { message: "Terminal fechado." });
     } catch (err) {
         res.status(422).json({ message: err.message });
@@ -415,7 +437,7 @@ server.on("upgrade", (req, socket, head) => {
 
                 try {
                     if (msg.type === "prompt" && typeof msg.text === "string") sendPrompt(id, msg.text, Array.isArray(msg.attachments) ? msg.attachments : []);
-                    if (msg.type === "interrupt") await interruptChat(id);
+                    if (msg.type === "interrupt") await interruptSession(id, interruptDeps);
                     if (msg.type === "permission_answer") answerPermission(id, msg);
                 } catch (err) {
                     ws.send(JSON.stringify({ type: "error", message: err.message }));

@@ -44,7 +44,7 @@ afterEach(fn () => File::deleteDirectory($this->dir));
 
 function inputs(): array
 {
-    return collect(Http::recorded())->map(fn ($p) => $p[0])->filter(fn (Request $r) => str_ends_with($r->url(), '/input') && $r['data'] !== "\r")->map(fn (Request $r) => $r['data'])->values()->all();
+    return sentTexts();
 }
 
 function spawnBody(): array
@@ -186,14 +186,16 @@ describe('avisos juntos num turno só', function () {
         expect(inputs())->toBe(['[Cockpit] Um.']);
     });
 
-    it('assistente fechado na hora de enviar: descarta (ninguém ouvindo), como antes', function () {
+    it('assistente fechado na hora de enviar: guarda e entrega quando ele abrir', function () {
         ($this->notify)('Um.');
         $this->live = [];
         ($this->flush)();
+        expect(inputs())->toBe([]);
+
         $this->live = [(string) $this->assistant->id];
         ($this->flush)();
 
-        expect(inputs())->toBe([]);
+        expect(inputs())->toBe(['[Cockpit] Um.']);
     });
 });
 

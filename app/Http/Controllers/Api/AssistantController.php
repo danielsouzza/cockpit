@@ -140,7 +140,11 @@ class AssistantController extends Controller
             ], 409);
         }
 
-        $wait = $busy && $ifBusy === 'queue';
+        // Outro plano aberto no projeto: este entra na fila atrás dele. Dois em
+        // "planning" juntos, a aprovação de um podia ser tomada pelo outro.
+        $open = AssistantTask::query()->where('project_id', $project->id)->where('mode', AssistantTask::MODE_PLAN)
+            ->whereIn('status', [AssistantTask::STATUS_PLANNING, AssistantTask::STATUS_APPROVED, AssistantTask::STATUS_EXECUTING])->exists();
+        $wait = $open || ($busy && $ifBusy === 'queue');
         $task = $this->tasks->create($project, $data['text'], $data['then'] ?? null, AssistantTask::MODE_PLAN, AssistantTask::STATUS_QUEUED);
 
         if (! $wait && ! $this->tasks->startPlanning($task)) {

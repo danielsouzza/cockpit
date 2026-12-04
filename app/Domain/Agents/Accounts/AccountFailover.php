@@ -3,6 +3,7 @@
 namespace App\Domain\Agents\Accounts;
 
 use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Assistant\Channels\TurnOrigin;
 use App\Events\ClaudeAccountSwitched;
 use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
@@ -55,9 +56,21 @@ class AccountFailover
         }
 
         $project->update(['claude_account_id' => $next->id]);
-        $this->dispatcher->spawn($session, 'continue', restart: true);
+        $this->dispatcher->spawn($session, self::resumePrompt($session), restart: true);
 
         return $next;
+    }
+
+    /**
+     * "continue" pra voltar de onde parou. No assistente, com a marca do
+     * canal da pergunta que ficou no meio ("(WhatsApp) …"): a resposta segue
+     * o prompt do turno, e um "continue" puro ficaria só no Cockpit.
+     */
+    public static function resumePrompt(AgentSession $session): string
+    {
+        $origin = $session->project->isAssistant() ? TurnOrigin::parse($session->summary) : null;
+
+        return $origin?->kind === TurnOrigin::REPLY ? TurnOrigin::mark($origin->channel).'continue de onde parou' : 'continue';
     }
 
     /** O orquestrador fica sabendo — e pode trocar a conta ele mesmo (trocar_conta). */

@@ -42,7 +42,7 @@ function spawns(): array
 
 function typed(): array
 {
-    return collect(Http::recorded())->map(fn ($pair) => $pair[0])->filter(fn (Request $r) => str_ends_with($r->url(), '/input'))->map(fn (Request $r) => $r['data'])->reject(fn ($d) => $d === "\r")->values()->all();
+    return sentTexts();
 }
 
 function finishTurn($test, string $status = 'awaiting_review', ?string $message = null): void

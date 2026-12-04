@@ -129,7 +129,7 @@ describe('passo ao vivo no broadcast', function () {
 });
 
 describe('interromper', function () {
-    it('manda Esc pro terminal do assistente e marca o turno como encerrado', function () {
+    it('interrompe o turno do assistente pelo runner e marca como encerrado', function () {
         $assistant = app(AssistantWorkspace::class)->session();
         $assistant->update(['status' => AgentSession::STATUS_RUNNING, 'activity' => 'Rodando comando']);
         Http::fake(['runner/*' => Http::response(['ok' => true])]);
@@ -137,7 +137,9 @@ describe('interromper', function () {
 
         $this->postJson(route('assistant.interrupt'))->assertOk()->assertJson(['interrupted' => true]);
 
-        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input" && $r['data'] === "\e");
+        // No chat, um Esc no texto não interrompia nada (e grudava na próxima mensagem).
+        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/interrupt");
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/input'));
         expect($assistant->fresh())->status->toBe(AgentSession::STATUS_IDLE)->activity->toBeNull();
         Event::assertDispatched(AgentSessionUpdated::class, fn ($e) => $e->agentSession->is($assistant) && $e->broadcastWith()['hook_event'] === 'Interrupt');
     });

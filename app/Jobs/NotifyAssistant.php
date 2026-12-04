@@ -16,8 +16,8 @@ use Illuminate\Support\Str;
 /**
  * Types a "[Cockpit] …" notice into the voice assistant's terminal so it
  * tells the user, out loud, that a project finished or is waiting on
- * them. Only when the assistant is actually running — nobody is
- * listening otherwise, and it must not boot itself up for a notice.
+ * them. It never boots the assistant up for a notice: with it closed, the
+ * notice waits in FlushAssistantNotices until it opens.
  * Avisos que chegam juntos vão numa mensagem só (FlushAssistantNotices):
  * cada mensagem é um turno, que relê a conversa inteira dele.
  */
@@ -36,7 +36,9 @@ class NotifyAssistant implements ShouldQueue
         $assistantProject = Project::query()->where('kind', Project::KIND_ASSISTANT)->first();
         $assistantSession = $assistantProject?->agentSessions()->latest('id')->first();
 
-        if (! $agentSession || ! $assistantSession || ! $liveness->isLive($assistantSession)) {
+        // Assistente fechado: o aviso fica guardado e sai quando ele abrir
+        // (FlushAssistantNotices) — antes, se perdia, com a tarefa já "done".
+        if (! $agentSession || ! $assistantSession) {
             return;
         }
 

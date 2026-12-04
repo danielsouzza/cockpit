@@ -110,12 +110,7 @@ describe('api do MCP', function () {
             ->assertOk()
             ->assertJson(['ok' => true, 'queued' => false]);
 
-        $inputs = collect(Http::recorded())
-            ->map(fn ($pair) => $pair[0])
-            ->filter(fn (Request $r) => str_ends_with($r->url(), '/input'))
-            ->map(fn (Request $r) => $r['data'])
-            ->values()
-            ->all();
+        $inputs = sentTexts();
 
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/spawn') && $r['trust_folder'] === true);
         $task = AssistantTask::sole();
@@ -123,7 +118,8 @@ describe('api do MCP', function () {
             ->toContain('subagente em segundo plano')
             ->toContain("[Cockpit #{$task->id} concluída]")
             ->toEndWith("Tarefa:\nroda os testes")
-            ->and($inputs[1])->toBe("\r")
+            // Chat: texto e envio numa chamada só (digitado, se misturava com outra mensagem).
+            ->and($inputs)->toHaveCount(1)
             ->and($task->instruction)->toBe('roda os testes');
         Sleep::assertSlept(fn ($duration) => $duration->totalSeconds === 2.0);
     });
@@ -250,7 +246,7 @@ describe('retorno pro assistente', function () {
         };
 
         $notify();
-        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/input'));
+        expect(sentTexts())->toBe([]);
 
         $live = [(string) $assistant->id];
         $notify();
@@ -300,7 +296,7 @@ describe('voz', function () {
         $this->postJson('/assistant/message', ['text' => ' no Navegante, roda os testes '])->assertOk();
 
         $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
-        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input" && $r['data'] === 'no Navegante, roda os testes');
+        expect(sentTexts())->toBe(['no Navegante, roda os testes']);
     });
 
     it('start entrega o chat do assistente', function () {

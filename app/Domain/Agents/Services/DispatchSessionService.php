@@ -4,8 +4,10 @@ namespace App\Domain\Agents\Services;
 
 use App\Domain\Projects\Services\ProjectOnboardingService;
 use App\Events\AgentSessionUpdated;
+use App\Jobs\FlushAssistantNotices;
 use App\Models\AgentSession;
 use Closure;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
@@ -112,6 +114,11 @@ class DispatchSessionService
 
         AgentSessionUpdated::broadcastFor($agentSession->fresh('project'));
 
+        // Assistente aberto: entrega os avisos guardados enquanto esteve fechado.
+        if ($agentSession->project->isAssistant()) {
+            FlushAssistantNotices::schedule();
+        }
+
         return $status;
     }
 
@@ -126,7 +133,36 @@ class DispatchSessionService
      */
     public function deliver(AgentSession $agentSession, string $text, bool $restart = false, ?string $permissionMode = null): bool
     {
-        return $this->retrying($agentSession, fn () => $this->type($agentSession, $text), $restart, $permissionMode);
+        // Chat: a mensagem vai inteira numa chamada só. Digitada (texto e
+        // Enter em duas escritas), duas mensagens simultâneas — um canal e
+        // um aviso, de processos diferentes — se misturavam num prompt só.
+        // Terminal (o runner diz ok:false pro prompt): digita, um por vez.
+        return $this->retrying($agentSession, fn () => $this->prompt($agentSession, $text, []) || $this->typeInTurn($agentSession, $text), $restart, $permissionMode);
+    }
+
+    /** Digita no terminal com a vez dele: texto e Enter de mensagens diferentes não se intercalam. */
+    private function typeInTurn(AgentSession $agentSession, string $text): bool
+    {
+        return (bool) Cache::lock("session-input.{$agentSession->id}", 15)->block(10, fn () => $this->type($agentSession, $text));
+    }
+
+    /**
+     * Interrompe o turno em andamento (no chat, a interrupção do SDK; no
+     * terminal, Esc). false = não havia processo ou o runner não respondeu.
+     */
+    public function interrupt(AgentSession $agentSession): bool
+    {
+        try {
+            return (bool) Http::withToken(config('cockpit.hook_token'))
+                ->timeout(10)
+                ->post(config('cockpit.agent_runner_url')."/sessions/{$agentSession->id}/interrupt")
+                ->throw()
+                ->json('ok');
+        } catch (Throwable $e) {
+            Log::warning('Failed to interrupt a session.', ['agent_session_id' => $agentSession->id, 'error' => $e->getMessage()]);
+
+            return false;
+        }
     }
 
     /**

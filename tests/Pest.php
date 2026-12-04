@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /*
@@ -47,4 +48,22 @@ expect()->extend('toBeOne', function () {
 function something()
 {
     // ..
+}
+
+/**
+ * Textos entregues às sessões pelo agent-runner, em ordem: a mensagem
+ * inteira do chat (/prompt) ou a digitada no terminal (/input, sem o Enter).
+ *
+ * @return array<int, string>
+ */
+function sentTexts(): array
+{
+    return collect(Http::recorded())
+        ->map(fn ($pair) => match (true) {
+            // Chat recusado (ok:false: sessão em terminal) não conta; cai pro /input.
+            str_ends_with($pair[0]->url(), '/prompt') => $pair[1]?->json('ok') ? $pair[0]['text'] : null,
+            str_ends_with($pair[0]->url(), '/input') && $pair[0]['data'] !== "\r" => $pair[0]['data'],
+            default => null,
+        })
+        ->filter(fn ($t) => $t !== null)->values()->all();
 }

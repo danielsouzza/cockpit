@@ -66,7 +66,7 @@ describe('mensagem que chega do WhatsApp', function () {
         $this->withToken('secret')->postJson('/api/assistant/inbound', ['text' => ' como está o Navegante? '])->assertOk();
 
         $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
-        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input" && $r['data'] === '(WhatsApp) como está o Navegante?');
+        expect(sentTexts())->toBe(['(WhatsApp) como está o Navegante?']);
     });
 
     it('texto vazio: 422, nada digitado', function () {
@@ -98,8 +98,7 @@ describe('nota de voz que chega do WhatsApp', function () {
         $assistant = Project::where('kind', Project::KIND_ASSISTANT)->first()->agentSessions()->first();
         Http::assertSent(fn (Request $r) => $r->url() === "http://runner/transcribe?session={$assistant->id}&language=pt"
             && $r->body() === 'OggS-audio' && $r->hasHeader('Content-Type', 'audio/ogg') && $r->hasHeader('Authorization', 'Bearer secret'));
-        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input"
-            && $r['data'] === '(WhatsApp, áudio transcrito) abre o terminal do Navegante');
+        expect(sentTexts())->toBe(['(WhatsApp, áudio transcrito) abre o terminal do Navegante']);
     });
 
     it('exige o token', function () {
@@ -118,7 +117,7 @@ describe('nota de voz que chega do WhatsApp', function () {
         $this->runner = fn () => Http::response(['text' => '  ']);
 
         ($this->audio)()->assertUnprocessable()->assertJson(['message' => 'Não entendi o áudio.']);
-        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/input'));
+        expect(sentTexts())->toBe([]);
     });
 
     it('runner recusando: a causa dele chega no WhatsApp', function () {

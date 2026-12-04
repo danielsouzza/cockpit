@@ -2,6 +2,7 @@
 
 namespace App\Domain\Agents\Services;
 
+use App\Domain\Agents\Approvals;
 use App\Events\AgentSessionUpdated;
 use App\Models\AgentSession;
 use Illuminate\Http\Client\ConnectionException;
@@ -53,10 +54,16 @@ class SessionLiveness
 
         $active
             ->reject(fn (AgentSession $session) => in_array((string) $session->id, $live, true))
-            ->each(fn (AgentSession $session) => $session->update([
-                'status' => AgentSession::STATUS_IDLE,
-                'finished_at' => $session->finished_at ?? now(),
-            ]));
+            ->each(function (AgentSession $session) {
+                $session->update([
+                    'status' => AgentSession::STATUS_IDLE,
+                    'finished_at' => $session->finished_at ?? now(),
+                ]);
+                // O processo morreu esperando o usuário: o hook que esperava
+                // o pedido morreu junto. Pendente pra sempre, travava o
+                // projeto (send_instruction, teclar e modo recusam).
+                app(Approvals::class)->cancelForSession($session);
+            });
     }
 
     public function isLive(AgentSession $agentSession): bool
