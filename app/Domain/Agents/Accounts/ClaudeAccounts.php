@@ -7,6 +7,7 @@ use App\Models\AgentSession;
 use App\Models\ClaudeAccount;
 use App\Models\Project;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -62,10 +63,74 @@ class ClaudeAccounts
         $this->runner()->post("/accounts/{$account->slug}/login/stop");
     }
 
-    public function makePrimary(ClaudeAccount $account): void
+    /**
+     * Troca a principal e já leva junto quem a segue (o assistente e os
+     * projetos sem conta fixa) com o `claude` aberto: ocioso reabre agora
+     * (--resume); no meio de uma resposta, reabre quando o turno acabar
+     * (restart_pending). Parado por limite fica com o AccountFailover
+     * (resumeWaiting), que continua de onde parou.
+     *
+     * @return array{switched: int, pending: int}
+     */
+    public function makePrimary(ClaudeAccount $account): array
     {
         ClaudeAccount::query()->where('is_primary', true)->update(['is_primary' => false]);
         $account->update(['is_primary' => true]);
+
+        return $this->moveFollowers();
+    }
+
+    /**
+     * Conta do assistente: a primeira logada e livre, a principal primeiro
+     * (principal no limite ou deslogada: a próxima por nome); nenhuma
+     * livre, a principal. Calculada sempre: nenhuma troca o prende numa
+     * conta. Com a troca automática desligada, sempre a principal.
+     */
+    public function forAssistant(): ClaudeAccount
+    {
+        $primary = ClaudeAccount::primary();
+
+        return AccountFailover::enabled() ? ($this->freeAccounts()->first() ?? $primary) : $primary;
+    }
+
+    /**
+     * Logadas e fora do limite, a principal primeiro, depois por nome.
+     *
+     * @return Collection<int, ClaudeAccount>
+     */
+    public function freeAccounts(): Collection
+    {
+        return ClaudeAccount::query()->orderByDesc('is_primary')->orderBy('name')->get()
+            ->filter(fn (ClaudeAccount $a) => ! $a->isLimited() && $this->status($a)['logged_in'] === true)
+            ->values();
+    }
+
+    /** @return array{switched: int, pending: int} */
+    private function moveFollowers(): array
+    {
+        $moved = ['switched' => 0, 'pending' => 0];
+        $live = $this->liveSessions();
+
+        AgentSession::query()->whereIn('id', $live)->whereNull('limited_at')->with('project.parent')->get()
+            ->filter(fn (AgentSession $s) => $s->project && $this->followsPrimary($s->project) && $s->claude_account_id !== $s->project->claudeAccount()->id)
+            ->each(function (AgentSession $session) use (&$moved) {
+                if (in_array($session->status, [AgentSession::STATUS_RUNNING, AgentSession::STATUS_NEEDS_INPUT], true)) {
+                    $session->update(['restart_pending' => true]);
+                    $moved['pending']++;
+
+                    return;
+                }
+
+                $this->dispatcher->spawn($session, restart: true);
+                $moved['switched']++;
+            });
+
+        return $moved;
+    }
+
+    private function followsPrimary(Project $project): bool
+    {
+        return $project->isAssistant() || ($project->claude_account_id === null && $project->parent?->claude_account_id === null);
     }
 
     public function remove(ClaudeAccount $account): void

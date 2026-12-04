@@ -2,14 +2,15 @@
 
 namespace App\Domain\Agents\Services;
 
-use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Agents\Approvals;
+use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Assistant\AssistantTasks;
 use App\Events\AgentSessionUpdated;
 use App\Events\AssistantReplied;
 use App\Jobs\AdvanceAssistantTask;
 use App\Jobs\ExecuteApprovedPlan;
 use App\Jobs\NotifyAssistant;
+use App\Jobs\RestartSession;
 use App\Models\AgentSession;
 use App\Models\Approval;
 use App\Models\AssistantTask;
@@ -70,6 +71,15 @@ class IngestAgentEventService
             $agentSession->finished_at = now();
         }
 
+        // Parado no limite e retomado por um prompt novo (usuário, assistente
+        // ou o "continue"): deixa de esperar conta. Atividade atrasada do
+        // turno que o limite cortou (PostToolUse) não conta, nem aviso do
+        // Cockpit digitado no assistente parado ("[Cockpit] …"; tarefa pra
+        // projeto é "[Cockpit #N]", essa é prompt de verdade).
+        if ($event->hookEvent === 'UserPromptSubmit' && ! preg_match('/^\[Cockpit\]/', (string) $event->summary)) {
+            $agentSession->limited_at = null;
+        }
+
         $agentSession->save();
 
         $agentSession->setRelation('project', $project);
@@ -78,6 +88,13 @@ class IngestAgentEventService
 
         if ($project->isAssistant() && filled($event->lastMessage)) {
             AssistantReplied::dispatch($event->lastMessage, $agentSession->summary);
+        }
+
+        // Conta principal ou modelo trocados no meio da resposta: reabre agora
+        // que o turno acabou (ClaudeAccounts::makePrimary, AssistantModel).
+        if ($agentSession->restart_pending && in_array($agentSession->status, [AgentSession::STATUS_AWAITING_REVIEW, AgentSession::STATUS_IDLE], true)) {
+            $agentSession->update(['restart_pending' => false]);
+            RestartSession::dispatch($agentSession->id);
         }
 
         $this->reportToAssistant($agentSession, $previousStatus, $event->lastMessage);

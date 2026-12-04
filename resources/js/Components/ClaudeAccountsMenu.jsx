@@ -10,7 +10,12 @@ const UserIcon = (
     </svg>
 );
 
-const hour = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+/** "19:30" hoje; "05/12 10:00" em outro dia (limite semanal). */
+const hour = (iso) => {
+    const d = new Date(iso);
+    const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${time}`;
+};
 
 // Status de login vem do agent-runner: null = fora do ar.
 function loginText(a) {

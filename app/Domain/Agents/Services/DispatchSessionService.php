@@ -2,6 +2,7 @@
 
 namespace App\Domain\Agents\Services;
 
+use App\Domain\Assistant\AssistantModel;
 use App\Domain\Projects\Services\ProjectOnboardingService;
 use App\Events\AgentSessionUpdated;
 use App\Models\AgentSession;
@@ -76,6 +77,8 @@ class DispatchSessionService
                     'permission_mode' => $permissionMode ?? $agentSession->permission_mode,
                     // Tamanho da conversa: quando o Claude Code compacta (config cockpit.context).
                     'context' => config('cockpit.context.'.($agentSession->project->isAssistant() ? 'assistant' : 'project')),
+                    // Modelo do assistente (Configurações); projetos: o padrão da conta.
+                    'model' => $agentSession->project->isAssistant() ? AssistantModel::current() : null,
                     'initial_prompt' => $initialPrompt,
                     'trust_folder' => $trustFolder,
                     // Conta do Claude do projeto (fixa ou a principal).

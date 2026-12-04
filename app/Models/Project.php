@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domain\Agents\Accounts\ClaudeAccounts;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -86,10 +87,10 @@ class Project extends Model
     /** Conta com que o `claude` deste projeto sobe: a fixa, senão a principal. */
     public function claudeAccount(): ClaudeAccount
     {
-        // O assistente usa a principal; só tem conta própria quando a troca
-        // automática o tirou de uma conta que bateu no limite.
+        // O assistente segue a conta livre (ClaudeAccounts::forAssistant),
+        // nunca uma conta fixa.
         if ($this->isAssistant()) {
-            return $this->fixedClaudeAccount ?? ClaudeAccount::primary();
+            return app(ClaudeAccounts::class)->forAssistant();
         }
 
         // Instância (worktree) sem conta própria herda a do projeto principal.

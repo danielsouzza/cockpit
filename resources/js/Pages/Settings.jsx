@@ -145,6 +145,8 @@ function ClaudeAccountsSection() {
     };
 
     const makePrimary = (account) => act(`primary-${account.id}`, async () => setAccounts((await call(route('claude-accounts.primary', account.id))).accounts));
+    // Limite resetado (ou créditos comprados): a conta volta e quem esperava continua.
+    const release = (account) => act(`release-${account.id}`, async () => setAccounts((await call(route('claude-accounts.release', account.id))).accounts));
     const remove = (account) => act(`remove-${account.id}`, async () => {
         setAccounts((await call(route('claude-accounts.destroy', account.id), 'DELETE')).accounts);
         setConfirmRemove(null);
@@ -158,13 +160,11 @@ function ClaudeAccountsSection() {
         setAuto(res.auto_switch);
     });
 
-    const hour = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-
     return (
         <section className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
                 <h2 className="card-title" style={{ margin: 0 }}>Contas do Claude</h2>
-                <p className="muted" style={{ margin: '4px 0 0', fontSize: '13px' }}>A principal é usada pelo assistente e pelos projetos sem conta própria. Com a troca automática, quem bate no limite (o assistente também) passa sozinho para outra conta livre.</p>
+                <p className="muted" style={{ margin: '4px 0 0', fontSize: '13px' }}>A principal é usada pelo assistente e pelos projetos sem conta própria; trocar a principal leva os dois junto. Com a troca automática, quem bate no limite passa para outra conta livre e, sem nenhuma livre, volta sozinho quando uma liberar.</p>
             </div>
 
             {accounts === null ? (
@@ -178,7 +178,7 @@ function ClaudeAccountsSection() {
                                 <span className="row" style={{ gap: '8px' }}>
                                     <strong>{a.name}</strong>
                                     {a.is_primary && <span className="tag tag-accent">Principal</span>}
-                                    {a.limited_until && <span className="tag tag-neutral" title="Bateu no limite de uso">No limite até {hour(a.limited_until)}</span>}
+                                    {a.limited_until && <span className="tag tag-neutral" title="Bateu no limite de uso">No limite até {limitUntil(a.limited_until)}</span>}
                                 </span>
                                 <span className="muted truncate-1" style={{ fontSize: '12px' }}>
                                     {a.logged_in === null ? 'agent-runner fora do ar' : a.logged_in ? [a.email, a.organization].filter(Boolean).join(' · ') || 'Logada' : 'Sem login'}
@@ -187,6 +187,11 @@ function ClaudeAccountsSection() {
                             <span className="account-actions">
                                 {!a.logged_in && (
                                     <button type="button" className="btn btn-primary btn-sm" disabled={busy === `login-${a.id}`} onClick={() => openLogin(a)}>Entrar</button>
+                                )}
+                                {a.limited_until && (
+                                    <button type="button" className="btn btn-secondary btn-sm" title="Use quando o limite já voltou (reset, créditos): quem estava parado continua" disabled={busy === `release-${a.id}`} onClick={() => release(a)}>
+                                        Liberar
+                                    </button>
                                 )}
                                 {!a.is_primary && a.logged_in && (
                                     <button type="button" className="btn btn-secondary btn-sm" disabled={busy === `primary-${a.id}`} onClick={() => makePrimary(a)}>Tornar principal</button>
@@ -318,10 +323,20 @@ function InstructionsSection() {
     );
 }
 
+/** "19:30" hoje; "05/12 10:00" em outro dia (limite semanal). */
+const limitUntil = (iso) => {
+    const d = new Date(iso);
+    const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${time}`;
+};
+
 function AssistantSection() {
-    const { assistant } = usePage().props;
-    const { data, setData, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '', answer_approvals: Boolean(assistant?.answer_approvals) });
-    const changed = data.name.trim() !== assistant?.name || data.answer_approvals !== Boolean(assistant?.answer_approvals);
+    const { assistant, assistantModels } = usePage().props;
+    // Do Claude Code (AssistantModel::options): família + a versão de hoje.
+    const models = assistantModels?.length ? assistantModels : [{ value: null, label: 'Padrão da conta', resolved: null }];
+    const { data, setData, transform, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '', answer_approvals: Boolean(assistant?.answer_approvals), model: assistant?.model ?? '' });
+    const changed = data.name.trim() !== assistant?.name || data.answer_approvals !== Boolean(assistant?.answer_approvals) || data.model !== (assistant?.model ?? '');
+    transform((d) => ({ ...d, model: d.model || null }));
 
     const submit = (e) => {
         e.preventDefault();
@@ -338,6 +353,20 @@ function AssistantSection() {
                     placeholder="Assistente" onChange={(e) => setData('name', e.target.value)}
                 />
                 {errors.name && <p className="form-error">{errors.name}</p>}
+            </div>
+            <div className="field">
+                <label htmlFor="assistant-model">Modelo</label>
+                <select id="assistant-model" className="input" value={data.model} onChange={(e) => setData('model', e.target.value)}>
+                    {models.map((m) => <option key={m.value ?? ''} value={m.value ?? ''}>{m.label}</option>)}
+                </select>
+                <p className="muted" style={{ margin: '4px 0 0', fontSize: '12.5px' }}>
+                    {(() => {
+                        const resolved = models.find((m) => (m.value ?? '') === data.model)?.resolved;
+                        return resolved ? `Em uso: ${resolved}. ` : '';
+                    })()}
+                    Acompanha a mais nova da família: quando sair uma versão nova, passa para ela ao atualizar o Claude Code. Com o assistente aberto, troca na hora (ou ao fim da resposta em andamento).
+                </p>
+                {errors.model && <p className="form-error">{errors.model}</p>}
             </div>
             <label className="row" style={{ gap: '8px', alignItems: 'flex-start', cursor: 'pointer' }}>
                 <input type="checkbox" checked={data.answer_approvals} onChange={(e) => setData('answer_approvals', e.target.checked)} style={{ marginTop: '3px' }} />

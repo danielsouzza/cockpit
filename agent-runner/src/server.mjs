@@ -37,6 +37,8 @@ import {
     chatRpc,
     chatKeys,
     chatScreen,
+    setChatModel,
+    chatModels,
     stopChatAndWait,
 } from "./chatRegistry.mjs";
 import { sessionUi, setSessionUi, defaultUi, setDefaultUi } from "./sessionUi.mjs";
@@ -224,7 +226,7 @@ app.delete("/accounts/:slug", (req, res) => {
 });
 
 app.post("/sessions/:id/spawn", async (req, res) => {
-    const { project_path, resume_session_id, permission_mode, initial_prompt, account, github_token, restart, context } = req.body ?? {};
+    const { project_path, resume_session_id, permission_mode, model, initial_prompt, account, github_token, restart, context } = req.body ?? {};
 
     if (!project_path) {
         return res.status(422).json({ message: "project_path is required." });
@@ -248,6 +250,7 @@ app.post("/sessions/:id/spawn", async (req, res) => {
             projectPath: project_path,
             resumeSessionId: resume_session_id || undefined,
             permissionMode: permission_mode || undefined,
+            model: model || undefined,
             initialPrompt: initial_prompt || undefined,
             // Quando compactar (config cockpit.context do Laravel).
             context: context || undefined,
@@ -300,6 +303,24 @@ app.post("/sessions/:id/prompt", (req, res) => {
 app.get("/sessions/:id/screen", (req, res) => {
     const screen = getChat(req.params.id) ? chatScreen(req.params.id) : sessionScreen(req.params.id);
     res.json({ live: screen !== null, screen: screen ?? "" });
+});
+
+// Modelos que o Claude Code oferece à conta desta sessão (Configurações →
+// Assistente mostra com a versão). 404: sem chat aberto ou ainda carregando.
+app.get("/sessions/:id/models", (req, res) => {
+    const models = chatModels(req.params.id);
+    res.status(models ? 200 : 404).json(models ? { models } : { message: "Sem lista: o chat não está aberto ou ainda está carregando." });
+});
+
+// Modelo (o do assistente, de Configurações). Só no chat: no terminal o
+// Cockpit reabre o `claude` com --model.
+app.post("/sessions/:id/model", async (req, res) => {
+    if (!getChat(req.params.id)) return res.status(409).json({ message: "Sessão em terminal (ou fechada): reabra com o modelo." });
+    try {
+        res.json({ ok: true, model: await setChatModel(req.params.id, req.body?.model ?? null) });
+    } catch (err) {
+        res.status(422).json({ message: err.message });
+    }
 });
 
 app.post("/sessions/:id/keys", async (req, res) => {

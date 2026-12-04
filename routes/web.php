@@ -116,6 +116,7 @@ Route::put('/settings/claude-accounts/auto', [ClaudeAccountController::class, 'a
 Route::post('/settings/claude-accounts/{account}/login', [ClaudeAccountController::class, 'login'])->name('claude-accounts.login');
 Route::post('/settings/claude-accounts/{account}/login/stop', [ClaudeAccountController::class, 'stopLogin'])->name('claude-accounts.login.stop');
 Route::post('/settings/claude-accounts/{account}/primary', [ClaudeAccountController::class, 'primary'])->name('claude-accounts.primary');
+Route::post('/settings/claude-accounts/{account}/release', [ClaudeAccountController::class, 'release'])->name('claude-accounts.release');
 Route::delete('/settings/claude-accounts/{account}', [ClaudeAccountController::class, 'destroy'])->name('claude-accounts.destroy');
 Route::put('/projects/{project}/claude-account', [ClaudeAccountController::class, 'assign'])->name('projects.claude-account');
 
