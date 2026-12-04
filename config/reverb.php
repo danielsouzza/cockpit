@@ -36,7 +36,11 @@ return [
             'options' => [
                 'tls' => [],
             ],
-            'max_request_size' => env('REVERB_MAX_REQUEST_SIZE', 10_000),
+            // O Laravel publica cada evento num POST pra cá; acima disto o Reverb
+            // responde "Payload too large" e a tela não recebe. 10 KB não cabe a
+            // resposta do assistente (com acento, codificada duas vezes, ~10 bytes
+            // por letra) nem um plano. Servidor local, um usuário: 4 MB.
+            'max_request_size' => env('REVERB_MAX_REQUEST_SIZE', 4_000_000),
             'scaling' => [
                 'enabled' => env('REVERB_SCALING_ENABLED', false),
                 'channel' => env('REVERB_SCALING_CHANNEL', 'reverb'),

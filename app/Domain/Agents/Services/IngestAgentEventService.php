@@ -3,8 +3,8 @@
 namespace App\Domain\Agents\Services;
 
 use App\Domain\Agents\Accounts\AccountUsage;
-use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Agents\Approvals;
+use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Assistant\AssistantTasks;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Events\AgentSessionUpdated;
@@ -62,8 +62,11 @@ class IngestAgentEventService
             $agentSession->activity = $event->activity;
         }
 
+        // Fim do turno (Stop) manda o `git status` de agora: é a lista de
+        // verdade e substitui. Somada pra sempre, ela só crescia (a sessão é
+        // reaproveitada) e o broadcast passava do limite do Reverb.
         if ($event->filesChanged !== null) {
-            $agentSession->files_changed = array_values(array_unique([
+            $agentSession->files_changed = $event->hookEvent === 'Stop' ? array_values($event->filesChanged) : array_values(array_unique([
                 ...($agentSession->files_changed ?? []),
                 ...$event->filesChanged,
             ]));

@@ -230,6 +230,10 @@ return [
             'pct' => 60,
             'sleep' => true,
             'min_tokens' => 30000,
+            // Ferramentas do MCP carregadas na abertura (ENABLE_TOOL_SEARCH=false):
+            // adiadas, cada sessão nova ou compactação gastava um turno a mais
+            // só pra achá-las (65 ToolSearch em 3 dias). No prefixo, ficam em cache.
+            'tool_search' => false,
         ],
         'project' => [
             'window' => (int) env('COCKPIT_PROJECT_CONTEXT_WINDOW', 200000),

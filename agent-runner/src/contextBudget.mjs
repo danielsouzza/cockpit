@@ -23,6 +23,7 @@ export function contextEnv(budget) {
     if (budget.pct > 0 && budget.pct <= 100) env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = String(budget.pct);
     if (budget.sleep) env.CLAUDE_CODE_SLEEP_COMPACT = "1";
     if (budget.min_tokens) env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = String(Math.round(budget.min_tokens));
+    if (budget.tool_search === false) env.ENABLE_TOOL_SEARCH = "false";
 
     return env;
 }

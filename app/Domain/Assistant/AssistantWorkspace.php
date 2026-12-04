@@ -45,7 +45,11 @@ class AssistantWorkspace
      */
     private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v1.md', 'assistant/CLAUDE.v2.md'];
 
-    public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'mcp__cockpit'];
+    // Agent/Task: subagente (o nome mudou; os dois). Cron*: agendar checagem
+    // por conta própria — cada disparo é um turno relendo a conversa inteira,
+    // e os avisos do Cockpit já chegam sozinhos (em 02/12 ele criou 14 crons
+    // de 4 em 4 min pra conferir tarefas).
+    public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'Task', 'CronCreate', 'CronList', 'CronDelete', 'mcp__cockpit'];
 
     /**
      * Sempre pedem aprovação, mesmo com `mcp__projects` liberado (ask
