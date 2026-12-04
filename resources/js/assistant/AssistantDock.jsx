@@ -409,8 +409,21 @@ export default function AssistantDock() {
             else if (decision === 'later') deferredSpeech.current = { text: event.last_message, key };
         };
 
+        // Chat de projeto em conversa direta terminou e ficou sem resposta:
+        // frase pronta do Cockpit, falada como um aviso (sem turno dele).
+        const onDirectWaiting = (event) => {
+            const key = `direct:${event.project_id}:${event.at}`;
+            const decision = speechDecision({ summary: null, muted: mutedRef.current, listening: listeningRef.current });
+            if (decision === 'now' && claimSpeech(key)) speak(event.text, { key, onBlocked });
+            else if (decision === 'later') deferredSpeech.current = { text: event.text, key };
+        };
+
         channel.listen('.agent-session.updated', onUpdated);
-        return () => channel.stopListening('.agent-session.updated', onUpdated);
+        channel.listen('.direct-chat.waiting', onDirectWaiting);
+        return () => {
+            channel.stopListening('.agent-session.updated', onUpdated);
+            channel.stopListening('.direct-chat.waiting', onDirectWaiting);
+        };
     }, [enabled, onEvent, onProjectEvent, refreshTasks, onBlocked]);
 
     // O estado vem por push; um evento perdido (notebook dormiu, Wi-Fi,

@@ -336,8 +336,8 @@ function AssistantSection() {
     const { assistant, assistantModels } = usePage().props;
     // Do Claude Code (AssistantModel::options): família + a versão de hoje.
     const models = assistantModels?.length ? assistantModels : [{ value: null, label: 'Padrão da conta', resolved: null }];
-    const { data, setData, transform, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '', answer_approvals: Boolean(assistant?.answer_approvals), model: assistant?.model ?? '', allow_merge: Boolean(assistant?.allow_merge) });
-    const changed = data.name.trim() !== assistant?.name || data.answer_approvals !== Boolean(assistant?.answer_approvals) || data.model !== (assistant?.model ?? '') || data.allow_merge !== Boolean(assistant?.allow_merge);
+    const { data, setData, transform, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '', answer_approvals: Boolean(assistant?.answer_approvals), model: assistant?.model ?? '', allow_merge: Boolean(assistant?.allow_merge), remind_finished: Boolean(assistant?.remind_finished) });
+    const changed = data.name.trim() !== assistant?.name || data.answer_approvals !== Boolean(assistant?.answer_approvals) || data.model !== (assistant?.model ?? '') || data.allow_merge !== Boolean(assistant?.allow_merge) || data.remind_finished !== Boolean(assistant?.remind_finished);
     transform((d) => ({ ...d, model: d.model || null }));
 
     const submit = (e) => {
@@ -385,6 +385,15 @@ function AssistantSection() {
                     Deixar os projetos fazerem merge de PR quando você pedir pelo assistente
                     <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
                         Libera o <code>gh pr merge</code> no .claude/settings.json de cada projeto, sem a trava do modo auto. Vale para qualquer merge que o terminal do projeto rodar, e merge na main pode publicar. Terminal já aberto pode precisar reabrir para valer.
+                    </span>
+                </span>
+            </label>
+            <label className="row" style={{ gap: '8px', alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input type="checkbox" checked={data.remind_finished} onChange={(e) => setData('remind_finished', e.target.checked)} style={{ marginTop: '3px' }} />
+                <span>
+                    Avisar quando o chat de um projeto terminar e você não responder em 5 min
+                    <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
+                        Vale quando você está conversando direto com o chat do projeto: aí o assistente não fala daquele projeto na hora, e se o chat ficar esperando uma decisão sua por 5 min ele avisa de qualquer jeito. Ligada, avisa também quando o chat só terminou de responder, com uma frase pronta (sem gastar o assistente), aqui e nos canais.
                     </span>
                 </span>
             </label>

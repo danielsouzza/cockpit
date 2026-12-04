@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\Assistant\ApprovalRelay;
 use App\Domain\Assistant\AssistantModel;
 use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\DirectConversation;
 use App\Domain\Assistant\MergePermission;
 use App\Domain\Assistant\VoiceSettings;
 use App\Domain\Projects\Services\ProjectOnboardingService;
@@ -46,6 +47,7 @@ class SettingsController extends Controller
             'name' => ['required', 'string', 'max:30', 'regex:/^[\pL\pN][\pL\pN \'-]*$/u'],
             'answer_approvals' => ['sometimes', 'boolean'],
             'allow_merge' => ['sometimes', 'boolean'],
+            'remind_finished' => ['sometimes', 'boolean'],
             'model' => ['sometimes', 'nullable', Rule::in(AssistantModel::values())],
         ], [
             'name.regex' => 'Use letras, números, espaço, hífen ou apóstrofo.',
@@ -58,6 +60,10 @@ class SettingsController extends Controller
 
         if (array_key_exists('answer_approvals', $data)) {
             ApprovalRelay::setEnabled((bool) $data['answer_approvals']);
+        }
+
+        if (array_key_exists('remind_finished', $data)) {
+            DirectConversation::setRemindFinished((bool) $data['remind_finished']);
         }
 
         if (array_key_exists('model', $data)) {

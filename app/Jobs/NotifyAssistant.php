@@ -6,6 +6,7 @@ use App\Domain\Agents\Services\SessionLiveness;
 use App\Domain\Assistant\ApprovalRelay;
 use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\DirectConversation;
 use App\Models\AgentSession;
 use App\Models\Approval;
 use App\Models\AssistantTask;
@@ -31,8 +32,9 @@ class NotifyAssistant implements ShouldQueue
     /** $notice: aviso pronto (ex.: limite de uso) no lugar do de status. */
     public function __construct(public int $agentSessionId, public string $status, public ?int $taskId = null, public ?string $notice = null) {}
 
-    public function handle(AssistantWorkspace $assistant, SessionLiveness $liveness): void
+    public function handle(AssistantWorkspace $assistant, SessionLiveness $liveness, ?DirectConversation $direct = null): void
     {
+        $direct ??= app(DirectConversation::class);
         $agentSession = AgentSession::with('project.parent')->find($this->agentSessionId);
         $assistantProject = Project::query()->where('kind', Project::KIND_ASSISTANT)->first();
         $assistantSession = $assistantProject?->agentSessions()->latest('id')->first();
@@ -53,11 +55,25 @@ class NotifyAssistant implements ShouldQueue
             return;
         }
 
-        FlushAssistantNotices::add(match (true) {
+        $text = match (true) {
             $this->notice !== null => "[Cockpit] {$this->notice}",
             $task !== null => self::taskMessage($task, $agentSession),
             default => self::message($agentSession, $this->status),
-        });
+        };
+
+        // O usuário está conversando direto com o chat deste projeto: o
+        // assistente não fala dele agora (CheckDirectWait avisa se o chat
+        // ficar esperando). O de esperar decisão se refaz na hora do aviso,
+        // com os pedidos de então; os outros ficam guardados.
+        if ($task === null && $direct->holds($agentSession)) {
+            if ($this->status !== AgentSession::STATUS_NEEDS_INPUT) {
+                $direct->hold($agentSession, $text);
+            }
+
+            return;
+        }
+
+        FlushAssistantNotices::add($text);
     }
 
     /** Resposta até este tamanho vai colada no aviso; maior, por get_task (fica na conversa dele). */
@@ -122,7 +138,7 @@ class NotifyAssistant implements ShouldQueue
         return $text.' Conte ao usuário em uma frase o essencial.';
     }
 
-    private static function where(Project $project): string
+    public static function where(Project $project): string
     {
         $name = $project->parent?->name ?? $project->name;
 

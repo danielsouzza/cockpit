@@ -13,6 +13,7 @@ const NOTIFY = {
     needs_input: 'está com dúvida',
     account_switched: 'trocou de conta do Claude',
     account_limited: 'bateu no limite da conta do Claude',
+    direct_waiting: 'terminou e está esperando sua resposta',
 };
 
 function timeAgo(iso) {
@@ -113,14 +114,36 @@ export function useAgentFeed(initialSpaces, currentId) {
             window.setTimeout(() => dismissToast(n.id), 12000);
         };
 
+        // Conversa direta com o chat do projeto sem resposta no prazo (CheckDirectWait).
+        const onDirectWaiting = (event) => {
+            const found = findFolder(spacesRef.current, event.project_id);
+            const n = pushNotification({
+                key: `${event.project_id}:direct_waiting:${event.at}`,
+                projectId: event.project_id,
+                spaceName: found?.space.name ?? event.project_name,
+                where: found && found.folder.id !== found.space.id ? found.folder.branch || found.folder.name : 'principal',
+                status: 'direct_waiting',
+                summary: null,
+                read: false,
+            });
+            setToasts((t) => [n, ...t].slice(0, 4));
+            window.setTimeout(() => dismissToast(n.id), 12000);
+
+            if (n.fresh && document.visibilityState !== 'visible') {
+                notify(n.spaceName, { body: event.text, tag: `cockpit-${event.project_id}`, data: { id: n.id, projectId: n.projectId, url: route('projects.show', n.projectId) } });
+            }
+        };
+
         channel.listen('.agent-session.updated', onUpdated);
         channel.listen('.claude-account.limited', onLimited);
+        channel.listen('.direct-chat.waiting', onDirectWaiting);
         // Clicou na notificação do sistema: abre o projeto e marca como lida.
         const offOpen = onNotificationOpen((data) => data.projectId && go({ id: data.id, projectId: data.projectId }));
         return () => {
             offOpen();
             channel.stopListening('.agent-session.updated', onUpdated);
             channel.stopListening('.claude-account.limited', onLimited);
+            channel.stopListening('.direct-chat.waiting', onDirectWaiting);
         };
     }, [dismissToast]);
 

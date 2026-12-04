@@ -267,6 +267,10 @@ return [
         // ~/.cockpit/jarvis era o nome antigo: segue valendo até o bin/cockpit renomear.
         'dir' => env('COCKPIT_ASSISTANT_DIR', ! is_dir($hostHome.'/.cockpit/assistant') && is_dir($hostHome.'/.cockpit/jarvis') ? $hostHome.'/.cockpit/jarvis' : $hostHome.'/.cockpit/assistant'),
         'mcp_command' => ['node', '/app/src/mcp/projects.mjs'],
+        // Conversando direto com o chat de um projeto, o assistente só fala
+        // daquele projeto se o chat ficar esperando o usuário este tanto
+        // (App\Domain\Assistant\DirectConversation).
+        'direct_wait_minutes' => (int) env('COCKPIT_DIRECT_WAIT_MINUTES', 5),
         'elevenlabs' => [
             'model' => env('COCKPIT_ELEVENLABS_MODEL', 'eleven_flash_v2_5'),
             // "Adam" — a stock multilingual voice; override per integration.
