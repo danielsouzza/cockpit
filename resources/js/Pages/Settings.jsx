@@ -398,6 +398,39 @@ function AssistantSection() {
     );
 }
 
+function ProjectsSection() {
+    const { projects } = usePage().props;
+    const saved = Boolean(projects?.editor_delegation);
+    const { data, setData, put, processing, recentlySuccessful, errors } = useForm({ editor_delegation: saved });
+
+    const submit = (e) => {
+        e.preventDefault();
+        put(route('settings.projects.update'), { preserveScroll: true });
+    };
+
+    return (
+        <form onSubmit={submit} className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <h2 className="card-title" style={{ margin: 0 }}>Projetos</h2>
+            <label className="row" style={{ gap: '8px', alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input type="checkbox" checked={data.editor_delegation} onChange={(e) => setData('editor_delegation', e.target.checked)} style={{ marginTop: '3px' }} />
+                <span>
+                    Planejar no modelo da conta e delegar as edições a um subagente em Sonnet
+                    <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
+                        O projeto continua investigando e decidindo no modelo da conta e passa a aplicar as edições já decididas a um subagente "editor" no Sonnet, que começa de uma conversa pequena e custa menos. Vale para as sessões abertas daqui em diante; as que já estão abertas não mudam. Não grava nada nos arquivos do projeto.
+                    </span>
+                </span>
+            </label>
+            {errors.editor_delegation && <p className="form-error">{errors.editor_delegation}</p>}
+            <div className="row" style={{ gap: '8px', justifyContent: 'flex-end' }}>
+                {recentlySuccessful && <span className="muted" style={{ fontSize: '13px' }}>Salvo</span>}
+                <button type="submit" className="btn btn-primary" disabled={processing || data.editor_delegation === saved}>
+                    {processing ? <Spinner /> : 'Salvar'}
+                </button>
+            </div>
+        </form>
+    );
+}
+
 function WhatsAppSection() {
     const whatsapp = useWhatsApp({ poll: true });
     const { status } = whatsapp;
@@ -621,6 +654,7 @@ export default function Settings({ voice, providers }) {
                     <ClaudeAccountsSection />
                     <InstructionsSection />
                     <AssistantSection />
+                    <ProjectsSection />
                     <TelegramSection />
                     <WhatsAppSection />
                     <KeepAwakeSection />

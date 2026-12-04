@@ -1,4 +1,5 @@
 import { contextEnv } from "./contextBudget.mjs";
+import { cliArgs } from "./delegation.mjs";
 import pty from "node-pty";
 import { claudeProjectDir } from "./claudePaths.mjs";
 import { confirmLimit, looksLikeLimit } from "./usageLimit.mjs";
@@ -275,17 +276,18 @@ export function prepareClaudeConfig(configDir, projectPath) {
  * depois deles. `model`: o do assistente (Configurações); sem ele, o
  * padrão da conta.
  */
-export function claudeArgs({ initialPrompt, resumeSessionId, permissionMode, model, cockpitMcp }) {
+export function claudeArgs({ initialPrompt, resumeSessionId, permissionMode, model, cockpitMcp, delegation }) {
     const args = [];
     if (initialPrompt) args.push(initialPrompt);
     if (resumeSessionId) args.push("--resume", resumeSessionId);
     if (permissionMode) args.push("--permission-mode", permissionMode);
     if (model) args.push("--model", model);
+    args.push(...cliArgs(delegation));
     if (cockpitMcp) args.push("--mcp-config", cockpitMcp, "--allowedTools", "mcp__cockpit");
     return args;
 }
 
-export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit }) {
+export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, context, delegation, onExit, onLimit }) {
     const key = String(agentSessionId);
     const existing = sessions.get(key);
 
@@ -319,6 +321,7 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
         permissionMode,
         model,
         cockpitMcp: projectPath.startsWith(onboardingDir()) ? undefined : COCKPIT_MCP,
+        delegation: projectPath.startsWith(onboardingDir()) ? undefined : delegation,
     });
 
     const logPath = path.join(LOG_DIR, `session-${key}.log`);

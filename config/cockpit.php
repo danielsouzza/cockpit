@@ -161,6 +161,19 @@ return [
 
     /*
     |--------------------------------------------------------------------
+    | Delegar edições (Configurações → Projetos)
+    |--------------------------------------------------------------------
+    |
+    | Modelo do subagente "editor" (App\Domain\Agents\EditorDelegation):
+    | a família ("sonnet" acompanha a versão nova) ou um id completo.
+    |
+    */
+    'delegation' => [
+        'model' => env('COCKPIT_EDITOR_MODEL', 'sonnet'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------
     | Android nativo
     |--------------------------------------------------------------------
     |

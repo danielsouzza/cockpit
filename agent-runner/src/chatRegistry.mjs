@@ -13,6 +13,7 @@ import { listSessions, query } from "@anthropic-ai/claude-agent-sdk";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { limitOnce } from "./contextBudget.mjs";
+import { chatOptions } from "./delegation.mjs";
 import { changeModel, listModels } from "./chatModel.mjs";
 import { changedOnly, usageOf } from "./usage.mjs";
 import { changeMode, handOverClients, modeLine, nextMode, planApprovedToAuto, recordMode } from "./chatMode.mjs";
@@ -93,7 +94,7 @@ export function liveChatIds() {
  * sessão / rewind sem o navegador perder a conexão).
  */
 export function spawnChat(args) {
-    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit, onUsage, clients } = args;
+    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, context, delegation, onExit, onLimit, onUsage, clients } = args;
     const key = String(agentSessionId);
     if (chats.has(key)) return { status: "already_running" };
 
@@ -159,6 +160,8 @@ export function spawnChat(args) {
             pathToClaudeCodeExecutable: CLAUDE_BIN,
             abortController,
             systemPrompt: { type: "preset", preset: "claude_code" },
+            // Subagente editor (delegation.mjs): `agents` e a instrução anexada ao prompt acima.
+            ...(isOnboarding ? {} : chatOptions(delegation)),
             settingSources: ["user", "project", "local"],
             mcpServers: isOnboarding ? undefined : COCKPIT_MCP_SERVERS,
             allowedTools: isOnboarding ? undefined : ["mcp__cockpit"],

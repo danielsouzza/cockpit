@@ -2,6 +2,7 @@
 
 namespace App\Domain\Agents\Services;
 
+use App\Domain\Agents\EditorDelegation;
 use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantModel;
 use App\Domain\Projects\Services\ProjectOnboardingService;
@@ -82,6 +83,8 @@ class DispatchSessionService
                     'context' => config('cockpit.context.'.($agentSession->project->isAssistant() ? 'assistant' : 'project')),
                     // Modelo do assistente (Configurações); projetos: o padrão da conta.
                     'model' => $agentSession->project->isAssistant() ? AssistantModel::current() : null,
+                    // Subagente editor (Configurações → Projetos); o assistente não usa.
+                    'delegation' => $agentSession->project->isAssistant() ? null : EditorDelegation::payload(),
                     'initial_prompt' => $initialPrompt,
                     'trust_folder' => $trustFolder,
                     // Conta do Claude do projeto (fixa ou a principal).
