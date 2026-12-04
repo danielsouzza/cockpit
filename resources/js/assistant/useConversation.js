@@ -7,6 +7,7 @@
 // a reload e aparecer nas outras abas sem duplicar.
 import { getJson } from '@/lib/http';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { applyResync, matchPending } from './voiceLogic';
 
 const HISTORY_KEY = 'cockpit:assistant:history';
 // Nome antigo (antes de "assistant"): lido só enquanto o novo não existe.
@@ -72,11 +73,12 @@ export function applyEvent(turns, event, now = Date.now()) {
     };
 
     // Começo de turno: o seu pedido (já na tela como "enviando") ou um aviso do Cockpit.
+    // O pedido pendente é o de mesmo texto: aviso ou mensagem de canal que
+    // entra antes é outro turno, não "rouba" o seu.
     if (hook === 'UserPromptSubmit') {
-        const pending = next.findIndex((t) => t.status === 'sending' || t.status === 'queued');
-        const live = lastLiveIndex(next);
+        const pending = matchPending(next, s.summary);
         if (pending >= 0) patch(pending, { status: 'working', startedAt: now, activity: 'Pensando…' });
-        else if (live < 0) next.push(startTurn(s.summary, now));
+        else next.push(startTurn(s.summary, now));
         return next;
     }
 
@@ -159,6 +161,9 @@ export function useConversation() {
 
     const onEvent = useCallback((event) => setTurns((current) => applyEvent(current, event)), []);
 
+    /** Estado real da sessão (evento perdido): fecha o que ficou preso. */
+    const resync = useCallback((session) => setTurns((current) => applyResync(current, session)), []);
+
     /** Seu pedido, já na tela antes do terminal confirmar. Devolve o id. */
     const addPending = useCallback((text) => {
         const id = newId();
@@ -173,7 +178,7 @@ export function useConversation() {
         setTurns((current) => current.map((t) => (t.id === id ? { ...t, status: 'error', error: message, endedAt: Date.now() } : t)));
     }, []);
 
-    return { turns, onEvent, addPending, failPending };
+    return { turns, onEvent, resync, addPending, failPending };
 }
 
 /** Tarefas que o assistente mandou pros projetos e ainda não voltaram. */

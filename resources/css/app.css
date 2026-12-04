@@ -900,6 +900,8 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 /* ══════════════════════════════════════════════════════════════════════════
    Assistente de voz (resources/js/assistant/AssistantDock.jsx)
    ══════════════════════════════════════════════════════════════════════ */
+/* Encaixe do dock no topo (o dock é montado uma vez, app.jsx): não ocupa caixa. */
+.assistant-dock-slot { display: contents; }
 .assistant-mic[data-enabled] { color: var(--color-accent-300); }
 .assistant-mic[data-phase="listening"] { background: color-mix(in srgb, #e08a8a 22%, transparent); color: #f2b8b8; }
 .assistant-mic { touch-action: none; user-select: none; }

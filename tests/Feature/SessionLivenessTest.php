@@ -1,9 +1,11 @@
 <?php
 
 use App\Domain\Agents\Services\SessionLiveness;
+use App\Events\AgentSessionUpdated;
 use App\Models\AgentSession;
 use App\Models\Project;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 
 beforeEach(function () {
@@ -56,4 +58,15 @@ it('agent-runner avisa saída do processo', function () {
         ->assertJson(['status' => 'idle']);
 
     expect($session->fresh()->status)->toBe('idle');
+});
+
+it('sessão morta fechada pela conferência avisa a tela (senão o dock fica em "Pensando…")', function () {
+    Event::fake([AgentSessionUpdated::class]);
+    Http::fake(['runner/sessions' => Http::response(['live' => []])]);
+    $project = Project::create(['name' => 'X', 'slug' => 'x-'.uniqid(), 'path' => '/tmp/x-'.uniqid()]);
+    $dead = $project->agentSessions()->create(['status' => AgentSession::STATUS_RUNNING, 'transcript_path' => '/tmp/t.jsonl']);
+
+    app(SessionLiveness::class)->reconcile();
+
+    Event::assertDispatched(AgentSessionUpdated::class, fn ($e) => $e->agentSession->is($dead) && $e->agentSession->status === AgentSession::STATUS_IDLE);
 });

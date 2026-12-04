@@ -53,10 +53,14 @@ class SessionLiveness
 
         $active
             ->reject(fn (AgentSession $session) => in_array((string) $session->id, $live, true))
-            ->each(fn (AgentSession $session) => $session->update([
-                'status' => AgentSession::STATUS_IDLE,
-                'finished_at' => $session->finished_at ?? now(),
-            ]));
+            ->each(function (AgentSession $session) {
+                $session->update([
+                    'status' => AgentSession::STATUS_IDLE,
+                    'finished_at' => $session->finished_at ?? now(),
+                ]);
+                // Sem isso a tela (dock, painel) seguia mostrando "rodando".
+                AgentSessionUpdated::broadcastFor($session->load('project'));
+            });
     }
 
     public function isLive(AgentSession $agentSession): bool

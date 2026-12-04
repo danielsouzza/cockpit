@@ -5,7 +5,7 @@ import { NotificationBell, Toaster, useAgentFeed } from '@/Components/notificati
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
 import Logo from '@/Components/ui/Logo';
 import CommandPalette from '@/Components/sidebar/CommandPalette';
-import AssistantDock from '@/assistant/AssistantDock';
+import { setDockSlot } from '@/assistant/dockSlot';
 import { useNotifications } from '@/Components/notifications/store';
 import { setAppBadge, useInstallPrompt } from '@/pwa';
 import { SpacesPopover } from '@/Components/sidebar/SpacesPopover';
@@ -207,7 +207,8 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
                             <span className="status-dot" data-status="running" /> {totalActive} em execução
                         </span>
                     )}
-                    <AssistantDock />
+                    {/* O dock (montado uma vez, app.jsx) aparece aqui. */}
+                    <span ref={setDockSlot} className="assistant-dock-slot" />
                     {canInstall && (
                         <button type="button" className="topbar-icon-btn" title="Instalar o Cockpit como app (janela própria, ícone e avisos)" aria-label="Instalar o Cockpit como app" onClick={install}>
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12M7 10l5 5 5-5" /><path d="M5 21h14" /></svg>

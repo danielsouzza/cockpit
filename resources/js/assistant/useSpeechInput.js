@@ -60,11 +60,13 @@ export function useSpeechInput({ lang = 'pt-BR', onFinal, onError } = {}) {
         rec.onerror = (event) => {
             // "no-speech"/"aborted" são normais (silêncio, cancelou).
             if (['no-speech', 'aborted'].includes(event.error)) return;
+            // Fatal (ex.: "network" no meio de um ditado longo): encerra, mas
+            // o que já tinha sido entendido vai junto no erro, não some.
             if (FATAL.includes(event.error)) {
                 modeRef.current = 'idle';
                 endRef.current = 'cancel';
             }
-            callbacks.current.onError?.(event.error);
+            callbacks.current.onError?.(event.error, FATAL.includes(event.error) ? finalRef.current.replace(/\s+/g, ' ').trim() : '');
         };
 
         rec.onend = () => {
