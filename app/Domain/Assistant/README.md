@@ -55,10 +55,14 @@ marca fecha a tarefa: o que o usuário faz no terminal no meio do caminho
 não volta pro assistente.
 
 - `then` ("depois manda pro front consumir") fica em `next_step` e volta
-  no aviso pro assistente executar.
-- Resposta até 6000 caracteres vai colada no aviso; maior, o aviso manda
-  ler com `get_task` (`GET /api/assistant/tasks/{id}?offset=`, partes de
-  40 mil). O hook guarda até 200 mil (`last_message` é MEDIUMTEXT).
+  no aviso pro assistente executar. Pra repassar a resposta a outro
+  projeto, ele usa `send_instruction` com `com_resposta_da_tarefa`: o
+  servidor anexa a resposta inteira (ele não copia pela própria saída).
+- Resposta até 2500 caracteres (`NotifyAssistant::INLINE`) vai colada no
+  aviso; maior, o aviso manda ler com `get_task`
+  (`GET /api/assistant/tasks/{id}?offset=`, partes de 12 mil,
+  `AssistantTasks::PART`), só o que precisa. O hook guarda até 200 mil
+  (`last_message` é MEDIUMTEXT).
 - Projeto que não seguir o pedido (sem a marca) não avisa — dá pra ver
   com `get_project`.
 
@@ -91,9 +95,12 @@ não volta pro assistente.
   assistente no transcript). Fica salvo em `agent_sessions.last_message`.
 - `Api\AssistantController` — API do MCP (token compartilhado, igual aos hooks).
 - `VoiceAssistantController` — `start`, `message`, `speech` (navegador),
-  `interrupt` (Esc no terminal dele; como o Stop não roda quando o
-  usuário interrompe, a sessão volta pra `idle` ali mesmo) e `tasks`
-  (tarefas pendentes com o que o projeto está fazendo agora).
+  `interrupt` (o runner interrompe o turno: no chat, pelo SDK; no
+  terminal, Esc. Como o Stop não roda numa interrupção, a sessão volta pra
+  `idle` ali mesmo, e o runner avisa em `/agent-sessions/{id}/interrupted`
+  quando o Parar vem do painel), `state` (o estado real, pro dock
+  ressincronizar) e `tasks` (diretas pendentes e as de plano em qualquer
+  etapa, com o que o projeto está fazendo agora).
 - `AssistantSteps` — passo do assistente em português pro dock
   ("Mandando instrução pro TechRios", com a instrução como detalhe).
 - `ElevenLabsSpeech` — TTS opcional (integração `elevenlabs`, chave fica
@@ -165,8 +172,13 @@ sempre", e o modal fecha sozinho. Ele nunca decide por conta própria; com a
 chave desligada, a API recusa (403) e ele só avisa.
 
 A persona (`resources/assistant/CLAUDE.md`) é escrita uma vez; uma
-persona igual a uma versão anterior sem edição (`CLAUDE.v1.md`) é trocada
-pela atual, com cópia em `CLAUDE.md.bak`. Persona editada fica.
+persona igual a uma versão anterior sem edição (`CLAUDE.v0.md` a
+`CLAUDE.v5.md`, toda versão que já esteve no repositório) é trocada pela
+atual, com cópia em `CLAUDE.md.bak`. Persona editada fica. Ao mudar a
+persona, a atual vira a próxima `CLAUDE.vN.md` em `PREVIOUS_PERSONAS`.
+Trocar o nome do assistente troca o nome no arquivo; se o nome antigo é
+uma palavra do próprio template ("Cockpit", "Claude"), só o título e o
+"Você é …".
 
 ## Canal WhatsApp
 
@@ -335,8 +347,10 @@ ApprovalChanged ─► SendApprovalToChannels ─► TelegramChannel ─► mens
 ```
 
 - **Sem URL pública:** o long polling é a conexão saindo daqui; o
-  Telegram segura a resposta até chegar mensagem. O offset fica no banco,
-  então nada se perde num restart (o Telegram guarda os updates por 24 h).
+  Telegram segura a resposta até chegar mensagem. O offset fica no banco
+  e avança antes de tratar cada mensagem (uma que derruba o handler não
+  volta em loop); o preço é que um restart no meio do tratamento perde
+  aquela mensagem.
 - **Tudo no Laravel:** não há container à parte. Token (criptografado),
   bot, chat pareado e interruptores ficam em `Setting`
   (`Telegram\TelegramSettings`). O poller relê a cada volta: trocar ou
@@ -408,3 +422,16 @@ transcript). O que dá pra controlar é o tamanho da conversa na hora da troca.
   então é aproximado — bom pra ler um menu ou erro, não pra tudo.
 - Instrução mandada a um projeto *no meio* de um turno: o fim desse turno
   já conta como "terminou".
+- Tarefa direta roda num subagente: o turno principal do projeto termina
+  logo. Até a resposta marcada chegar, a tarefa fica aberta (`open_task`)
+  e o projeto conta como ocupado.
+- Tarefa de plano que termina o turno sem apresentar plano fica em
+  `planning` (voltar sozinha pra fila poderia replanejar em loop); fecha
+  pelo assistente ou pelo usuário.
+- Token compartilhado: os hooks, o runner, o bridge do WhatsApp e o MCP do
+  assistente usam o mesmo `hook_token`, e os projetos rodam comandos no
+  container do runner, que monta `~/.cockpit` e a pasta de projetos. Um
+  projeto comprometido consegue falar com a API do assistente. As ações
+  que só o usuário pede (mandar WhatsApp a um contato, aprovar pedido)
+  são recusadas em turno aberto por aviso, mas isolar de verdade exige
+  separar o runner.
