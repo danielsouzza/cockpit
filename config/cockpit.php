@@ -203,4 +203,18 @@ return [
         'api_url' => env('COCKPIT_TELEGRAM_API_URL', 'https://api.telegram.org'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Manter o computador acordado
+    |--------------------------------------------------------------------------
+    |
+    | Pasta compartilhada com o ajudante do host (bin/cockpit-awake): aqui
+    | se grava o pedido, lá se segura o computador acordado. Montada no
+    | container do app no mesmo caminho do host. Ver app/Domain/Host/KeepAwake.php.
+    |
+    */
+    'awake' => [
+        'dir' => env('COCKPIT_AWAKE_DIR', $hostHome.'/.cockpit/awake'),
+    ],
+
 ];

@@ -373,6 +373,85 @@ function WhatsAppSection() {
     );
 }
 
+const OS_LABEL = { macos: 'macOS', linux: 'Linux', wsl: 'Windows (WSL)', custom: 'comando próprio' };
+
+/** Manter o computador acordado: o ajudante do host (bin/cockpit-awake) é quem segura. */
+function KeepAwakeSection() {
+    const [status, setStatus] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+
+    useEffect(() => {
+        const refresh = () => getJson(route('settings.keep-awake')).then(setStatus).catch(() => {});
+        refresh();
+        const timer = window.setInterval(refresh, 3000);
+        return () => window.clearInterval(timer);
+    }, []);
+
+    const toggle = async (on) => {
+        setBusy(true);
+        setError(null);
+        try {
+            setStatus(
+                await getJson(route('settings.keep-awake.update'), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...xsrfHeader() },
+                    body: JSON.stringify({ on }),
+                }),
+            );
+        } catch (e) {
+            setError(e.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const online = status?.helper === 'running';
+    const dot = !online ? 'stopped' : status.active ? 'running' : 'idle';
+    const label = !status
+        ? ''
+        : !online
+          ? 'Ajudante do host fora'
+          : status.active
+            ? `Acordado · ${status.command}`
+            : status.supported
+              ? 'Pode dormir'
+              : 'Sem suporte neste sistema';
+
+    return (
+        <section className="card wa-card">
+            <header className="wa-head">
+                <div>
+                    <h2 className="card-title" style={{ margin: 0 }}>Manter o computador acordado</h2>
+                    <p className="wa-muted">Para os agentes seguirem rodando com você longe. Também dá para pedir ao assistente: "mantenha-se acordado", "pode dormir".</p>
+                </div>
+                {status && (
+                    <span className="wa-status">
+                        <span className="status-dot" data-status={dot} />
+                        {label}
+                    </span>
+                )}
+            </header>
+            {!status && <Spinner />}
+            {status && (
+                <label className="wa-switch" data-disabled={busy ? '' : undefined}>
+                    <input type="checkbox" role="switch" checked={status.wanted} disabled={busy} onChange={(e) => toggle(e.target.checked)} />
+                    <span className="wa-switch-track" aria-hidden="true" />
+                    <span>{status.wanted ? 'Manter acordado (sistema e tela)' : 'Deixar dormir normalmente'}</span>
+                </label>
+            )}
+            {status && !online && (
+                <div className="callout wa-row">
+                    <span>Quem segura o computador acordado é um ajudante no próprio computador, fora dos containers. Instale uma vez, na pasta do Cockpit:</span>
+                    <CopyChip text="bin/cockpit awake install" />
+                </div>
+            )}
+            {online && status.os && <p className="wa-muted" style={{ margin: 0 }}>Sistema: {OS_LABEL[status.os] ?? status.os}.</p>}
+            {error && <p className="form-error" style={{ margin: 0 }}>{error}</p>}
+        </section>
+    );
+}
+
 function TelegramSection() {
     const telegram = useTelegram({ poll: true });
     const { status } = telegram;
@@ -494,6 +573,7 @@ export default function Settings({ voice, providers }) {
                     <AssistantSection />
                     <TelegramSection />
                     <WhatsAppSection />
+                    <KeepAwakeSection />
                     <VoiceSection voice={voice} providers={providers} />
                 </div>
             </div>

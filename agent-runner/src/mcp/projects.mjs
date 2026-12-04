@@ -16,6 +16,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { loadToken } from "../token.mjs";
 import { CHANNELS, switchChannel } from "./channelSwitch.mjs";
+import { keepAwake } from "./keepAwake.mjs";
 
 const token = loadToken();
 // Same env agent-runner already has (http://app/api/agent-events): only
@@ -268,6 +269,23 @@ server.registerTool(
     async ({ channel, conversation, notices }) => {
         try {
             return text(await switchChannel(api, { channel, conversation, notices }));
+        } catch (err) {
+            return failure(err);
+        }
+    },
+);
+
+server.registerTool(
+    "keep_awake",
+    {
+        title: "Manter o computador acordado",
+        description:
+            "Mantém o computador e a tela acordados (on=true) ou deixa dormir de novo (on=false), quando o usuário pedir, com qualquer jeito de dizer: 'mantenha-se acordado', 'fica acordado', 'mantém a tela acesa', 'não deixa o computador dormir' (on=true); 'pode dormir', 'pode deixar dormir', 'libera o computador' (on=false). Quem segura é o ajudante do host (caffeinate no macOS, systemd-inhibit no Linux, SetThreadExecutionState no Windows). Confirme o que ficou; se o ajudante não estiver rodando, diga como instalar.",
+        inputSchema: { on: z.boolean().describe("true: manter acordado; false: pode dormir") },
+    },
+    async ({ on }) => {
+        try {
+            return text(await keepAwake(api, { on }));
         } catch (err) {
             return failure(err);
         }

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Cockpit — mantém o computador e a tela acordados quando pedirem.
+#
+# Roda NO HOST (um container não impede o computador de dormir), como
+# serviço de login: `bin/cockpit awake install`. A única ligação com o
+# Cockpit é a pasta ~/.cockpit/awake:
+#   want         "on" ou "off", gravado pelo Cockpit (assistente ou Configurações)
+#   status.json  o que está valendo, gravado aqui a cada volta do laço
+#
+# Comando de cada sistema (sistema e tela):
+#   macOS  caffeinate -dims
+#   Linux  systemd-inhibit --what=idle:sleep ... sleep infinity
+#   WSL2   powershell.exe com SetThreadExecutionState (sistema + tela)
+# COCKPIT_AWAKE_COMMAND troca o comando (testes, ou outro de sua escolha).
+set -uo pipefail
+
+DIR="${COCKPIT_AWAKE_DIR:-$HOME/.cockpit/awake}"
+INTERVAL="${COCKPIT_AWAKE_INTERVAL:-2}"
+mkdir -p "$DIR"
+
+WSL_PS='Add-Type -Namespace Cockpit -Name Power -MemberDefinition "[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);"; [Cockpit.Power]::SetThreadExecutionState([uint32]2147483651) | Out-Null; while ($true) { Start-Sleep -Seconds 60 }'
+
+if [ -n "${COCKPIT_AWAKE_COMMAND:-}" ]; then
+    OS=custom
+    COMMAND="$COCKPIT_AWAKE_COMMAND"
+elif [ "$(uname -s)" = Darwin ]; then
+    OS=macos
+    COMMAND="caffeinate -dims"
+elif grep -qi microsoft /proc/version 2>/dev/null; then
+    OS=wsl
+    COMMAND="powershell.exe SetThreadExecutionState (sistema e tela)"
+elif command -v systemd-inhibit >/dev/null 2>&1; then
+    OS=linux
+    COMMAND="systemd-inhibit --what=idle:sleep sleep infinity"
+else
+    OS=linux
+    COMMAND=""
+fi
+
+child=""
+
+start_child() {
+    case "$OS" in
+        custom) bash -c "exec $COMMAND" & ;;
+        macos) caffeinate -dims & ;;
+        wsl) powershell.exe -NoProfile -NonInteractive -Command "$WSL_PS" & ;;
+        linux) systemd-inhibit --what=idle:sleep --who=Cockpit --why="Cockpit mantendo acordado" --mode=block sleep infinity & ;;
+    esac
+    child=$!
+}
+
+running() { [ -n "$child" ] && kill -0 "$child" 2>/dev/null; }
+
+stop_child() {
+    if [ -n "$child" ]; then
+        kill "$child" 2>/dev/null
+        wait "$child" 2>/dev/null
+    fi
+    child=""
+}
+
+json_escape() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+
+write_status() {
+    local helper=$1 active=false pid=null supported=false
+    running && active=true && pid=$child
+    [ -n "$COMMAND" ] && supported=true
+    local tmp="$DIR/.status.$$"
+    printf '{"helper":"%s","os":"%s","command":"%s","supported":%s,"active":%s,"pid":%s,"at":%s}\n' \
+        "$helper" "$OS" "$(json_escape "$COMMAND")" "$supported" "$active" "$pid" "$(date +%s)" > "$tmp"
+    mv -f "$tmp" "$DIR/status.json"
+}
+
+finish() {
+    trap - INT TERM EXIT
+    stop_child
+    write_status stopped
+    exit 0
+}
+trap finish INT TERM EXIT
+
+while true; do
+    want="$(tr -d '[:space:]' < "$DIR/want" 2>/dev/null || true)"
+    if [ "$want" = on ] && [ -n "$COMMAND" ]; then
+        running || start_child
+    elif running; then
+        stop_child
+    fi
+    write_status running
+    # sleep em segundo plano + wait: o trap roda na hora, sem esperar o sleep
+    sleep "$INTERVAL" &
+    wait $! 2>/dev/null
+done
