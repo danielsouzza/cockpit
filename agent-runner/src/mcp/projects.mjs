@@ -18,6 +18,7 @@ import { loadToken } from "../token.mjs";
 import { CHANNELS, switchChannel } from "./channelSwitch.mjs";
 import { keepAwake } from "./keepAwake.mjs";
 import { findContacts, sendWhatsApp } from "./whatsappContacts.mjs";
+import { answerApproval, describeApprovals } from "./approvals.mjs";
 
 const token = loadToken();
 // Same env agent-runner already has (http://app/api/agent-events): only
@@ -324,6 +325,46 @@ server.registerTool(
     async ({ para, texto }) => {
         try {
             return text(await sendWhatsApp(api, { to: para, text: texto }));
+        } catch (err) {
+            return failure(err);
+        }
+    },
+);
+
+server.registerTool(
+    "pedidos_pendentes",
+    {
+        title: "Pedidos esperando o usuário",
+        description:
+            "Lista o que os projetos estão pedindo ao usuário: plano pra aprovar, permissão (comando, arquivo) ou pergunta com opções, cada um com o número. Use pra contar ao usuário em poucas frases o que está sendo pedido. Só funciona se o usuário ligou isso em Configurações; senão, diga que ele responde no modal.",
+        inputSchema: {},
+    },
+    async () => {
+        try {
+            return text(await describeApprovals(api));
+        } catch (err) {
+            return failure(err);
+        }
+    },
+);
+
+server.registerTool(
+    "responder_pedido",
+    {
+        title: "Responder um pedido de projeto",
+        description:
+            "Responde um pedido (de pedidos_pendentes) SÓ quando o usuário mandar, exatamente como ele disse: 'aprova o plano', 'pode rodar', 'permite sempre', 'na pergunta escolhe Postgres', 'recusa, falta o teste'. Nunca decida por ele; com mais de um pedido, ou se não ficou claro qual, pergunte antes. Plano e permissão: decisao aprovar ou negar (comentario = o motivo dele; sempre = permitir sempre). Pergunta: decisao aprovar e respostas {pergunta: opção escolhida}. Confirme ao usuário o que ficou.",
+        inputSchema: {
+            pedido: z.number().int().describe("número do pedido (de pedidos_pendentes)"),
+            decisao: z.enum(["aprovar", "negar"]).describe("aprovar (ou responder a pergunta) ou negar"),
+            sempre: z.boolean().optional().describe("permissão: permitir sempre esse comando/ferramenta"),
+            respostas: z.record(z.string(), z.string()).optional().describe("pergunta: {texto da pergunta: opção escolhida}"),
+            comentario: z.string().optional().describe("o motivo ou ajuste que o usuário pediu"),
+        },
+    },
+    async (args) => {
+        try {
+            return text(await answerApproval(api, args));
         } catch (err) {
             return failure(err);
         }

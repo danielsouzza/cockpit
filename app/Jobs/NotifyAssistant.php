@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Domain\Agents\Services\SessionLiveness;
+use App\Domain\Assistant\ApprovalRelay;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Models\AgentSession;
 use App\Models\Approval;
@@ -55,7 +56,20 @@ class NotifyAssistant implements ShouldQueue
     {
         $where = self::where($agentSession->project);
 
-        if ($status === AgentSession::STATUS_NEEDS_INPUT && Approval::query()->pending()->where('project_id', $agentSession->project_id)->where('kind', 'plan')->exists()) {
+        $pending = $status === AgentSession::STATUS_NEEDS_INPUT
+            ? Approval::query()->pending()->where('project_id', $agentSession->project_id)->oldest('id')->get()
+            : collect();
+
+        if ($pending->isNotEmpty() && ApprovalRelay::enabled()) {
+            $kinds = ['plan' => 'plano pra aprovar', 'permission' => 'permissão', 'question' => 'pergunta'];
+            $list = $pending->map(fn (Approval $a) => "#{$a->id} (".($kinds[$a->kind] ?? 'decisão').')')->implode(', ');
+
+            return "[Cockpit] O projeto {$where} está esperando o usuário: pedido {$list}, também no modal da tela dele. "
+                .'Leia com pedidos_pendentes, conte ao usuário em poucas frases o que está sendo pedido e pergunte o que ele decide. '
+                .'Responda com responder_pedido só quando ele mandar; nunca decida por ele.';
+        }
+
+        if ($pending->contains('kind', 'plan')) {
             return "[Cockpit] O plano do projeto {$where} está pronto pro usuário aprovar no Cockpit (abriu na tela dele). Avise em uma frase. Aprovado, o projeto executa sozinho e a tarefa volta pra você.";
         }
 

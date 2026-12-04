@@ -2,6 +2,7 @@
 
 namespace App\Domain\Assistant\Telegram;
 
+use App\Domain\Agents\Approvals;
 use App\Domain\Assistant\AssistantTasks;
 use App\Models\Approval;
 use Illuminate\Support\Str;
@@ -108,7 +109,7 @@ final class TelegramApprovalMessage
             },
             $this->approval->kind === 'question' => '✅ Respondido: '.implode(', ', $output['hookSpecificOutput']['updatedInput']['answers'] ?? []),
             ($output['hookSpecificOutput']['permissionDecision'] ?? null) === 'allow',
-            ($output['hookSpecificOutput']['permissionDecisionReason'] ?? null) === AssistantTasks::APPROVED_REASON => '✅ Plano aprovado',
+            in_array($output['hookSpecificOutput']['permissionDecisionReason'] ?? null, [AssistantTasks::APPROVED_REASON, Approvals::PLAN_APPROVED_REASON], true) => '✅ Plano aprovado',
             default => '❌ Plano rejeitado',
         };
     }

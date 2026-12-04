@@ -147,9 +147,20 @@ de uso, recebe um aviso `[Cockpit]` (AccountFailover).
 
 Permissão, pergunta (AskUserQuestion) e plano (ExitPlanMode) de qualquer
 projeto viram um pedido no **modal do Cockpit** (`Approvals`, hook
-bloqueante em `scripts/cockpit-hook.php`, só dentro do agent-runner). O
-assistente não responde por você: `teclar` é recusado com pedido aberto,
-e `send_instruction` também (o texto cairia em cima do prompt).
+bloqueante em `scripts/cockpit-hook.php`, só dentro do agent-runner).
+`teclar` é recusado com pedido aberto, e `send_instruction` também (o
+texto cairia em cima do prompt).
+
+**Responder pelo assistente** (chave em Configurações → Assistente,
+`ApprovalRelay`, desligada por padrão): com ela ligada, o aviso de "projeto
+esperando o usuário" (`NotifyAssistant`) traz os números dos pedidos, e o
+assistente os repassa ao usuário, no Cockpit ou no WhatsApp. Quando o usuário
+manda ("aprova", "pode rodar", "escolhe Postgres", "recusa, falta o teste"),
+ele responde com as ferramentas `pedidos_pendentes` e `responder_pedido` do
+MCP `projects` (`/api/assistant/approvals`), pelo mesmo `Approvals::answer`
+do modal: o plano aprovado reabre no modo auto, a permissão aceita "permitir
+sempre", e o modal fecha sozinho. Ele nunca decide por conta própria; com a
+chave desligada, a API recusa (403) e ele só avisa.
 
 A persona (`resources/assistant/CLAUDE.md`) é escrita uma vez; uma
 persona igual a uma versão anterior sem edição (`CLAUDE.v1.md`) é trocada

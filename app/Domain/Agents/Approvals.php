@@ -9,6 +9,7 @@ use App\Models\AgentSession;
 use App\Models\Approval;
 use App\Models\AssistantTask;
 use App\Models\Project;
+use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
 /**
@@ -33,6 +34,18 @@ use RuntimeException;
 class Approvals
 {
     /** @param  array<string, mixed>  $payload */
+    /**
+     * Plano do próprio terminal aprovado no modal. Liberar o ExitPlanMode pelo
+     * hook faz o Claude Code sair do plano pro modo manual; então nega com este
+     * motivo, e no fim do turno o Cockpit reabre o terminal no auto pra
+     * executar (ExecuteApprovedPlan), como já faz com as tarefas do assistente.
+     */
+    public const PLAN_APPROVED_REASON = 'Plano aprovado pelo usuário no Cockpit. O Cockpit vai reabrir você no modo auto pra executar: encerre este turno agora, sem fazer mais nada.';
+
+    public const PLAN_EXECUTE_PROMPT = 'Plano aprovado pelo usuário. Execute agora o plano que você apresentou.';
+
+    private const APPROVED_PLAN_KEY = 'approvals.plan-approved.';
+
     public function create(Project $project, string $kind, string $toolName, array $payload): Approval
     {
         $approval = Approval::create([
@@ -61,12 +74,14 @@ class Approvals
 
         $planTask = $approval->kind === 'plan' ? app(AssistantTasks::class)->planningTask($approval->project) : null;
         $approvesTask = $planTask !== null && ($answer['decision'] ?? 'allow') === 'allow';
+        $approvesOwnPlan = $approval->kind === 'plan' && $planTask === null && ($answer['decision'] ?? 'allow') === 'allow';
 
         $approval->update([
             'status' => Approval::ANSWERED,
             'hook_output' => match (true) {
                 ($answer['decision'] ?? null) === 'terminal' => null,
                 $approvesTask => ['hookSpecificOutput' => ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => AssistantTasks::APPROVED_REASON]],
+                $approvesOwnPlan => ['hookSpecificOutput' => ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => self::PLAN_APPROVED_REASON]],
                 default => $this->hookOutput($approval, $answer),
             },
             'answered_at' => now(),
@@ -76,9 +91,19 @@ class Approvals
             $planTask->update(['status' => AssistantTask::STATUS_APPROVED]);
         }
 
+        if ($approvesOwnPlan && $approval->agent_session_id) {
+            Cache::put(self::APPROVED_PLAN_KEY.$approval->agent_session_id, true, now()->addHour());
+        }
+
         $this->changed($approval);
 
         return $approval;
+    }
+
+    /** Fim de turno: havia plano aprovado esperando? (uma vez só) */
+    public function takeApprovedPlan(AgentSession $session): bool
+    {
+        return (bool) Cache::pull(self::APPROVED_PLAN_KEY.$session->id, false);
     }
 
     /** Hook desistiu de esperar (timeout): o terminal assume. */

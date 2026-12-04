@@ -374,7 +374,9 @@ describe('pedidos dos agentes com botões', function () {
 
         tgReceive(tgButton("ap:{$approval->id}:allow"));
 
-        expect($approval->fresh()->hook_output['hookSpecificOutput']['permissionDecision'])->toBe('allow')
+        // Plano aprovado: o ExitPlanMode volta negado com o motivo e o Cockpit
+        // executa no fim do turno, no modo auto (Approvals::PLAN_APPROVED_REASON).
+        expect($approval->fresh()->hook_output['hookSpecificOutput']['permissionDecisionReason'])->toBe(Approvals::PLAN_APPROVED_REASON)
             ->and(tgCalls('editMessageText')[0]['text'])->toEndWith('✅ Plano aprovado');
     });
 

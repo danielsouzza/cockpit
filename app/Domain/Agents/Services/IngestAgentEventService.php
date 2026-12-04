@@ -3,10 +3,12 @@
 namespace App\Domain\Agents\Services;
 
 use App\Domain\Agents\DTOs\AgentEventData;
+use App\Domain\Agents\Approvals;
 use App\Domain\Assistant\AssistantTasks;
 use App\Events\AgentSessionUpdated;
 use App\Events\AssistantReplied;
 use App\Jobs\AdvanceAssistantTask;
+use App\Jobs\ExecuteApprovedPlan;
 use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
 use App\Models\Approval;
@@ -22,7 +24,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class IngestAgentEventService
 {
-    public function __construct(private readonly AssistantTasks $tasks) {}
+    public function __construct(private readonly AssistantTasks $tasks, private readonly Approvals $approvals) {}
 
     public function handle(AgentEventData $event): AgentSession
     {
@@ -144,6 +146,13 @@ class IngestAgentEventService
 
         if ($agentSession->status === AgentSession::STATUS_NEEDS_INPUT && $this->newWait($agentSession, $previousStatus)) {
             NotifyAssistant::dispatch($agentSession->id, $agentSession->status);
+        }
+
+        // Turno acabou com um plano do próprio terminal aprovado no modal:
+        // reabre no auto e executa (ver Approvals::PLAN_APPROVED_REASON).
+        if (in_array($agentSession->status, [AgentSession::STATUS_AWAITING_REVIEW, AgentSession::STATUS_IDLE], true)
+            && $this->approvals->takeApprovedPlan($agentSession)) {
+            ExecuteApprovedPlan::dispatch($agentSession->id);
         }
 
         // Turno acabou: plano aprovado vai executar, ou a próxima tarefa de

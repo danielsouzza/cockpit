@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AgentEventController;
 use App\Http\Controllers\Api\AgentSessionExitController;
 use App\Http\Controllers\Api\AgentSessionLimitController;
 use App\Http\Controllers\Api\ApprovalController;
+use App\Http\Controllers\Api\AssistantApprovalsController;
 use App\Http\Controllers\Api\AssistantAudioController;
 use App\Http\Controllers\Api\AssistantChannelSwitchController;
 use App\Http\Controllers\Api\AssistantController;
@@ -50,6 +51,9 @@ Route::middleware('cockpit.hook')->group(function () {
 
     // "Mantém a tela acesa" (ferramenta keep_awake do MCP projects).
     Route::post('/assistant/keep-awake', [KeepAwakeController::class, 'update']);
+    // Pedidos dos projetos repassados pelo assistente (chave em Configurações, ApprovalRelay).
+    Route::get('/assistant/approvals', [AssistantApprovalsController::class, 'index']);
+    Route::post('/assistant/approvals/{approval}/answer', [AssistantApprovalsController::class, 'answer']);
 
     // O que o assistente faz sozinho num projeto (ver AssistantPowersController).
     Route::prefix('/assistant/projects/{project}')->controller(AssistantPowersController::class)->group(function () {
