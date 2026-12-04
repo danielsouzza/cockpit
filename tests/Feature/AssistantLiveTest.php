@@ -162,7 +162,33 @@ describe('interromper', function () {
     });
 });
 
+describe('estado real pra ressincronizar o dock', function () {
+    it('devolve a sessão do assistente no mesmo formato do broadcast, com a última resposta', function () {
+        $assistant = app(AssistantWorkspace::class)->session();
+        $assistant->update(['status' => AgentSession::STATUS_RUNNING, 'summary' => 'roda os testes', 'activity' => 'Rodando comando', 'last_message' => 'Pronto.']);
+
+        $this->getJson(route('assistant.state'))->assertOk()
+            ->assertJsonPath('agent_session.status', AgentSession::STATUS_RUNNING)
+            ->assertJsonPath('agent_session.summary', 'roda os testes')
+            ->assertJsonPath('agent_session.activity', 'Rodando comando')
+            ->assertJsonPath('last_message', 'Pronto.');
+    });
+});
+
 describe('tarefas em andamento', function () {
+    it('tarefas de plano também aparecem (na fila, planejando, aprovadas, executando), com o modo', function () {
+        $this->techrios->agentSessions()->create(['status' => AgentSession::STATUS_RUNNING]);
+        foreach ([AssistantTask::STATUS_QUEUED, AssistantTask::STATUS_PLANNING, AssistantTask::STATUS_APPROVED, AssistantTask::STATUS_EXECUTING] as $status) {
+            AssistantTask::create(['project_id' => $this->techrios->id, 'instruction' => $status, 'mode' => AssistantTask::MODE_PLAN, 'status' => $status]);
+        }
+        AssistantTask::create(['project_id' => $this->techrios->id, 'instruction' => 'feita', 'mode' => AssistantTask::MODE_PLAN, 'status' => AssistantTask::STATUS_DONE]);
+
+        $this->getJson(route('assistant.tasks'))->assertOk()
+            ->assertJsonCount(4, 'tasks')
+            ->assertJsonPath('tasks.0.mode', 'plan')
+            ->assertJsonPath('tasks.1.task_status', AssistantTask::STATUS_PLANNING);
+    });
+
     it('lista só as pendentes, com o projeto e o que ele está fazendo agora', function () {
         $this->techrios->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
         $this->techrios->agentSessions()->create(['status' => AgentSession::STATUS_RUNNING, 'activity' => 'Editando']);

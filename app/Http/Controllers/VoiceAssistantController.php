@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Assistant\VoiceSettings;
+use App\Events\AgentSessionUpdated;
 use App\Models\AssistantTask;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -82,10 +83,23 @@ class VoiceAssistantController extends Controller
      * Tarefas que o assistente mandou e ainda não voltaram, com o que o
      * projeto está fazendo agora — a faixa "Em andamento" do dock.
      */
+    /**
+     * Estado real da sessão do assistente, no formato do broadcast: o dock
+     * confere ao abrir, ao voltar pra aba e ao reconectar (evento perdido
+     * deixava o turno em "Pensando…").
+     */
+    public function state(): JsonResponse
+    {
+        $session = $this->assistant->session()->load('project');
+
+        return response()->json((new AgentSessionUpdated($session, $session->last_message))->broadcastWith());
+    }
+
     public function tasks(): JsonResponse
     {
+        // Diretas pendentes e as de plano em qualquer etapa (na fila, planejando, aprovadas, executando).
         $tasks = AssistantTask::query()
-            ->where('status', AssistantTask::STATUS_PENDING)
+            ->whereIn('status', [AssistantTask::STATUS_PENDING, AssistantTask::STATUS_QUEUED, AssistantTask::STATUS_PLANNING, AssistantTask::STATUS_APPROVED, AssistantTask::STATUS_EXECUTING])
             ->with(['project' => fn ($q) => $q->with(['agentSessions' => fn ($s) => $s->latest('id')->limit(1)])])
             ->oldest('id')
             ->get();
@@ -95,6 +109,8 @@ class VoiceAssistantController extends Controller
 
             return [
                 'id' => $task->id,
+                'mode' => $task->mode,
+                'task_status' => $task->status,
                 'instruction' => mb_substr($task->instruction, 0, 300),
                 'created_at' => $task->created_at,
                 'project' => $task->project ? ['id' => $task->project->id, 'name' => $task->project->name, 'slug' => $task->project->slug] : null,

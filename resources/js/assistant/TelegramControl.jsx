@@ -171,11 +171,14 @@ export function TelegramSetup({ telegram }) {
 }
 
 /** Atalho no cabeçalho do painel do assistente; some sem bot pareado. */
-export default function TelegramControl() {
+// `active`: o painel do assistente está à vista. Escondido, não consulta.
+export default function TelegramControl({ active = true }) {
     const [open, setOpen] = useState(false);
-    const telegram = useTelegram({ poll: open });
+    const telegram = useTelegram({ poll: open && active });
     const { status, busy, error, setConversation } = telegram;
 
+    // Status não carregou (Cockpit/Telegram fora): mostra o motivo em vez de sumir.
+    if (!status && error) return <span className="assistant-wa assistant-hint" title={error}>Telegram: erro</span>;
     if (!status || status.state !== 'paired') return null;
 
     return (

@@ -2,7 +2,10 @@ import ChatView from '@/Components/chat/ChatView';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useDockSlot } from './dockSlot';
 import { currentSpeechAnalyser, setBrowserVoice, speak, unlockAudio } from './speak';
+import { lostDictationMessage, speechDecision, transientDictationError } from './voiceLogic';
 import Turn, { SpeakerIcon, TasksMenu } from './Turn';
 import { elapsed, LIVE, useAssistantTasks, useConversation, useNow } from './useConversation';
 import { speechControls, useSpeech } from './useSpeech';
@@ -176,6 +179,7 @@ function useMicLevel(active) {
 }
 
 export default function AssistantDock() {
+    const slot = useDockSlot();
     const { assistant } = usePage().props;
     // Voz do navegador escolhida em Configurações (só vale com provedor "Navegador").
     useEffect(() => setBrowserVoice(assistant?.voice?.provider === 'browser' ? assistant.voice.voice : null), [assistant?.voice?.provider, assistant?.voice?.voice]);
@@ -189,7 +193,7 @@ export default function AssistantDock() {
     const mutedRef = useRef(muted);
     mutedRef.current = muted;
 
-    const { turns, onEvent, addPending, failPending } = useConversation();
+    const { turns, onEvent, resync, addPending, failPending } = useConversation();
     const { tasks, refresh: refreshTasks, onProjectEvent } = useAssistantTasks(enabled);
     const speech = useSpeech();
 
@@ -251,7 +255,16 @@ export default function AssistantDock() {
         }
     }, []);
 
-    const replay = useCallback((turn) => speak(turn.reply, { key: turn.doneKey }), []);
+    // Autoplay bloqueado (aba aberta sem clique): avisa em vez de sumir calado.
+    const onBlocked = useCallback(() => setError('O navegador bloqueou o som desta aba. Clique na página e use "Ouvir de novo".'), []);
+    const replay = useCallback((turn) => speak(turn.reply, { key: turn.doneKey, onBlocked }), [onBlocked]);
+
+    // Mudo vale pra todas as abas (a outra aba falaria a resposta).
+    useEffect(() => {
+        const onStorage = (e) => e.key === MUTED_KEY && setMuted(readFlag(MUTED_KEY));
+        window.addEventListener('storage', onStorage);
+        return () => window.removeEventListener('storage', onStorage);
+    }, []);
 
     const toggleMute = useCallback(() => {
         setMuted((m) => {
@@ -263,19 +276,26 @@ export default function AssistantDock() {
 
     const browserSpeech = useSpeechInput({
         onFinal: send,
-        onError: (code) => setError(code === 'not-allowed' ? 'Permita o microfone no navegador.' : `Microfone: ${code}`),
+        // O que já tinha sido entendido aparece no erro, em vez de sumir.
+        onError: (code, text) => setError(code === 'not-allowed' ? 'Permita o microfone no navegador.' : text ? lostDictationMessage(text) : `Microfone: ${code}`),
     });
     // Reconhecimento do Claude falhou (sem login válido, serviço fora):
-    // cai pros outros até ligar de novo.
+    // cai pros outros até ligar de novo. Falha passageira (conexão caiu)
+    // tenta de novo uma vez antes de trocar.
     const [claudeFailed, setClaudeFailed] = useState(false);
+    const claudeErrors = useRef(0);
     const claudeOn = Boolean(session?.dictate_url) && claudeDictationSupported && !claudeFailed;
     const claude = useClaudeDictation({
         url: claudeOn ? session.dictate_url : null,
-        onFinal: send,
-        onError: (code, message) => {
+        onFinal: (text) => {
+            claudeErrors.current = 0;
+            send(text);
+        },
+        onError: (code, message, text) => {
             if (code === 'not-allowed') return setError('Permita o microfone no navegador.');
+            if (transientDictationError(code) && ++claudeErrors.current < 2) return setError(lostDictationMessage(text));
             setClaudeFailed(true);
-            setError(`Reconhecimento do Claude indisponível (${message}). Usando o outro ditado.`);
+            setError(`Reconhecimento do Claude indisponível (${message}). ${speechInputSupported ? 'Usando o ditado do navegador.' : 'Este navegador não tem outro ditado; escreva no painel.'}${text ? ` Eu tinha entendido: «${text}».` : ''}`);
         },
     });
     const speechIn = claudeOn ? claude : browserSpeech;
@@ -341,14 +361,33 @@ export default function AssistantDock() {
                 stopRef.current();
             }
         };
+        // Segurando e trocou de janela: o soltar vai pra outra janela e o
+        // microfone ficaria aberto. Sair da janela = soltar.
+        const onBlur = () => {
+            if (!dictationRef.current && speechRef.current.listening) stopRef.current();
+        };
 
         window.addEventListener('keydown', onKeyDown, true);
         window.addEventListener('keyup', onKeyUp, true);
+        window.addEventListener('blur', onBlur);
         return () => {
             window.removeEventListener('keydown', onKeyDown, true);
             window.removeEventListener('keyup', onKeyUp, true);
+            window.removeEventListener('blur', onBlur);
         };
     }, [enabled, voiceSupported, startListening]);
+
+    // Resposta que chegou com o microfone aberto: fala quando ele fechar
+    // (falando junto, a voz dele entraria no seu ditado).
+    const listeningRef = useRef(false);
+    listeningRef.current = speechIn.listening;
+    const deferredSpeech = useRef(null);
+    useEffect(() => {
+        const pending = deferredSpeech.current;
+        if (speechIn.listening || !pending) return;
+        deferredSpeech.current = null;
+        if (!mutedRef.current && claimSpeech(pending.key)) speak(pending.text, { key: pending.key, onBlocked });
+    }, [speechIn.listening, onBlocked]);
 
     // Eventos do terminal dele → conversa e fala; dos projetos → tarefas.
     useEffect(() => {
@@ -364,12 +403,41 @@ export default function AssistantDock() {
 
             const s = event.agent_session ?? {};
             const key = `${s.id}:${s.finished_at}`;
-            if (!mutedRef.current && claimSpeech(key)) speak(event.last_message, { key });
+            // Resposta a mensagem do WhatsApp/Telegram vai pra lá, não pro alto-falante.
+            const decision = speechDecision({ summary: s.summary, muted: mutedRef.current, listening: listeningRef.current });
+            if (decision === 'now' && claimSpeech(key)) speak(event.last_message, { key, onBlocked });
+            else if (decision === 'later') deferredSpeech.current = { text: event.last_message, key };
         };
 
         channel.listen('.agent-session.updated', onUpdated);
         return () => channel.stopListening('.agent-session.updated', onUpdated);
-    }, [enabled, onEvent, onProjectEvent, refreshTasks]);
+    }, [enabled, onEvent, onProjectEvent, refreshTasks, onBlocked]);
+
+    // O estado vem por push; um evento perdido (notebook dormiu, Wi-Fi,
+    // reconexão) deixava o turno em "Pensando…". Confere o estado real ao
+    // ligar, ao voltar pra aba e quando o WebSocket reconecta.
+    useEffect(() => {
+        if (!enabled) return undefined;
+        const check = async () => {
+            try {
+                const state = await getJson(route('assistant.state'));
+                if (state?.agent_session) resync(state.agent_session);
+                refreshTasks();
+            } catch {
+                // sem rede: o próximo evento ou a próxima volta corrige
+            }
+        };
+        const onVisible = () => document.visibilityState === 'visible' && check();
+        const connection = window.Echo?.connector?.pusher?.connection;
+
+        check();
+        document.addEventListener('visibilitychange', onVisible);
+        connection?.bind('connected', check);
+        return () => {
+            document.removeEventListener('visibilitychange', onVisible);
+            connection?.unbind('connected', check);
+        };
+    }, [enabled, resync, refreshTasks]);
 
     const speaking = speech.status !== 'idle';
     const phase = speechIn.listening
@@ -463,7 +531,10 @@ export default function AssistantDock() {
     const turnProps = { now, speech, controls: speechControls, onReplay: replay, onInterrupt: interrupt };
     const tasksLabel = tasks.length === 1 ? '1 tarefa em andamento' : `${tasks.length} tarefas em andamento`;
 
-    return (
+    // Montado uma vez (app.jsx); aparece no encaixe do topo da página atual.
+    if (!slot) return null;
+
+    return createPortal(
         <>
             <button
                 type="button"
@@ -567,8 +638,8 @@ export default function AssistantDock() {
                         <span className="assistant-phase">{phaseText}</span>
                         <TasksMenu tasks={tasks} now={now} />
                         <span className="assistant-spacer" />
-                        <TelegramControl />
-                        <WhatsAppControl />
+                        <TelegramControl active={open} />
+                        <WhatsAppControl active={open} />
                         {controls}
                         {muteButton}
                         <button type="button" className="assistant-head-btn" onClick={() => setOpen(false)} title="Esconder">×</button>
@@ -583,6 +654,7 @@ export default function AssistantDock() {
                     </div>
                 </section>
             )}
-        </>
+        </>,
+        slot,
     );
 }

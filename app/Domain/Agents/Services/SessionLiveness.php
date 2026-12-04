@@ -63,6 +63,8 @@ class SessionLiveness
                 // o pedido morreu junto. Pendente pra sempre, travava o
                 // projeto (send_instruction, teclar e modo recusam).
                 app(Approvals::class)->cancelForSession($session);
+                // Sem isso a tela (dock, painel) seguia mostrando "rodando".
+                AgentSessionUpdated::broadcastFor($session->load('project'));
             });
     }
 

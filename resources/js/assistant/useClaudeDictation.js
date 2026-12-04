@@ -95,16 +95,19 @@ export function useClaudeDictation({ url, onFinal, onError }) {
             } else if (msg.type === 'done') {
                 const text = (msg.text || r.text).trim();
                 end(r);
-                if (text) callbacks.current.onFinal?.(text);
+                // "done" sem você ter parado = o serviço fechou no meio da
+                // fala: não envia meia frase; devolve o que entendeu.
+                if (!r.stopped) callbacks.current.onError?.('cut', 'O ditado caiu no meio.', text);
+                else if (text) callbacks.current.onFinal?.(text);
             } else if (msg.type === 'error') {
                 end(r);
-                callbacks.current.onError?.(msg.code, msg.message);
+                callbacks.current.onError?.(msg.code, msg.message, r.text.trim());
             }
         };
         ws.onclose = () => {
             if (run.current === r && !r.stopped) {
                 end(r);
-                callbacks.current.onError?.('closed', 'A conexão do ditado caiu.');
+                callbacks.current.onError?.('closed', 'A conexão do ditado caiu.', r.text.trim());
             }
         };
 

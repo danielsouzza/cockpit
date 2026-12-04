@@ -205,9 +205,10 @@ export function WhatsAppSetup({ whatsapp }) {
 }
 
 /** Atalho no cabeçalho do painel do assistente; some sem o container. */
-export default function WhatsAppControl() {
+// `active`: o painel do assistente está à vista. Escondido, não consulta o bridge a cada 2 s.
+export default function WhatsAppControl({ active = true }) {
     const [open, setOpen] = useState(false);
-    const whatsapp = useWhatsApp({ poll: open });
+    const whatsapp = useWhatsApp({ poll: open && active });
     const { status, busy, error, qrExpired, connect, setActive } = whatsapp;
 
     if (!status || status.state === 'unavailable') return null;

@@ -4,6 +4,7 @@
 // Uma fala por vez, com controle: pausar/retomar, parar, avançar (só no
 // áudio do provedor) e um estado que a tela assina (subscribeSpeech).
 import { xsrfHeader } from '@/lib/http';
+import { speechChunks } from './voiceLogic';
 
 // Voz do navegador escolhida em Configurações (prop compartilhada `assistant.voice`).
 let browserVoice = null;
@@ -136,7 +137,7 @@ async function fetchAudio(clean, provider, voice) {
     return { url, own: false };
 }
 
-function playAudio(url, mine, onStart, done) {
+function playAudio(url, mine, onStart, done, onBlocked) {
     const audio = new Audio(url);
     current = { audio };
     const mineNow = () => mine === generation;
@@ -164,30 +165,87 @@ function playAudio(url, mine, onStart, done) {
             setState({ status: 'speaking' });
             onStart?.();
         })
-        .catch(done);
+        .catch((err) => {
+            // Aba sem clique desde que abriu: o navegador não deixa tocar.
+            if (err?.name === 'NotAllowedError') onBlocked?.();
+            done();
+        });
 }
 
-function playBrowser(text, voiceName, mine, onStart, done) {
+/** Vozes do navegador: na primeira fala a lista ainda vem vazia (chega no voiceschanged). */
+function browserVoices() {
+    const voices = window.speechSynthesis.getVoices();
+    if (voices.length) return Promise.resolve(voices);
+    return new Promise((resolve) => {
+        const timer = window.setTimeout(() => resolve(window.speechSynthesis.getVoices()), 1000);
+        window.speechSynthesis.addEventListener('voiceschanged', () => {
+            window.clearTimeout(timer);
+            resolve(window.speechSynthesis.getVoices());
+        }, { once: true });
+    });
+}
+
+/**
+ * Voz do navegador, uma frase por vez: fala longa de uma vez o Chrome corta
+ * (~15 s) sem disparar o fim, e o dock ficava em "Falando…". Cada frase tem
+ * um vigia: passou bem do tempo esperado sem terminar, segue pra próxima.
+ */
+async function playBrowser(text, voiceName, mine, onStart, done) {
     if (!window.speechSynthesis) return done();
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'pt-BR';
-    const voices = window.speechSynthesis.getVoices();
+    const voices = await browserVoices();
+    if (mine !== generation) return done();
     // Voz escolhida em Configurações; senão a primeira pt-BR.
     const voice = (voiceName && voices.find((v) => v.name === voiceName)) || voices.find((v) => v.lang?.toLowerCase().startsWith('pt-br'));
-    if (voice) utterance.voice = voice;
 
+    const chunks = speechChunks(text);
+    let spoken = 0;
     current = { browser: true };
-    utterance.onstart = () => {
+
+    const next = (index) => {
         if (mine !== generation) return;
-        setState({ status: 'speaking' });
-        onStart?.();
+        if (index >= chunks.length) return done();
+
+        const chunk = chunks[index];
+        const utterance = new SpeechSynthesisUtterance(chunk);
+        utterance.lang = 'pt-BR';
+        if (voice) utterance.voice = voice;
+
+        let finished = false;
+        let watchdog = null;
+        const arm = () => {
+            watchdog = window.setTimeout(() => {
+                if (finished || mine !== generation) return;
+                // Pausado pelo usuário: espera, não pula a frase.
+                if (state.status === 'paused') return arm();
+                finished = true;
+                window.speechSynthesis.cancel();
+                spoken += chunk.length + 1;
+                next(index + 1);
+            }, 4000 + chunk.length * 120);
+        };
+        arm();
+        const advance = () => {
+            if (finished) return;
+            finished = true;
+            window.clearTimeout(watchdog);
+            spoken += chunk.length + 1;
+            next(index + 1);
+        };
+
+        utterance.onstart = () => {
+            if (mine !== generation || index > 0) return;
+            setState({ status: 'speaking' });
+            onStart?.();
+        };
+        // Sem barra clicável, mas dá pra mostrar até onde já falou.
+        utterance.onboundary = (e) => mine === generation && setState({ progress: Math.min(1, (spoken + e.charIndex) / text.length) });
+        utterance.onend = advance;
+        utterance.onerror = advance;
+        window.speechSynthesis.speak(utterance);
     };
-    // Sem barra clicável, mas dá pra mostrar até onde já falou.
-    utterance.onboundary = (e) => mine === generation && setState({ progress: Math.min(1, e.charIndex / text.length) });
-    utterance.onend = done;
-    utterance.onerror = done;
-    window.speechSynthesis.speak(utterance);
+
+    next(0);
 }
 
 /**
@@ -195,7 +253,7 @@ function playBrowser(text, voiceName, mine, onStart, done) {
  * dá erro ou outra fala/stopSpeaking() a interrompe. Pausar não resolve.
  * `key`: identifica a fala no estado (os controles da resposta certa).
  */
-export async function speak(text, { key = null, onStart, provider, voice } = {}) {
+export async function speak(text, { key = null, onStart, provider, voice, onBlocked } = {}) {
     const clean = cleanForSpeech(text);
     if (!clean) return;
 
@@ -227,7 +285,7 @@ export async function speak(text, { key = null, onStart, provider, voice } = {})
         };
         finish = resolve;
 
-        if (audio) playAudio(audio.url, mine, onStart, done);
+        if (audio) playAudio(audio.url, mine, onStart, done, onBlocked);
         else playBrowser(clean, provider === 'browser' || !provider ? (voice ?? browserVoice) : null, mine, onStart, done);
     });
 
