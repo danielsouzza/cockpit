@@ -17,6 +17,8 @@ use Illuminate\Support\Str;
  * tells the user, out loud, that a project finished or is waiting on
  * them. Only when the assistant is actually running — nobody is
  * listening otherwise, and it must not boot itself up for a notice.
+ * Avisos que chegam juntos vão numa mensagem só (FlushAssistantNotices):
+ * cada mensagem é um turno, que relê a conversa inteira dele.
  */
 class NotifyAssistant implements ShouldQueue
 {
@@ -39,15 +41,15 @@ class NotifyAssistant implements ShouldQueue
 
         $task = $this->taskId ? AssistantTask::find($this->taskId) : null;
 
-        $assistant->send(match (true) {
+        FlushAssistantNotices::add(match (true) {
             $this->notice !== null => "[Cockpit] {$this->notice}",
             $task !== null => self::taskMessage($task, $agentSession),
             default => self::message($agentSession, $this->status),
         });
     }
 
-    /** Resposta até este tamanho vai colada no aviso; maior, por get_task. */
-    public const INLINE = 6000;
+    /** Resposta até este tamanho vai colada no aviso; maior, por get_task (fica na conversa dele). */
+    public const INLINE = 2500;
 
     public static function message(AgentSession $agentSession, string $status): string
     {
@@ -79,7 +81,7 @@ class NotifyAssistant implements ShouldQueue
         $text .= match (true) {
             $size === 0 => ' Ele não deixou resposta em texto.',
             $size <= self::INLINE => " Resposta:\n«{$reply}»\n",
-            default => " A resposta é grande ({$size} caracteres): leia inteira com get_task({$task->id}), em partes, antes de usar.",
+            default => " A resposta é grande ({$size} caracteres): leia com get_task({$task->id}) só o que precisa pra responder ao usuário (o resto fica guardado no Cockpit).",
         };
 
         if (filled($task->next_step)) {

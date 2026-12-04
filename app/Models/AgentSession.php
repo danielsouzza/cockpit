@@ -36,6 +36,7 @@ class AgentSession extends Model
         'activity',
         'claude_account_id',
         'last_message',
+        'context_tokens',
         'files_changed',
         'started_at',
         'finished_at',
@@ -43,6 +44,7 @@ class AgentSession extends Model
 
     protected $casts = [
         'files_changed' => 'array',
+        'context_tokens' => 'integer',
         'started_at' => 'datetime',
         'finished_at' => 'datetime',
     ];

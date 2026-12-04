@@ -322,6 +322,28 @@ ApprovalChanged ─► SendApprovalToChannels ─► TelegramChannel ─► mens
 - **Limites da Bot API:** baixa arquivos até 20 MB (a nota de voz vai até
   5 MB, como no WhatsApp).
 
+## Gasto de tokens
+
+Cada turno relê a conversa inteira (do cache: 0,1x a entrada; cache frio,
+depois de 1h parada ou ao trocar de conta, regrava tudo a 2x). O tamanho da
+conversa multiplica o gasto: sem limite, o assistente chegou a 431 mil
+tokens e um projeto a 847 mil, e cada aviso de uma linha custava isso.
+
+- **Compactação pelo próprio Claude Code** (`config cockpit.context`, vira
+  ambiente no spawn em `agent-runner/src/contextBudget.mjs`):
+  - assistente: janela de 100 mil (o mínimo aceito), compacta a 60%;
+  - projeto: janela de 200 mil;
+  - os dois: compactação no sono (`CLAUDE_CODE_SLEEP_COMPACT`): ociosa, a
+    sessão resume antes de o cache vencer, e a volta não regrava tudo.
+- **Tamanho à vista:** o fim de turno manda `context_tokens` (o uso da última
+  resposta, lido do transcript pelo hook). Vai em `list_projects` e
+  `get_project`; passou 25% da janela, o assistente avisa, uma vez.
+- **Um turno por leva de avisos:** avisos que chegam juntos vão numa
+  mensagem só (`FlushAssistantNotices`, 4 s). O mesmo limite reportado de
+  novo e o mesmo pedido esperando o usuário não avisam duas vezes.
+- **Pouco texto na conversa dele:** resposta de tarefa colada até 2500
+  caracteres; `get_task` em partes de 12 mil, lendo só o que precisa.
+
 ## Limites conhecidos
 
 - Reconhecimento de voz só no Chrome/Edge, e o áudio é transcrito pelo

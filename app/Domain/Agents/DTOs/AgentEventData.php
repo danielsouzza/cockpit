@@ -22,6 +22,7 @@ class AgentEventData
         public readonly ?string $lastMessage = null,
         public readonly ?string $hookEvent = null,
         public readonly ?array $step = null,
+        public readonly ?int $contextTokens = null,
     ) {}
 
     /**
@@ -39,6 +40,7 @@ class AgentEventData
             lastMessage: $validated['last_message'] ?? null,
             hookEvent: $validated['hook_event'] ?? null,
             step: $validated['step'] ?? null,
+            contextTokens: isset($validated['context_tokens']) ? (int) $validated['context_tokens'] : null,
         );
     }
 }

@@ -8,6 +8,7 @@ use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
 use App\Models\ClaudeAccount;
 use App\Models\Setting;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * A conta de um projeto bateu no limite (agent-runner detectou): marca a
@@ -32,6 +33,12 @@ class AccountFailover
         $session->loadMissing('project');
         $project = $session->project;
         $from = ClaudeAccount::find($session->claude_account_id) ?? $project->claudeAccount();
+
+        // O mesmo limite chega mais de uma vez (o aviso do CLI se repete):
+        // conta uma vez, senão o assistente ganha um turno a mais por cópia.
+        if (! Cache::add('claude.limit.'.md5("{$session->id}|{$from->id}|{$message}"), true, now()->addMinutes(2))) {
+            return null;
+        }
 
         $from->update(['limited_until' => UsageLimit::resetsAt($message), 'limit_message' => mb_substr($message, 0, 255)]);
 

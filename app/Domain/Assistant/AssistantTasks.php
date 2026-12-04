@@ -27,8 +27,12 @@ use Illuminate\Support\Collection;
  */
 class AssistantTasks
 {
-    /** Tamanho de cada parte que get_task devolve (MCP tem teto de saída). */
-    public const PART = 40000;
+    /**
+     * Tamanho de cada parte que get_task devolve. Pequeno de propósito: o
+     * assistente lê só o que precisa, e cada parte lida fica na conversa
+     * dele (relida a cada turno).
+     */
+    public const PART = 12000;
 
     /** Motivo que o hook devolve ao aprovar o plano de uma tarefa. */
     public const APPROVED_REASON = 'Plano aprovado pelo usuário no Cockpit. O Cockpit vai reabrir você no modo auto pra executar: encerre este turno agora, sem fazer mais nada e sem escrever a marca de concluída.';

@@ -121,3 +121,24 @@ it('fora do container o hook nunca espera o modal; dentro, sem Cockpit no ar, de
         ->and($container->exitCode())->toBe(0)->and(trim($container->output()))->toBe('')
         ->and(microtime(true) - $start)->toBeLessThan(15);
 });
+
+it('o fim de turno leva o tamanho da conversa: o uso da última resposta do assistente', function () {
+    $transcript = $this->dir.'/t.jsonl';
+    file_put_contents($transcript, implode("\n", [
+        json_encode(['type' => 'assistant', 'message' => ['model' => 'claude-opus-5-5', 'usage' => ['input_tokens' => 1, 'cache_creation_input_tokens' => 10, 'cache_read_input_tokens' => 100], 'content' => [['type' => 'text', 'text' => 'velha']]]]),
+        json_encode(['type' => 'assistant', 'message' => ['model' => 'claude-opus-5-5', 'usage' => ['input_tokens' => 3, 'cache_creation_input_tokens' => 2000, 'cache_read_input_tokens' => 180000], 'content' => [['type' => 'text', 'text' => 'nova']]]]),
+        json_encode(['type' => 'assistant', 'isSidechain' => true, 'message' => ['model' => 'claude-opus-5-5', 'usage' => ['input_tokens' => 9, 'cache_read_input_tokens' => 9], 'content' => []]]),
+        json_encode(['type' => 'assistant', 'message' => ['model' => '<synthetic>', 'usage' => ['input_tokens' => 0], 'content' => [['type' => 'text', 'text' => 'limite']]]]),
+        '',
+    ]));
+
+    $body = ($this->run)(['hook_event_name' => 'Stop', 'last_assistant_message' => 'ok', 'transcript_path' => $transcript]);
+
+    expect($body['context_tokens'])->toBe(182003);
+});
+
+it('sem transcript, sem tamanho', function () {
+    $body = ($this->run)(['hook_event_name' => 'Stop', 'last_assistant_message' => 'ok']);
+
+    expect($body)->not->toHaveKey('context_tokens');
+});

@@ -12,6 +12,7 @@
 import { listSessions, query } from "@anthropic-ai/claude-agent-sdk";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
+import { limitOnce } from "./contextBudget.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,6 +39,9 @@ const CLAUDE_BIN = (() => {
 // Reenviado a quem conecta. stream_event (tokens parciais) não entra.
 const MAX_HISTORY = 800;
 const HISTORY_FROM_TRANSCRIPT = 400;
+
+/** O mesmo aviso de limite chega repetido do SDK: reporta uma vez por minuto. */
+const reportLimitOnce = limitOnce(60_000);
 
 /** agentSessionId -> entry */
 const chats = new Map();
@@ -85,7 +89,7 @@ export function liveChatIds() {
  * sessão / rewind sem o navegador perder a conexão).
  */
 export function spawnChat(args) {
-    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, initialPrompt, configDir = null, githubToken = undefined, onExit, onLimit, clients } = args;
+    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit, clients } = args;
     const key = String(agentSessionId);
     if (chats.has(key)) return { status: "already_running" };
 
@@ -145,7 +149,7 @@ export function spawnChat(args) {
             resumeSessionAt: canResume ? resumeSessionAt : undefined,
             // 'default': pergunta pelo canUseTool (sem modo, o CLI pode cair no auto).
             permissionMode: permissionMode ?? "default",
-            env: cleanEnv(configDir, githubToken),
+            env: cleanEnv(configDir, githubToken, context),
             pathToClaudeCodeExecutable: CLAUDE_BIN,
             abortController,
             systemPrompt: { type: "preset", preset: "claude_code" },
@@ -193,7 +197,8 @@ async function pump(entry, { onExit, onLimit }) {
             }
 
             if (msg.type === "assistant" && msg.error === "rate_limit" && onLimit) {
-                onLimit(key, textOf(msg.message?.content) || "Limite de uso atingido.");
+                const text = textOf(msg.message?.content) || "Limite de uso atingido.";
+                if (reportLimitOnce(key, text)) onLimit(key, text);
             }
 
             if (msg.type !== "stream_event") remember(entry, msg);

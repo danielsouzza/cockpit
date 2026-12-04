@@ -35,6 +35,7 @@ class StoreAgentEventRequest extends FormRequest
             'summary' => ['nullable', 'string'],
             'activity' => ['nullable', 'string', 'max:200'],
             'last_message' => ['nullable', 'string', 'max:200000'],
+            'context_tokens' => ['nullable', 'integer', 'min:0'],
             'files_changed' => ['nullable', 'array'],
             'files_changed.*' => ['string'],
             'hook_event' => ['nullable', 'string', 'max:40'],

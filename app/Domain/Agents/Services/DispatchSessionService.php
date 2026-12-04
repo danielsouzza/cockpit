@@ -74,6 +74,8 @@ class DispatchSessionService
                     'resume_session_id' => $agentSession->claude_session_id,
                     // $permissionMode: só este processo (modo plano/auto das tarefas do assistente).
                     'permission_mode' => $permissionMode ?? $agentSession->permission_mode,
+                    // Tamanho da conversa: quando o Claude Code compacta (config cockpit.context).
+                    'context' => config('cockpit.context.'.($agentSession->project->isAssistant() ? 'assistant' : 'project')),
                     'initial_prompt' => $initialPrompt,
                     'trust_folder' => $trustFolder,
                     // Conta do Claude do projeto (fixa ou a principal).

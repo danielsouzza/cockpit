@@ -331,7 +331,42 @@ function buildStopEvent(string $cwd, array $payload = []): array
         'status' => 'awaiting_review',
         'files_changed' => gitChangedFiles($cwd),
         'last_message' => lastAssistantMessage($payload),
+        'context_tokens' => contextTokens($payload['transcript_path'] ?? null),
     ], fn ($value) => $value !== null);
+}
+
+/**
+ * Tamanho da conversa: o que a última resposta do assistente releu
+ * (entrada + cache gravado + cache lido). Cada turno custa isso, então o
+ * Cockpit mostra e avisa quando cresce. Subagente (sidechain) e resposta
+ * sintética (aviso de limite, sem uso) não contam.
+ */
+function contextTokens(?string $path): ?int
+{
+    if (! $path || ! is_readable($path)) {
+        return null;
+    }
+
+    $handle = fopen($path, 'rb');
+    fseek($handle, max(0, filesize($path) - 512 * 1024));
+    $tail = stream_get_contents($handle) ?: '';
+    fclose($handle);
+
+    foreach (array_reverse(explode("\n", $tail)) as $line) {
+        $entry = json_decode($line, true);
+
+        if (($entry['type'] ?? null) !== 'assistant' || ($entry['isSidechain'] ?? false) || ($entry['message']['model'] ?? null) === '<synthetic>') {
+            continue;
+        }
+
+        $usage = $entry['message']['usage'] ?? null;
+
+        if (is_array($usage)) {
+            return (int) (($usage['input_tokens'] ?? 0) + ($usage['cache_creation_input_tokens'] ?? 0) + ($usage['cache_read_input_tokens'] ?? 0));
+        }
+    }
+
+    return null;
 }
 
 /**
