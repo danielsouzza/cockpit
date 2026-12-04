@@ -8,6 +8,7 @@ use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantTasks;
 use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\DirectConversation;
 use App\Events\AgentSessionUpdated;
 use App\Events\AssistantReplied;
 use App\Jobs\AdvanceAssistantTask;
@@ -29,7 +30,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class IngestAgentEventService
 {
-    public function __construct(private readonly AssistantTasks $tasks, private readonly Approvals $approvals) {}
+    public function __construct(private readonly AssistantTasks $tasks, private readonly Approvals $approvals, private readonly DirectConversation $direct) {}
 
     public function handle(AgentEventData $event): AgentSession
     {
@@ -87,9 +88,19 @@ class IngestAgentEventService
             $agentSession->limited_at = null;
         }
 
+        // Quem está conversando com o projeto: o usuário (conversa direta)
+        // ou o assistente (tarefa). O assistente não conversa consigo mesmo.
+        if (! $project->isAssistant()) {
+            $this->direct->track($agentSession, $event->hookEvent, $event->summary);
+        }
+
         $agentSession->save();
 
         $agentSession->setRelation('project', $project);
+
+        if (! $project->isAssistant()) {
+            $this->direct->statusChanged($agentSession, $previousStatus);
+        }
 
         AgentSessionUpdated::broadcastFor($agentSession, $event->lastMessage, $event->step, $event->hookEvent);
 

@@ -458,6 +458,20 @@ transcript). O que dá pra controlar é o tamanho da conversa na hora da troca.
   grande" de uma sessão que o runner não abriu (Claude no VSCode na pasta do
   projeto, que os hooks globais também reportam) não viram turno do
   assistente.
+- **Conversa direta com o chat de um projeto** (`DirectConversation`):
+  o último prompt da sessão foi digitado pelo usuário, não uma tarefa
+  `[Cockpit #N]`. Enquanto dura, os avisos daquele projeto ficam
+  guardados e o pedido com botões do Telegram não sai. Se o chat começa a
+  esperar o usuário e ele não responde em 5 min
+  (`cockpit.assistant.direct_wait_minutes`), `CheckDirectWait` avisa uma
+  vez e encerra a conversa direta:
+  - esperando decisão: aviso ao assistente, com os guardados, e o pedido
+    vai pro Telegram;
+  - só terminou: frase pronta, sem IA, no dock e nos canais, se ligada em
+    Configurações ("Avisar quando o chat de um projeto terminar…").
+  Respondeu antes, nada sai e os guardados somem. A tarefa do assistente
+  encerra a conversa direta; `continue` e "executar o plano" não mudam
+  quem está conversando.
 
 ## Limites conhecidos
 

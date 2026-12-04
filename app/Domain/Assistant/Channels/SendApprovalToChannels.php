@@ -2,7 +2,9 @@
 
 namespace App\Domain\Assistant\Channels;
 
+use App\Domain\Assistant\DirectConversation;
 use App\Events\ApprovalChanged;
+use App\Models\AgentSession;
 use App\Models\Approval;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Facades\Log;
@@ -16,11 +18,18 @@ class SendApprovalToChannels implements ShouldQueue
 {
     public int $tries = 1;
 
-    public function __construct(private readonly ChannelRegistry $channels) {}
+    public function __construct(private readonly ChannelRegistry $channels, private readonly DirectConversation $direct) {}
 
     public function handle(ApprovalChanged $event): void
     {
         $approval = $event->approval->fresh() ?? $event->approval;
+
+        // O usuário está conversando direto com o chat que pediu: ele vê o
+        // pedido lá. Sai com o lembrete, se ele não responder (CheckDirectWait).
+        $session = $approval->agent_session_id ? AgentSession::find($approval->agent_session_id) : null;
+        if ($approval->status === Approval::PENDING && $session && $this->direct->holds($session)) {
+            return;
+        }
 
         foreach ($this->channels->withApprovals() as $channel) {
             try {

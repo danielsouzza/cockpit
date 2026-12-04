@@ -37,6 +37,7 @@ class AgentSession extends Model
         'claude_account_id',
         'limited_at',
         'restart_pending',
+        'direct_at',
         'last_message',
         'context_tokens',
         'files_changed',
@@ -50,6 +51,7 @@ class AgentSession extends Model
         'started_at' => 'datetime',
         'finished_at' => 'datetime',
         'limited_at' => 'datetime',
+        'direct_at' => 'datetime',
         'restart_pending' => 'boolean',
     ];
 
