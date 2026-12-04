@@ -239,6 +239,13 @@ return [
         ],
         // Passou da janela nesta proporção: a compactação não está agindo, o assistente avisa.
         'warn_ratio' => 1.25,
+        // Trocar de conta regrava a conversa inteira na conta nova (o cache
+        // é por conta). Quando a conta passa desta fração de uso (5h ou
+        // semana, do rate_limit_event), as conversas com pelo menos
+        // precompact_min tokens compactam nela, com o cache ainda quente:
+        // na troca sobra o resumo. Uma vez por sessão e janela.
+        'precompact_at' => (float) env('COCKPIT_PRECOMPACT_AT', 0.85),
+        'precompact_min' => (int) env('COCKPIT_PRECOMPACT_MIN', 60000),
     ],
 
     'assistant' => [

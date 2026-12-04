@@ -8,6 +8,7 @@ use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
 use App\Models\ClaudeAccount;
 use App\Models\Setting;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -72,15 +73,34 @@ class AccountFailover
     }
 
     /** Próxima conta logada e fora do limite: a principal primeiro, depois por nome. */
+    /**
+     * Ordem de troca: cada troca regrava a conversa inteira na conta nova,
+     * então evita a conta quase no fim (cockpit.context.precompact_at),
+     * que logo obrigaria outra troca. Entre as com folga, a principal, depois
+     * a de menos uso, depois o nome; uso desconhecido conta como folga.
+     *
+     * @param  Collection<int, ClaudeAccount>  $accounts
+     * @return Collection<int, ClaudeAccount>
+     */
+    public static function byHeadroom(Collection $accounts): Collection
+    {
+        return $accounts->sortBy([
+            fn (ClaudeAccount $a, ClaudeAccount $b) => ($a->nearEndWindow() !== null) <=> ($b->nearEndWindow() !== null),
+            fn (ClaudeAccount $a, ClaudeAccount $b) => $b->is_primary <=> $a->is_primary,
+            fn (ClaudeAccount $a, ClaudeAccount $b) => $a->usedShare() <=> $b->usedShare(),
+            fn (ClaudeAccount $a, ClaudeAccount $b) => strcmp($a->name, $b->name),
+        ])->values();
+    }
+
     private function next(ClaudeAccount $from): ?ClaudeAccount
     {
         $loggedIn = collect($this->accounts->all())->where('logged_in', true)->pluck('id');
 
-        return ClaudeAccount::query()
+        return self::byHeadroom(ClaudeAccount::query()
             ->whereKeyNot($from->id)
             ->whereIn('id', $loggedIn)
-            ->orderByDesc('is_primary')->orderBy('name')
             ->get()
-            ->first(fn (ClaudeAccount $a) => ! $a->isLimited());
+            ->reject(fn (ClaudeAccount $a) => $a->isLimited()))
+            ->first();
     }
 }

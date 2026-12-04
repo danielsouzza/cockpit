@@ -2,6 +2,7 @@
 
 namespace App\Domain\Agents\Services;
 
+use App\Domain\Agents\Accounts\AccountUsage;
 use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Agents\Approvals;
 use App\Domain\Assistant\AssistantTasks;
@@ -89,6 +90,9 @@ class IngestAgentEventService
 
         $this->reportToAssistant($agentSession, $previousStatus, $event->lastMessage);
         $this->warnIfContextRunsAway($agentSession, $event->contextTokens);
+
+        // Conta perto do fim: a compactação que esperava o turno acabar.
+        AccountUsage::afterTurn($agentSession);
 
         return $agentSession;
     }

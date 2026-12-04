@@ -1,3 +1,4 @@
+import AccountUsage from '@/Components/AccountUsage';
 import MarkdownView from '@/Components/MarkdownView';
 import Spinner from '@/Components/Spinner';
 import Terminal from '@/Components/Terminal';
@@ -183,6 +184,7 @@ function ClaudeAccountsSection() {
                                 <span className="muted truncate-1" style={{ fontSize: '12px' }}>
                                     {a.logged_in === null ? 'agent-runner fora do ar' : a.logged_in ? [a.email, a.organization].filter(Boolean).join(' · ') || 'Logada' : 'Sem login'}
                                 </span>
+                                <AccountUsage usage={a.usage} />
                             </span>
                             <span className="account-actions">
                                 {!a.logged_in && (

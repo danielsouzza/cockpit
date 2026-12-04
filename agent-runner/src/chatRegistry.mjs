@@ -13,6 +13,7 @@ import { listSessions, query } from "@anthropic-ai/claude-agent-sdk";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { limitOnce } from "./contextBudget.mjs";
+import { changedOnly, usageOf } from "./usage.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -42,6 +43,7 @@ const HISTORY_FROM_TRANSCRIPT = 400;
 
 /** O mesmo aviso de limite chega repetido do SDK: reporta uma vez por minuto. */
 const reportLimitOnce = limitOnce(60_000);
+const reportUsageChanged = changedOnly();
 
 /** agentSessionId -> entry */
 const chats = new Map();
@@ -89,7 +91,7 @@ export function liveChatIds() {
  * sessão / rewind sem o navegador perder a conexão).
  */
 export function spawnChat(args) {
-    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit, clients } = args;
+    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit, onUsage, clients } = args;
     const key = String(agentSessionId);
     if (chats.has(key)) return { status: "already_running" };
 
@@ -167,7 +169,7 @@ export function spawnChat(args) {
     chats.set(key, entry);
     pathOwners.set(projectPath, key);
 
-    pump(entry, { onExit, onLimit });
+    pump(entry, { onExit, onLimit, onUsage });
     // Promessa guardada: quem precisa da lista de modelos (applyChatSettings) espera.
     entry.meta = loadMeta(entry);
     if (clients) for (const ws of clients) sendHello(entry, ws);
@@ -177,7 +179,7 @@ export function spawnChat(args) {
     return { status: "spawned" };
 }
 
-async function pump(entry, { onExit, onLimit }) {
+async function pump(entry, { onExit, onLimit, onUsage }) {
     const { key } = entry;
     try {
         for await (const msg of entry.query) {
@@ -200,6 +202,12 @@ async function pump(entry, { onExit, onLimit }) {
             if (msg.type === "assistant" && msg.error === "rate_limit" && onLimit) {
                 const text = textOf(msg.message?.content) || "Limite de uso atingido.";
                 if (reportLimitOnce(key, text)) onLimit(key, text);
+            }
+
+            // Uso da conta (5h/semana): o Cockpit mostra e compacta antes de acabar.
+            if (msg.type === "rate_limit_event" && onUsage) {
+                const usage = usageOf(msg.rate_limit_info);
+                if (usage && reportUsageChanged(key, usage)) onUsage(key, usage);
             }
 
             if (msg.type !== "stream_event") remember(entry, msg);
