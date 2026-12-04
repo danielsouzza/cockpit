@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Domain\Agents\Accounts\ClaudeAccounts;
 use App\Domain\Agents\Approvals;
 use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Assistant\AssistantTurn;
 use App\Domain\Integrations\Services\GitHubAccounts;
 use App\Domain\Projects\Services\PullRequestService;
 use App\Domain\Projects\Setup\SetupTools;
 use App\Http\Controllers\Controller;
 use App\Models\AgentSession;
 use App\Models\Approval;
+use App\Models\AssistantTask;
 use App\Models\ClaudeAccount;
 use App\Models\Integration;
 use App\Models\Project;
@@ -60,6 +62,10 @@ class AssistantPowersController extends Controller
 
         if (Approval::query()->pending()->where('project_id', $project->id)->exists()) {
             return response()->json(['message' => "O {$project->name} está esperando uma decisão do usuário no Cockpit. Essa resposta é dele, no modal — não tecle por cima; avise o usuário."], 409);
+        }
+
+        if (Approvals::expiredWait($project)) {
+            return response()->json(['message' => self::expiredMessage($project)], 409);
         }
 
         $response = $this->runner()->post("/sessions/{$this->session($project)->id}/keys", ['keys' => $validator->validated()['keys']]);
@@ -122,11 +128,35 @@ class AssistantPowersController extends Controller
             : response()->json($response->json(), $response->status() === 404 ? 409 : $response->status());
     }
 
-    public function restart(Project $project): JsonResponse
+    /**
+     * Reabre o terminal. Não por cima de um pedido do usuário; trabalhando
+     * (turno ou tarefa em subagente, que morreria junto), só com `force`.
+     * Planejando uma tarefa, volta em modo plano (senão o plano nunca vem).
+     */
+    public function restart(Request $request, Project $project): JsonResponse
     {
-        $this->dispatcher->spawn($this->session($project), restart: true);
+        $session = $this->session($project);
+
+        if (Approval::query()->pending()->where('project_id', $project->id)->exists()) {
+            return response()->json(['message' => "O {$project->name} está esperando uma decisão do usuário no Cockpit. Reiniciar descartaria o pedido; avise o usuário."], 409);
+        }
+
+        if (AssistantTurn::projectBusy($project, $session) && ! $request->boolean('force')) {
+            return response()->json(['busy' => true, 'message' => "O {$project->name} está trabalhando: reiniciar corta o que ele faz (inclusive tarefa em subagente). Pergunte ao usuário; pra reiniciar mesmo assim, chame com forcar."], 409);
+        }
+
+        $planning = AssistantTask::query()->where('project_id', $project->id)->where('status', AssistantTask::STATUS_PLANNING)->exists();
+
+        if ($this->dispatcher->ensureSpawned($session, restart: true, permissionMode: $planning ? 'plan' : null) === null) {
+            return response()->json(['message' => 'Não consegui reabrir: o agent-runner não respondeu.'], 502);
+        }
 
         return response()->json(['ok' => true]);
+    }
+
+    public static function expiredMessage(Project $project): string
+    {
+        return "O pedido do {$project->name} venceu sem resposta e o terminal dele está perguntando: quem responde é o usuário, no terminal. Avise o usuário; não tecle nem mande instrução por cima.";
     }
 
     public function containers(Project $project, string $action, SetupTools $tools): JsonResponse
@@ -158,6 +188,11 @@ class AssistantPowersController extends Controller
             'draft' => ['boolean'],
         ]);
 
+        $uncommitted = $pullRequests->uncommitted($project);
+        if ($uncommitted > 0) {
+            return response()->json(['message' => "O {$project->name} tem {$uncommitted} arquivo(s) alterado(s) sem commit, que ficariam fora do PR. Peça pra ele commitar (send_instruction) e abra o PR depois."], 422);
+        }
+
         try {
             $base = $data['base'] ?? $pullRequests->context($project)['defaultBase'];
 
@@ -177,7 +212,19 @@ class AssistantPowersController extends Controller
             return response()->json(['message' => 'Conta do Claude não encontrada. Contas: '.ClaudeAccount::pluck('name')->implode(', ')], 422);
         }
 
-        return response()->json(['result' => $accounts->assign($project, $account, (bool) $request->boolean('force'))]);
+        $result = $accounts->assign($project, $account, (bool) $request->boolean('force'));
+
+        return response()->json(['result' => $result, 'message' => self::assignMessage($project, $result, $account?->name ?? 'principal')]);
+    }
+
+    /** O que aconteceu, em frase (antes vinha só "busy", que o modelo lia como sucesso). */
+    private static function assignMessage(Project $project, string $result, string $account): string
+    {
+        return match ($result) {
+            'busy' => "Não troquei: o {$project->name} está trabalhando (turno ou tarefa em subagente) e trocar reinicia o terminal, cortando o trabalho. Pergunte ao usuário; pra trocar mesmo assim, chame com forcar.",
+            'switched' => "Trocado pra {$account}: o terminal do {$project->name} reabriu nela, continuando a conversa.",
+            default => "Gravado: o {$project->name} usa {$account} quando o terminal abrir.",
+        };
     }
 
     /** Conta do GitHub do projeto, pelo login ou nome ("padrão" = segue a padrão). */
@@ -191,7 +238,9 @@ class AssistantPowersController extends Controller
             return response()->json(['message' => 'Conta do GitHub não encontrada. Contas: '.$all->pluck('external_user_id')->implode(', ')], 422);
         }
 
-        return response()->json(['result' => $accounts->assign($project, $account, (bool) $request->boolean('force'))]);
+        $result = $accounts->assign($project, $account, (bool) $request->boolean('force'));
+
+        return response()->json(['result' => $result, 'message' => self::assignMessage($project, $result, $account?->external_user_id ?? 'padrão')]);
     }
 
     private function session(Project $project): AgentSession

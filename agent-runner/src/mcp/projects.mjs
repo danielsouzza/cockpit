@@ -19,58 +19,42 @@ import { CHANNELS, switchChannel } from "./channelSwitch.mjs";
 import { keepAwake } from "./keepAwake.mjs";
 import { findContacts, sendWhatsApp } from "./whatsappContacts.mjs";
 import { answerApproval, describeApprovals } from "./approvals.mjs";
+import { apiError, pickProject } from "./pickProject.mjs";
 
 const token = loadToken();
 // Same env agent-runner already has (http://app/api/agent-events): only
 // the origin is used.
 const API = new URL("/api/assistant/", process.env.COCKPIT_URL ?? "http://app/api/agent-events");
 
-async function api(path, options = {}) {
+/**
+ * Chama a API do Cockpit. `timeout`: o padrão serve pra leitura; o que
+ * roda de verdade (subir containers, push, abrir terminal) espera mais —
+ * cortar antes fazia o modelo repetir a ação com a primeira ainda rodando.
+ */
+async function api(path, options = {}, timeout = 30_000) {
     const response = await fetch(new URL(path, API), {
         ...options,
         headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...options.headers },
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(timeout),
     });
     const json = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(json.message ?? `Cockpit respondeu HTTP ${response.status}`);
+    if (!response.ok) throw new Error(apiError(response.status, json, path));
     return json;
 }
 
-const normalize = (s) =>
-    String(s ?? "")
-        .normalize("NFD")
-        .replace(/\p{Diacritic}/gu, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, " ")
-        .trim();
+const MINUTES = 60_000;
 
-/**
- * id, or a spoken-ish name. Exact matches win; otherwise a unique
- * partial match. Ambiguity is an error listing the options, so the
- * assistant asks the user instead of guessing.
- */
+/** id ou nome falado (pickProject.mjs); ambíguo, vazio ou sem par = erro pra perguntar ao usuário. */
 async function resolveProject(ref) {
     const { projects } = await api("projects");
-    const wanted = normalize(ref);
+    const pick = pickProject(projects, ref);
+    if (pick.project) return pick.project;
 
-    const byId = projects.find((p) => String(p.id) === String(ref).trim());
-    if (byId) return byId;
-
-    const label = (p) => normalize(p.is_instance ? `${p.project} ${p.branch ?? p.name}` : p.name);
-    const exact = projects.filter((p) => normalize(p.name) === wanted || label(p) === wanted);
-    const pool = exact.length ? exact : projects.filter((p) => label(p).includes(wanted) || wanted.includes(normalize(p.name)));
-
-    // "navegante" matches the main checkout and its instances: prefer the main one.
-    const main = pool.filter((p) => !p.is_instance);
-    const candidates = pool.length > 1 && main.length === 1 ? main : pool;
-
-    if (candidates.length === 1) return candidates[0];
-
-    const names = projects.map((p) => `${p.id}: ${p.is_instance ? `${p.project} (branch ${p.branch})` : p.name}`).join("; ");
+    const describe = (p) => `${p.id}: ${p.is_instance ? `${p.project} (branch ${p.branch})` : p.name}`;
     throw new Error(
-        candidates.length === 0
-            ? `Nenhum projeto parecido com "${ref}". Projetos: ${names}`
-            : `"${ref}" é ambíguo: ${candidates.map((p) => `${p.id}: ${p.name}`).join("; ")}. Pergunte ao usuário qual.`,
+        pick.ambiguous
+            ? `"${ref}" pode ser: ${pick.ambiguous.map(describe).join("; ")}. Pergunte ao usuário qual.`
+            : `${pick.empty ? "Diga qual projeto." : `Nenhum projeto parecido com "${ref}".`} Projetos: ${projects.map(describe).join("; ")}`,
     );
 }
 
@@ -92,7 +76,7 @@ server.registerTool(
     {
         title: "Listar projetos",
         description:
-            "Todos os projetos do Cockpit com id, nome, branch, se é instância (worktree) de outro projeto, status do Claude daquele projeto (idle, running, awaiting_review = terminou, needs_input = esperando o usuário) e o último pedido feito a ele.",
+            "Todos os projetos do Cockpit com id, nome, branch, se é instância (worktree) de outro projeto, status do Claude daquele projeto (idle, running, awaiting_review = terminou o turno, needs_input = esperando o usuário) e o último pedido feito a ele. open_task: tarefa sua ainda rodando em subagente — o projeto está trabalhando mesmo com awaiting_review. claude_account_limited_until: a conta dele está no limite até essa hora (instrução é recusada; troque com trocar_conta).",
         inputSchema: {},
     },
     async () => {
@@ -138,13 +122,18 @@ server.registerTool(
                 .describe("o que fazer quando ele responder, ex.: 'mandar a resposta pro projeto Site Yara implementar o consumo da API'"),
             modo: z.enum(["direto", "plano"]).optional().describe("plano = o projeto planeja em modo plano e o usuário aprova no Cockpit; padrão direto"),
             se_ocupado: z.enum(["fila", "interromper"]).optional().describe("só no modo plano, com o projeto ocupado: o que o usuário decidiu"),
+            com_resposta_da_tarefa: z
+                .number()
+                .int()
+                .optional()
+                .describe("número de uma tarefa já respondida: o Cockpit anexa a resposta inteira dela à instrução (pra repassar um contrato ou relatório sem você copiar)"),
         },
     },
-    async ({ project, instruction, then, modo, se_ocupado }) => {
+    async ({ project, instruction, then, modo, se_ocupado, com_resposta_da_tarefa }) => {
         try {
             const match = await resolveProject(project);
-            const body = { text: instruction, then, mode: modo === "plano" ? "plan" : undefined, if_busy: { fila: "queue", interromper: "interrupt" }[se_ocupado] };
-            const result = await api(`projects/${match.id}/instructions`, { method: "POST", body: JSON.stringify(body) });
+            const body = { text: instruction, then, mode: modo === "plano" ? "plan" : undefined, if_busy: { fila: "queue", interromper: "interrupt" }[se_ocupado], with_task_reply: com_resposta_da_tarefa };
+            const result = await api(`projects/${match.id}/instructions`, { method: "POST", body: JSON.stringify(body) }, 2 * MINUTES);
             const plan = result.mode === "plan";
             return text(
                 `Tarefa #${result.task} enviada para ${match.name}` +
@@ -168,7 +157,7 @@ server.registerTool(
     {
         title: "Resposta de uma tarefa",
         description:
-            "Status e resposta completa de uma tarefa (#id) que você mandou com send_instruction. Respostas grandes vêm em partes: se next_offset vier preenchido, chame de novo com esse offset até acabar.",
+            "Status e resposta de uma tarefa (#id) que você mandou com send_instruction. Respostas grandes vêm em partes (next_offset): leia só o que precisa pra responder ao usuário. Pra repassar a resposta inteira a outro projeto, não copie: use send_instruction com com_resposta_da_tarefa.",
         inputSchema: {
             task: z.number().int().describe("número da tarefa"),
             offset: z.number().int().min(0).optional().describe("de onde continuar (next_offset da chamada anterior)"),
@@ -238,9 +227,9 @@ projectTool(
 projectTool(
     "reiniciar",
     "Reiniciar o terminal de um projeto",
-    "Fecha e reabre o terminal do Claude daquele projeto continuando a conversa (--resume). Para quando ele morreu ou travou de um jeito que teclas não resolvem.",
-    {},
-    async (p) => (await api(`projects/${p.id}/restart`, { method: "POST" }), `Terminal de ${p.name} reaberto.`),
+    "Fecha e reabre o terminal do Claude daquele projeto continuando a conversa (--resume). Para quando ele morreu ou travou de um jeito que teclas não resolvem. Recusado com pedido esperando o usuário; com o projeto trabalhando (turno ou tarefa em subagente) só com forcar, porque corta o trabalho.",
+    { forcar: z.boolean().optional().describe("reiniciar mesmo com o projeto trabalhando (o usuário pediu)") },
+    async (p, { forcar }) => (await api(`projects/${p.id}/restart`, { method: "POST", body: JSON.stringify({ force: forcar ?? false }) }, 2 * MINUTES), `Terminal de ${p.name} reaberto.`),
 );
 
 projectTool(
@@ -248,7 +237,7 @@ projectTool(
     "Containers de um projeto",
     "Sobe (up), para (stop) ou recria (recreate) os containers do projeto — o mesmo que os botões Rodar/Parar do Cockpit.",
     { acao: z.enum(["up", "stop", "recreate"]) },
-    (p, { acao }) => api(`projects/${p.id}/containers/${acao}`, { method: "POST" }),
+    (p, { acao }) => api(`projects/${p.id}/containers/${acao}`, { method: "POST" }, 15 * MINUTES),
 );
 
 projectTool(
@@ -262,10 +251,10 @@ projectTool(
 projectTool(
     "abrir_pr",
     "Abrir PR de um projeto",
-    "Faz push da branch atual do projeto e abre o PR no GitHub com a conta do GitHub daquele projeto. Base padrão: a branch padrão do repo.",
+    "Faz push da branch atual do projeto e abre o PR no GitHub com a conta do GitHub daquele projeto. Base padrão: a branch padrão do repo. Recusado se o projeto estiver na base (o push iria direto pra ela) ou tiver mudança sem commit: peça pro projeto criar a branch ou commitar antes.",
     { titulo: z.string().min(1), corpo: z.string().optional(), base: z.string().optional(), rascunho: z.boolean().optional() },
     (p, { titulo, corpo, base, rascunho }) =>
-        api(`projects/${p.id}/pull-request`, { method: "POST", body: JSON.stringify({ title: titulo, body: corpo, base, draft: rascunho ?? false }) }),
+        api(`projects/${p.id}/pull-request`, { method: "POST", body: JSON.stringify({ title: titulo, body: corpo, base, draft: rascunho ?? false }) }, 5 * MINUTES),
 );
 
 projectTool(
@@ -273,7 +262,7 @@ projectTool(
     "Trocar conta de um projeto",
     "Troca a conta do Claude (tipo claude: nome da conta, ou 'principal') ou do GitHub (tipo github: login, ou 'padrão') daquele projeto. Com o terminal aberto, ele reinicia na conta nova continuando a conversa.",
     { tipo: z.enum(["claude", "github"]), conta: z.string(), forcar: z.boolean().optional().describe("trocar mesmo se ele estiver no meio de uma resposta") },
-    (p, { tipo, conta, forcar }) => api(`projects/${p.id}/${tipo}-account`, { method: "POST", body: JSON.stringify({ account: conta, force: forcar ?? false }) }),
+    async (p, { tipo, conta, forcar }) => (await api(`projects/${p.id}/${tipo}-account`, { method: "POST", body: JSON.stringify({ account: conta, force: forcar ?? false }) }, 2 * MINUTES)).message,
 );
 
 server.registerTool(

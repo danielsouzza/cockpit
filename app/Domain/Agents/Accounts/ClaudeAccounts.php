@@ -3,7 +3,7 @@
 namespace App\Domain\Agents\Accounts;
 
 use App\Domain\Agents\Services\DispatchSessionService;
-use App\Models\AgentSession;
+use App\Domain\Assistant\AssistantTurn;
 use App\Models\ClaudeAccount;
 use App\Models\Project;
 use Illuminate\Http\Client\PendingRequest;
@@ -95,7 +95,8 @@ class ClaudeAccounts
     {
         $session = $project->agentSessions()->latest('id')->first();
         $live = $session && in_array((string) $session->id, $this->liveSessions(), true);
-        $running = $live && in_array($session->status, [AgentSession::STATUS_RUNNING, AgentSession::STATUS_NEEDS_INPUT], true);
+        // Trabalhando: turno, pedido ou tarefa em subagente (morre no reinício).
+        $running = $live && AssistantTurn::projectBusy($project, $session);
 
         if ($running && ! $force) {
             return 'busy';

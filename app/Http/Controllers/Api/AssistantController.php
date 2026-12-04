@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Domain\Agents\Approvals;
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Agents\Services\SessionLiveness;
 use App\Domain\Assistant\AssistantTasks;
+use App\Domain\Assistant\AssistantTurn;
 use App\Domain\Projects\Services\MonorepoService;
 use App\Http\Controllers\Controller;
 use App\Models\AgentSession;
@@ -89,11 +91,37 @@ class AssistantController extends Controller
             'mode' => ['nullable', 'in:direct,plan'],
             // Modo plano com o projeto no meio de um turno: espera ou corta.
             'if_busy' => ['nullable', 'in:queue,interrupt'],
+            // Resposta de outra tarefa, anexada inteira aqui (o assistente
+            // não precisa copiar milhares de caracteres pela própria saída).
+            'with_task_reply' => ['nullable', 'integer'],
         ]);
+
+        if (isset($data['with_task_reply'])) {
+            $source = AssistantTask::with('project')->find($data['with_task_reply']);
+
+            if (! $source || trim((string) $source->reply) === '') {
+                return response()->json(['message' => "A tarefa #{$data['with_task_reply']} não existe ou ainda não tem resposta."], 422);
+            }
+
+            $data['text'] .= "\n\nResposta da tarefa #{$source->id} (projeto {$source->project?->name}):\n{$source->reply}";
+        }
         // Pedido esperando o usuário (permissão/pergunta/plano): o texto cairia
         // em cima do prompt. A decisão é dele, no modal do Cockpit.
         if (Approval::query()->pending()->where('project_id', $project->id)->exists()) {
             return response()->json(['message' => "O {$project->name} está esperando uma decisão do usuário no Cockpit (permissão, pergunta ou plano). Avise o usuário; mande a instrução depois que ele responder."], 409);
+        }
+
+        if (Approvals::expiredWait($project)) {
+            return response()->json(['message' => AssistantPowersController::expiredMessage($project)], 409);
+        }
+
+        // Conta no limite: a instrução bateria no limite de novo e a tarefa
+        // ficaria parada. Troca antes (ou espera o horário).
+        $account = $project->claudeAccount();
+        if ($account->isLimited()) {
+            $until = $account->limited_until->setTimezone(config('app.timezone'))->format('H:i');
+
+            return response()->json(['message' => "A conta {$account->name} do {$project->name} está no limite de uso até {$until}. Troque a conta com trocar_conta e mande de novo, ou espere."], 409);
         }
 
         $agentSession = $project->agentSessions()->latest('id')->first()
@@ -125,7 +153,8 @@ class AssistantController extends Controller
      */
     private function instructPlan(Project $project, AgentSession $agentSession, array $data): JsonResponse
     {
-        $busy = $agentSession->status === AgentSession::STATUS_RUNNING;
+        // Ocupado inclui a tarefa rodando em subagente: reabrir em modo plano a mataria.
+        $busy = AssistantTurn::projectBusy($project, $agentSession);
         $ifBusy = $data['if_busy'] ?? null;
 
         if ($busy && $ifBusy === null) {
@@ -202,6 +231,10 @@ class AssistantController extends Controller
             'claude_account' => ($account = $project->claudeAccount())->name,
             // "5h: 72% · semana: 20%": perto do fim, a troca de conta vem aí.
             'claude_account_usage' => $account->usageLabel(),
+            // No limite: instrução é recusada até trocar a conta (trocar_conta) ou o horário passar.
+            'claude_account_limited_until' => $account->isLimited() ? $account->limited_until->toIso8601String() : null,
+            // Tarefa ainda rodando em subagente: o status pode dizer "terminou" com o trabalho em andamento.
+            'open_task' => AssistantTasks::openDirectTask($project)?->id,
             'github_account' => $project->githubAccount()?->external_user_id,
             // Pedidos esperando o usuário no modal (não dá pra teclar por cima).
             'pending_approvals' => Approval::query()->pending()->where('project_id', $project->id)->count(),

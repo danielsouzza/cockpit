@@ -120,6 +120,17 @@ class AssistantTasks
         }
     }
 
+    /**
+     * Tarefa direta ainda rodando: o projeto a toca num subagente em segundo
+     * plano, então o turno principal termina logo (awaiting_review) com o
+     * trabalho em andamento. Reiniciar o terminal mata o subagente.
+     */
+    public static function openDirectTask(Project $project): ?AssistantTask
+    {
+        // Pendente é só tarefa direta: as de plano andam por queued → planning → approved → executing.
+        return AssistantTask::query()->where('project_id', $project->id)->where('status', AssistantTask::STATUS_PENDING)->latest('id')->first();
+    }
+
     /** A tarefa cujo plano está no modal agora (no máximo uma por projeto). */
     public function planningTask(Project $project): ?AssistantTask
     {

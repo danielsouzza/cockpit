@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Domain\Assistant\AssistantTurn;
 use App\Domain\Assistant\WhatsApp\WhatsAppBridge;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -29,6 +30,10 @@ class AssistantWhatsAppContactsController extends Controller
     {
         $to = $request->input('to');
         $text = $request->input('text');
+
+        if (! AssistantTurn::fromUser()) {
+            return response()->json(['message' => AssistantTurn::REFUSAL], 403);
+        }
 
         // Vazio já chega como null (ConvertEmptyStringsToNull).
         if (! is_string($to) || ! is_string($text)) {

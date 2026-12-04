@@ -99,6 +99,7 @@ it('sobe, para, recria e lê logs dos containers do projeto', function () {
 
 it('abre PR da branch atual do projeto', function () {
     $pr = $this->mock(PullRequestService::class);
+    $pr->shouldReceive('uncommitted')->andReturn(0);
     $pr->shouldReceive('context')->andReturn(['defaultBase' => 'main']);
     $pr->shouldReceive('create')->once()->with(Mockery::type(Project::class), 'Corrige login', 'detalhes', 'main', [], false)
         ->andReturn(['number' => 12, 'url' => 'https://github.com/x/y/pull/12', 'reviewersError' => null]);
