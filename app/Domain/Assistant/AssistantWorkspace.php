@@ -42,7 +42,8 @@ class AssistantWorkspace
      * Versões anteriores do template (resources/assistant/CLAUDE.vN.md):
      * persona igual a uma delas, sem edição, é atualizada (ver writePersonaIn).
      */
-    private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v1.md', 'assistant/CLAUDE.v2.md'];
+    // Toda versão que já esteve no repositório (instalada sem edição = troca pela atual).
+    private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v0.md', 'assistant/CLAUDE.v1.md', 'assistant/CLAUDE.v2.md', 'assistant/CLAUDE.v3.md', 'assistant/CLAUDE.v4.md', 'assistant/CLAUDE.v5.md'];
 
     public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'mcp__cockpit'];
 
@@ -77,7 +78,16 @@ class AssistantWorkspace
             // Nome com que a persona foi escrita = título "# Nome" (pode ser
             // um nome antigo, mesmo sem Setting salvo).
             $written = preg_match('/^#\s+(.+)$/m', $content, $m) ? trim($m[1]) : $old;
-            file_put_contents($persona, preg_replace('/(?<![\p{L}\p{N}])'.preg_quote($written, '/').'(?![\p{L}\p{N}])/u', $name, $content));
+            $word = '/(?<![\p{L}\p{N}])'.preg_quote($written, '/').'(?![\p{L}\p{N}])/u';
+            // O nome em toda parte (inclusive no que você escreveu), menos
+            // quando ele é uma palavra do próprio template ("Cockpit" levaria
+            // a marca [Cockpit] dos avisos; "Claude" viraria "Outro Code"):
+            // aí só o título e o "Você é …".
+            $template = str_replace('{{name}}', '', (string) file_get_contents(resource_path('assistant/CLAUDE.md')));
+            $content = preg_match($word, $template)
+                ? preg_replace(['/^#\s+'.preg_quote($written, '/').'\s*$/mu', '/Você é '.preg_quote($written, '/').'(?![\p{L}\p{N}])/u'], ["# {$name}", "Você é {$name}"], $content)
+                : preg_replace($word, $name, $content);
+            file_put_contents($persona, $content);
         }
 
         Project::query()->where('kind', Project::KIND_ASSISTANT)->update(['name' => $name]);
