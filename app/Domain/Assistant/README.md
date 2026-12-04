@@ -65,6 +65,12 @@ não volta pro assistente.
   (`last_message` é MEDIUMTEXT).
 - Projeto que não seguir o pedido (sem a marca) não avisa — dá pra ver
   com `get_project`.
+- `tarefas_abertas` (`GET /api/assistant/tasks`, `?project=`) lista as que
+  não voltaram; `fechar_tarefas` (`POST /api/assistant/tasks/close`
+  `{ids}`) fecha as que o usuário mandar (`cancelled`,
+  `AssistantTasks::close`). Fechar não interrompe o projeto: a tarefa sai da
+  faixa do dock, uma marca de concluída atrasada não a reabre, e plano
+  fechado libera a fila daquele projeto (`advance`).
 
 ## Modo plano
 

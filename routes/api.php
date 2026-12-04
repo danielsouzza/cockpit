@@ -69,6 +69,8 @@ Route::middleware('cockpit.hook')->group(function () {
     Route::get('/assistant/projects', [AssistantController::class, 'index']);
     Route::get('/assistant/projects/{project}', [AssistantController::class, 'show']);
     Route::post('/assistant/projects/{project}/instructions', [AssistantController::class, 'instruct']);
+    Route::get('/assistant/tasks', [AssistantController::class, 'openTasks']);
+    Route::post('/assistant/tasks/close', [AssistantController::class, 'closeTasks']);
     Route::get('/assistant/tasks/{task}', [AssistantController::class, 'task']);
 
     // "Mantém a tela acesa" (ferramenta keep_awake do MCP projects).

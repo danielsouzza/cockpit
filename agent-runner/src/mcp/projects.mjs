@@ -20,6 +20,7 @@ import { keepAwake } from "./keepAwake.mjs";
 import { findContacts, sendWhatsApp } from "./whatsappContacts.mjs";
 import { answerApproval, describeApprovals } from "./approvals.mjs";
 import { apiError, pickProject } from "./pickProject.mjs";
+import { closeTasks, listTasks } from "./tasks.mjs";
 
 const token = loadToken();
 // Same env agent-runner already has (http://app/api/agent-events): only
@@ -166,6 +167,40 @@ server.registerTool(
     async ({ task, offset }) => {
         try {
             return text(await api(`tasks/${task}${offset ? `?offset=${offset}` : ""}`));
+        } catch (err) {
+            return failure(err);
+        }
+    },
+);
+
+server.registerTool(
+    "tarefas_abertas",
+    {
+        title: "Tarefas abertas",
+        description:
+            "Lista as tarefas que você mandou aos projetos (send_instruction) e ainda não voltaram: número, projeto, status, idade e o começo da instrução. Sem project, de todos os projetos.",
+        inputSchema: { project: z.string().optional().describe("id ou nome do projeto (opcional)") },
+    },
+    async ({ project }) => {
+        try {
+            return text(await listTasks(api, project ? await resolveProject(project) : {}));
+        } catch (err) {
+            return failure(err);
+        }
+    },
+);
+
+server.registerTool(
+    "fechar_tarefas",
+    {
+        title: "Fechar tarefas",
+        description:
+            "Fecha tarefas abertas (números de tarefas_abertas) SÓ quando o usuário mandar: 'fecha todas', 'fecha as do front', 'fecha a 12'. Na dúvida sobre quais, liste e pergunte. Fechar só tira do Cockpit (some da lista, resposta atrasada não volta, a fila de plano do projeto anda): não interrompe o projeto. Confirme o que fechou.",
+        inputSchema: { tarefas: z.array(z.number().int()).min(1).max(100).describe("números das tarefas") },
+    },
+    async ({ tarefas }) => {
+        try {
+            return text(await closeTasks(api, tarefas));
         } catch (err) {
             return failure(err);
         }

@@ -68,6 +68,11 @@ terminal enquanto isso não é seu e não chega aqui.
   confirmação de novo: mande a instrução do próximo projeto com
   `com_resposta_da_tarefa` (o número da tarefa que respondeu). O Cockpit
   anexa a resposta inteira; você não copia. Avise o usuário em uma frase.
+- `tarefas_abertas` lista as tarefas que ainda não voltaram (de todos os
+  projetos ou de um). `fechar_tarefas` fecha **só as que o usuário
+  mandar** ("fecha todas", "fecha as do front", "fecha a 12"); na dúvida,
+  liste e pergunte quais. Fechar só tira do Cockpit: se o projeto ainda
+  estiver trabalhando nela, ele continua, e você avisa isso.
 
 ## Cuidando dos terminais sozinho
 

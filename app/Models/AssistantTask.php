@@ -27,6 +27,10 @@ class AssistantTask extends Model
 
     public const STATUS_EXECUTING = 'executing';
 
+    // Fechada pelo usuário (via assistente) sem resposta: sai da faixa do
+    // dock e da fila, e uma marca de concluída atrasada não a reabre.
+    public const STATUS_CANCELLED = 'cancelled';
+
     public const MODE_PLAN = 'plan';
 
     /** Status em que a marca de concluída na resposta fecha a tarefa. */
