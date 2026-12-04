@@ -42,7 +42,7 @@ class AssistantWorkspace
      * Versões anteriores do template (resources/assistant/CLAUDE.vN.md):
      * persona igual a uma delas, sem edição, é atualizada (ver writePersonaIn).
      */
-    private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v1.md', 'assistant/CLAUDE.v2.md'];
+    private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v1.md', 'assistant/CLAUDE.v2.md', 'assistant/CLAUDE.v3.md', 'assistant/CLAUDE.v5.md'];
 
     public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'mcp__cockpit'];
 

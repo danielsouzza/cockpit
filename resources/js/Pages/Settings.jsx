@@ -320,8 +320,8 @@ function InstructionsSection() {
 
 function AssistantSection() {
     const { assistant } = usePage().props;
-    const { data, setData, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '', answer_approvals: Boolean(assistant?.answer_approvals) });
-    const changed = data.name.trim() !== assistant?.name || data.answer_approvals !== Boolean(assistant?.answer_approvals);
+    const { data, setData, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '', answer_approvals: Boolean(assistant?.answer_approvals), allow_merge: Boolean(assistant?.allow_merge) });
+    const changed = data.name.trim() !== assistant?.name || data.answer_approvals !== Boolean(assistant?.answer_approvals) || data.allow_merge !== Boolean(assistant?.allow_merge);
 
     const submit = (e) => {
         e.preventDefault();
@@ -345,6 +345,15 @@ function AssistantSection() {
                     Responder pedidos dos projetos pelo assistente
                     <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
                         Planos, permissões e perguntas: ele te conta (no Cockpit ou no WhatsApp) e responde quando você mandar. O modal continua valendo.
+                    </span>
+                </span>
+            </label>
+            <label className="row" style={{ gap: '8px', alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input type="checkbox" checked={data.allow_merge} onChange={(e) => setData('allow_merge', e.target.checked)} style={{ marginTop: '3px' }} />
+                <span>
+                    Deixar os projetos fazerem merge de PR quando você pedir pelo assistente
+                    <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
+                        Libera o <code>gh pr merge</code> no .claude/settings.json de cada projeto, sem a trava do modo auto. Vale para qualquer merge que o terminal do projeto rodar, e merge na main pode publicar. Terminal já aberto pode precisar reabrir para valer.
                     </span>
                 </span>
             </label>

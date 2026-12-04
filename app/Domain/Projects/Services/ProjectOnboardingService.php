@@ -2,6 +2,8 @@
 
 namespace App\Domain\Projects\Services;
 
+use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\MergePermission;
 use App\Events\ProjectDiscovered;
 use App\Models\Project;
 use RuntimeException;
@@ -72,7 +74,17 @@ class ProjectOnboardingService
 
         $settings = json_decode(file_get_contents($settingsPath));
 
-        if (! $settings instanceof stdClass || ! ($settings->hooks ?? null) instanceof stdClass) {
+        if (! $settings instanceof stdClass) {
+            return;
+        }
+
+        $changed = MergePermission::apply($settings, false);
+
+        if (! ($settings->hooks ?? null) instanceof stdClass) {
+            if ($changed) {
+                self::writeSettings($settingsPath, $settings);
+            }
+
             return;
         }
 
@@ -196,7 +208,12 @@ class ProjectOnboardingService
             $changed = true;
         }
 
-        // Só escreve quando falta hook — roda a cada terminal aberto.
+        // Merge pelo assistente (Configurações); a pasta do assistente fica
+        // de fora: ele não roda comando nenhum.
+        $allowMerge = MergePermission::enabled() && ! is_file($path.'/'.AssistantWorkspace::MARKER);
+        $changed = MergePermission::apply($settings, $allowMerge) || $changed;
+
+        // Só escreve quando muda algo — roda a cada terminal aberto.
         if ($changed) {
             self::writeSettings($settingsPath, $settings);
         }

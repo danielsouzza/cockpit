@@ -1,5 +1,7 @@
 <?php
 
+use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\MergePermission;
 use App\Domain\Projects\Services\ProjectOnboardingService;
 use Illuminate\Support\Facades\File;
 
@@ -67,4 +69,85 @@ it('atualiza o hook antigo do PreToolUse para esperar 600s', function () {
     app(ProjectOnboardingService::class)->installHooks($this->dir);
 
     expect(json_decode(file_get_contents($this->file), true)['hooks']['PreToolUse'][0]['hooks'][0]['timeout'])->toBe(600);
+});
+
+// Flag "merge pelo assistente" (Configurações): o Cockpit põe e tira só a
+// regra dele em permissions.allow; o resto do permissions é do usuário.
+describe('merge pelo assistente', function () {
+    $rule = 'Bash(gh pr merge:*)';
+
+    it('ligada, acrescenta a regra uma vez e mantém o allow e o deny do usuário', function () use ($rule) {
+        MergePermission::setEnabled(true);
+        file_put_contents($this->file, json_encode(['permissions' => ['allow' => ['Bash(ls:*)'], 'deny' => ['WebFetch']]]));
+
+        app(ProjectOnboardingService::class)->installHooks($this->dir);
+        app(ProjectOnboardingService::class)->installHooks($this->dir);
+
+        $perm = json_decode(file_get_contents($this->file), true)['permissions'];
+        expect($perm['allow'])->toBe(['Bash(ls:*)', $rule])->and($perm['deny'])->toBe(['WebFetch']);
+    });
+
+    it('ligada, num settings.json sem permissions, cria só o allow', function () use ($rule) {
+        MergePermission::setEnabled(true);
+
+        app(ProjectOnboardingService::class)->installHooks($this->dir);
+
+        expect(json_decode(file_get_contents($this->file), true)['permissions'])->toBe(['allow' => [$rule]]);
+    });
+
+    it('desligada, tira só a regra do Cockpit; allow vazio some', function () use ($rule) {
+        file_put_contents($this->file, json_encode(['permissions' => ['allow' => ['Bash(ls:*)', $rule]]]));
+
+        app(ProjectOnboardingService::class)->installHooks($this->dir);
+        expect(json_decode(file_get_contents($this->file), true)['permissions']['allow'])->toBe(['Bash(ls:*)']);
+
+        file_put_contents($this->file, json_encode(['permissions' => ['allow' => [$rule], 'deny' => ['X']]]));
+        app(ProjectOnboardingService::class)->installHooks($this->dir);
+        expect(json_decode(file_get_contents($this->file), true)['permissions'])->toBe(['deny' => ['X']]);
+
+        file_put_contents($this->file, json_encode(['permissions' => ['allow' => [$rule]]]));
+        app(ProjectOnboardingService::class)->installHooks($this->dir);
+        expect(json_decode(file_get_contents($this->file), true))->not->toHaveKey('permissions');
+    });
+
+    it('com a regra já certa, não regrava o arquivo', function () {
+        MergePermission::setEnabled(true);
+        app(ProjectOnboardingService::class)->installHooks($this->dir);
+        file_put_contents($this->file, file_get_contents($this->file)."\n");
+        $before = file_get_contents($this->file);
+
+        app(ProjectOnboardingService::class)->installHooks($this->dir);
+
+        expect(file_get_contents($this->file))->toBe($before);
+    });
+
+    it('a pasta do assistente não ganha a regra', function () {
+        MergePermission::setEnabled(true);
+        touch($this->dir.'/'.AssistantWorkspace::MARKER);
+
+        app(ProjectOnboardingService::class)->installHooks($this->dir);
+
+        expect(json_decode(file_get_contents($this->file), true))->not->toHaveKey('permissions');
+    });
+
+    it('tirar o projeto do Cockpit tira a regra mesmo sem hook nenhum no arquivo', function () use ($rule) {
+        $project = app(ProjectOnboardingService::class)->register('Y', 'y-'.uniqid(), $this->dir);
+        file_put_contents($this->file, json_encode(['permissions' => ['allow' => [$rule, 'Bash(ls:*)']]]));
+
+        app(ProjectOnboardingService::class)->offboard($project);
+
+        expect(json_decode(file_get_contents($this->file), true))->toBe(['permissions' => ['allow' => ['Bash(ls:*)']]]);
+    });
+
+    it('tirar o projeto do Cockpit tira a regra junto com os hooks', function () {
+        MergePermission::setEnabled(true);
+        $project = app(ProjectOnboardingService::class)->register('X', 'x-'.uniqid(), $this->dir);
+        $settings = json_decode(file_get_contents($this->file), true);
+        $settings['permissions']['allow'][] = 'Bash(ls:*)';
+        file_put_contents($this->file, json_encode($settings));
+
+        app(ProjectOnboardingService::class)->offboard($project);
+
+        expect(json_decode(file_get_contents($this->file), true))->toBe(['permissions' => ['allow' => ['Bash(ls:*)']]]);
+    });
 });
