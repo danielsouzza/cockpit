@@ -118,6 +118,17 @@ function QrBlock({ status, qrExpired, busy, connect, buttonClass }) {
     );
 }
 
+/** Mensagens do próprio celular que o Cockpit não conseguiu ler (sessão de criptografia). */
+function DecryptWarning({ status }) {
+    if (!status.decryptFailures) return null;
+    return (
+        <p className="callout callout-danger" style={{ margin: 0, fontSize: '12.5px' }}>
+            {status.decryptFailures === 1 ? 'Uma mensagem' : `${status.decryptFailures} mensagens`} do seu celular não {status.decryptFailures === 1 ? 'pôde' : 'puderam'} ser
+            lida{status.decryptFailures === 1 ? '' : 's'} nos últimos minutos. Mande de novo; se continuar, desconecte e leia o QR de novo.
+        </p>
+    );
+}
+
 /** Tela completa, em Configurações. */
 export function WhatsAppSetup({ whatsapp }) {
     const { status, error, busy, qrExpired, connect, disconnect, setActive, setNotices } = whatsapp;
@@ -127,6 +138,7 @@ export function WhatsAppSetup({ whatsapp }) {
 
     return (
         <>
+            <DecryptWarning status={status} />
             <ol className="wa-steps">
                 <Step n={1} done={connected} title="Conectar o seu número">
                     {connected ? (
@@ -216,6 +228,7 @@ export default function WhatsAppControl() {
             {open && (
                 <div className="assistant-wa-pop" role="dialog" aria-label="WhatsApp">
                     <WhatsAppStatus status={status} />
+                    <DecryptWarning status={status} />
                     {connected ? (
                         <Switch checked={Boolean(status.active)} disabled={busy !== null} onChange={setActive} label="Conversar pelo WhatsApp" />
                     ) : (

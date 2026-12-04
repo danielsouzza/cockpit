@@ -4,11 +4,14 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { createBridge, typingDelay } from "../src/bridge.mjs";
+import { createContacts } from "../src/contacts.mjs";
 
 const ME = "5511999990000:12@s.whatsapp.net";
 const OWN = "5511999990000@s.whatsapp.net";
 
-function setup({ saved = {}, forward = async () => {}, deliverAudio = async () => "abre o terminal", delay = async () => {}, typing = async () => {} } = {}) {
+const clockNow = { value: 1_800_000_000_000 };
+
+function setup({ saved = {}, forward = async () => {}, deliverAudio = async () => "abre o terminal", delay = async () => {}, typing = async () => {}, onWhatsApp = ["559391174309"] } = {}) {
     const sessions = [];
     const forwarded = [];
     const store = { data: { ...saved }, load() { return this.data; }, save(d) { this.data = { ...d }; } };
@@ -17,6 +20,8 @@ function setup({ saved = {}, forward = async () => {}, deliverAudio = async () =
         store,
         delay,
         random: () => 0.5,
+        now: () => clockNow.value,
+        contacts: createContacts({ data: [], load() { return this.data; }, save(list) { this.data = list; } }),
         forward: async (text) => {
             forwarded.push(text);
             await forward(text);
@@ -35,6 +40,17 @@ function setup({ saved = {}, forward = async () => {}, deliverAudio = async () =
                     session.sent.push({ jid, text });
                     session.log.push(`send ${text}`);
                     return `OUT${session.sent.length}`;
+                },
+                looked: [],
+                resynced: 0,
+                async resyncContacts() {
+                    session.resynced += 1;
+                },
+                /** Primeira forma do número que existe no WhatsApp (onWhatsApp). */
+                async lookup(numbers) {
+                    session.looked.push(...numbers);
+                    const hit = numbers.find((n) => onWhatsApp.includes(n));
+                    return hit ? `${hit}@s.whatsapp.net` : null;
                 },
                 async typing(jid, on) {
                     session.log.push(`typing ${on} ${jid}`);
@@ -64,7 +80,7 @@ function setup({ saved = {}, forward = async () => {}, deliverAudio = async () =
 }
 
 test("começa desconectado; a conversa ligada sobrevive a um restart", () => {
-    assert.deepEqual(setup().bridge.status(), { state: "disconnected", qr: null, number: null, active: false, notices: true });
+    assert.deepEqual(setup().bridge.status(), { state: "disconnected", qr: null, number: null, active: false, notices: true, decryptFailures: 0 });
     assert.equal(setup({ saved: { active: true } }).bridge.status().active, true);
 });
 
@@ -75,10 +91,10 @@ test("conectar abre uma sessão só; o QR e o número aparecem no status", async
     assert.equal(sessions.length, 1);
 
     sessions[0].events.onState({ state: "qr", qr: "2@abc" });
-    assert.deepEqual(bridge.status(), { state: "qr", qr: "2@abc", number: null, active: false, notices: true });
+    assert.deepEqual(bridge.status(), { state: "qr", qr: "2@abc", number: null, active: false, notices: true, decryptFailures: 0 });
 
     sessions[0].events.onState({ state: "connected", me: ME, lid: null });
-    assert.deepEqual(bridge.status(), { state: "connected", qr: null, number: "5511999990000", active: false, notices: true });
+    assert.deepEqual(bridge.status(), { state: "connected", qr: null, number: "5511999990000", active: false, notices: true, decryptFailures: 0 });
 });
 
 test("sessão encerrada (deslogou, QR esgotou): conectar abre outra", async () => {
@@ -434,4 +450,119 @@ test("desligar e ligar os avisos: guarda, sobrevive ao restart e confirma no Wha
     await bridge.idle();
     assert.deepEqual(store.data, { active: true, notices: true });
     assert.match(session.sent[1].text, /avisos dos projetos ligados/);
+});
+
+// — mandar mensagem pra outra pessoa, quando o usuário pede ao assistente —
+
+test("manda pra outro número: digitando no chat dele, espera, envia o texto como está (sem prefixo)", async () => {
+    const clock = controlledDelay();
+    const { bridge, connected } = setup({ delay: clock.delay });
+    const session = await connected();
+
+    const sending = bridge.sendTo("+55 93 9117-4309", "  Oi, tudo bem? Te ligo mais tarde.  ");
+    await new Promise(setImmediate);
+    assert.deepEqual(session.log, ["typing true 559391174309@s.whatsapp.net"]);
+
+    await clock.release();
+    assert.deepEqual(await sending, { sent: true, jid: "559391174309@s.whatsapp.net", number: "559391174309", name: null });
+    assert.deepEqual(session.sent, [{ jid: "559391174309@s.whatsapp.net", text: "Oi, tudo bem? Te ligo mais tarde." }]);
+    assert.equal(session.log.at(-1), "typing false 559391174309@s.whatsapp.net");
+});
+
+test("o número que está no WhatsApp é o com o nono dígito: tenta as duas formas e usa a que existe", async () => {
+    const { bridge, connected } = setup({ onWhatsApp: ["5593991174309"] });
+    const session = await connected();
+
+    const result = await bridge.sendTo("+55 93 9117-4309", "oi");
+
+    assert.deepEqual(session.looked, ["559391174309", "5593991174309"]);
+    assert.equal(result.jid, "5593991174309@s.whatsapp.net");
+    assert.equal(session.sent[0].jid, "5593991174309@s.whatsapp.net");
+});
+
+test("número fora do WhatsApp, inválido ou texto vazio: não envia e diz por quê", async () => {
+    const { bridge, connected } = setup({ onWhatsApp: [] });
+    const session = await connected();
+
+    assert.deepEqual(await bridge.sendTo("+55 93 9117-4309", "oi"), { sent: false, error: "Esse número não está no WhatsApp: +55 93 9117-4309." });
+    assert.deepEqual(await bridge.sendTo("abc", "oi"), { sent: false, error: "Número inválido: abc." });
+    assert.deepEqual(await bridge.sendTo("559391174309@s.whatsapp.net", "   "), { sent: false, error: "Texto vazio." });
+    assert.equal(session.sent.length, 0);
+});
+
+test("desconectado: não envia", async () => {
+    const { bridge } = setup();
+    assert.deepEqual(await bridge.sendTo("+55 93 9117-4309", "oi"), { sent: false, error: "WhatsApp não conectado." });
+});
+
+test("contato salvo: manda pelo jid dele, com o nome no retorno", async () => {
+    const { bridge, connected } = setup();
+    const session = await connected();
+    session.events.onContacts([{ id: "559391174309@s.whatsapp.net", name: "José da Silva" }]);
+
+    assert.deepEqual(bridge.contacts("jose"), [{ name: "José da Silva", number: "559391174309", jid: "559391174309@s.whatsapp.net" }]);
+    const result = await bridge.sendTo("559391174309@s.whatsapp.net", "oi");
+    assert.equal(result.name, "José da Silva");
+    assert.deepEqual(session.looked, []);
+});
+
+test("a mensagem pra outra pessoa entra na fila: espera a anterior terminar", async () => {
+    const clock = controlledDelay();
+    const { bridge, connected } = setup({ saved: { active: true }, delay: clock.delay });
+    const session = await connected();
+
+    await bridge.reply("resposta");
+    const sending = bridge.sendTo("+55 93 9117-4309", "oi");
+    await new Promise(setImmediate);
+    assert.equal(clock.pending.length, 1);
+    await clock.release();
+    await clock.release();
+    await sending;
+    assert.deepEqual(session.sent.map((m) => m.jid), ["5511999990000@s.whatsapp.net", "559391174309@s.whatsapp.net"]);
+});
+
+test("conectou sem nenhum contato guardado: pede a sincronização dos contatos; com contatos, não", async () => {
+    const { connected, sessions } = setup();
+    const session = await connected();
+    assert.equal(session.resynced, 1);
+
+    session.events.onContacts([{ id: "559391174309@s.whatsapp.net", name: "José" }]);
+    session.events.onState({ state: "connecting" });
+    session.events.onState({ state: "connected", me: ME, lid: null });
+    assert.equal(sessions.at(-1).resynced, 1);
+});
+
+test("desligar: fecha a sessão (pra ela gravar o que falta)", async () => {
+    const { bridge, connected } = setup();
+    const session = await connected();
+    let closed = 0;
+    session.close = async () => closed++;
+    await bridge.close();
+    assert.equal(closed, 1);
+    await setup().bridge.close(); // sem sessão: não quebra
+});
+
+test("mensagem do próprio celular que não deu pra decifrar: conta no status por 10 min (a tela avisa)", async () => {
+    const { bridge, connected } = setup({ saved: { active: true } });
+    const session = await connected();
+    const cipher = (id, fromMe = true) => ({ key: { id, fromMe, remoteJid: OWN }, messageStubType: 2 });
+
+    await session.events.onMessages("append", [cipher("C1"), cipher("C2"), cipher("C3", false)]);
+    assert.equal(bridge.status().decryptFailures, 2);
+
+    clockNow.value += 9 * 60_000;
+    assert.equal(bridge.status().decryptFailures, 2);
+    clockNow.value += 61_000;
+    assert.equal(bridge.status().decryptFailures, 0);
+});
+
+test("desconectar zera as falhas de decifrar (eram do aparelho anterior)", async () => {
+    const { bridge, connected } = setup({ saved: { active: true } });
+    const session = await connected();
+    await session.events.onMessages("append", [{ key: { id: "C1", fromMe: true, remoteJid: OWN }, messageStubType: 2 }]);
+    assert.equal(bridge.status().decryptFailures, 1);
+
+    await bridge.logout();
+
+    assert.equal(bridge.status().decryptFailures, 0);
 });

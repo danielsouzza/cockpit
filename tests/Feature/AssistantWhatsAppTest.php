@@ -304,3 +304,54 @@ describe('o assistente liga e desliga o WhatsApp (MCP)', function () {
         $this->withToken('secret')->postJson('/api/assistant/channels/whatsapp', ['notices' => false])->assertStatus(502);
     });
 });
+
+describe('o assistente procura contatos e manda mensagem pra outra pessoa (MCP)', function () {
+    it('exige o token', function () {
+        $this->getJson('/api/assistant/whatsapp/contacts?q=jose')->assertUnauthorized();
+        $this->postJson('/api/assistant/whatsapp/send', ['to' => '+55 93 9117-4309', 'text' => 'oi'])->assertUnauthorized();
+        Http::assertNothingSent();
+    });
+
+    it('procura contatos no bridge', function () {
+        $this->whatsapp = fn () => Http::response(['contacts' => [['name' => 'José', 'number' => '559391174309', 'jid' => '559391174309@s.whatsapp.net']]]);
+
+        $this->withToken('secret')->getJson('/api/assistant/whatsapp/contacts?q=josé')
+            ->assertOk()->assertJsonPath('contacts.0.name', 'José');
+        Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/contacts?q=jos%C3%A9' && $r->method() === 'GET');
+    });
+
+    it('manda pelo bridge e devolve o que ele respondeu', function () {
+        $this->whatsapp = fn () => Http::response(['sent' => true, 'jid' => '559391174309@s.whatsapp.net', 'number' => '559391174309', 'name' => null]);
+
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp/send', ['to' => '+55 93 9117-4309', 'text' => 'Oi, tudo bem?'])
+            ->assertOk()->assertJson(['sent' => true, 'number' => '559391174309']);
+        Http::assertSent(fn (Request $r) => $r->url() === 'http://whatsapp:8093/send' && $r['to'] === '+55 93 9117-4309' && $r['text'] === 'Oi, tudo bem?');
+    });
+
+    it('sem destinatário ou sem texto: 422, nada enviado', function () {
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp/send', ['text' => 'oi'])->assertUnprocessable();
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp/send', ['to' => '+55 93 9117-4309', 'text' => ''])->assertUnprocessable();
+        Http::assertNothingSent();
+    });
+
+    it('bridge recusou (número fora do WhatsApp): 422 com a causa', function () {
+        $this->whatsapp = fn () => Http::response(['sent' => false, 'error' => 'Esse número não está no WhatsApp: +55 93 9117-4309.']);
+
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp/send', ['to' => '+55 93 9117-4309', 'text' => 'oi'])
+            ->assertUnprocessable()->assertJson(['message' => 'Esse número não está no WhatsApp: +55 93 9117-4309.']);
+    });
+
+    it('bridge recusando (token trocado): 502, sem passar a resposta dele adiante', function () {
+        $this->whatsapp = fn () => Http::response(['message' => 'Unauthorized', 'contacts' => [['name' => 'x']], 'sent' => true], 401);
+
+        $this->withToken('secret')->getJson('/api/assistant/whatsapp/contacts?q=x')->assertStatus(502);
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp/send', ['to' => '+55 93 9117-4309', 'text' => 'oi'])->assertStatus(502);
+    });
+
+    it('bridge fora do ar: 502', function () {
+        $this->whatsapp = fn () => Http::failedConnection();
+
+        $this->withToken('secret')->getJson('/api/assistant/whatsapp/contacts?q=x')->assertStatus(502);
+        $this->withToken('secret')->postJson('/api/assistant/whatsapp/send', ['to' => '+55 93 9117-4309', 'text' => 'oi'])->assertStatus(502);
+    });
+});

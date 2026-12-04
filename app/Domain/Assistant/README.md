@@ -240,6 +240,20 @@ assistente responde ─► hook Stop ─► IngestAgentEventService ─► event
   4 s, uma mensagem de cada vez, pra não parecer robô. O `/reply` entra
   na fila e volta na hora. No chat consigo mesmo, o celular pode não
   mostrar o "digitando…" de um aparelho conectado; a espera vale igual.
+- **Mandar mensagem pra outra pessoa:** quando o usuário pede ("manda
+  pro João que eu chego às 8"), o assistente usa as ferramentas
+  `whatsapp_contatos` e `whatsapp_enviar` do MCP `projects`
+  (`/api/assistant/whatsapp/contacts` e `/send`).
+  - Os contatos são os nomes salvos no celular, que o WhatsApp sincroniza
+    (`contacts.upsert`); o bridge guarda em
+    `~/.cockpit/whatsapp/contacts.json`, e na primeira conexão sem nenhum
+    pede a sincronização de novo (`resyncAppState`).
+  - Número ditado: `onWhatsApp` decide a forma certa, com e sem o nono
+    dígito do Brasil (`contacts.mjs`, `phoneCandidates`).
+  - A mensagem vai como o usuário pediu, sem o prefixo `*Cockpit:*`, com
+    "digitando…" no chat da pessoa, na mesma fila das outras.
+  - Nada que outras pessoas mandam é lido: a regra do chat consigo mesmo
+    continua.
 - **Avisos dos projetos também vão:** com a conversa e os avisos
   ligados, a resposta do assistente aos avisos `[Cockpit] …` vai pro
   WhatsApp, com o "digitando…" como as outras. É de propósito: saber dos

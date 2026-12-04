@@ -9,6 +9,9 @@
 export const START = "/cockpit-start";
 export const STOP = "/cockpit-stop";
 export const MAX_AUDIO_SECONDS = 300;
+// Mais velha que isso é histórico sincronizado, não mensagem nova. O tipo
+// do upsert não serve: o WhatsApp manda mensagem nova como "append" também.
+export const MAX_AGE_SECONDS = 120;
 
 const IGNORE = Object.freeze({ action: "ignore" });
 
@@ -34,13 +37,17 @@ export function messageText(message) {
 }
 
 /**
- * @param {string} type    o `type` do messages.upsert ("notify" = nova; "append" = histórico)
+ * @param {string} type    o `type` do messages.upsert ("notify" ou "append"; os dois trazem mensagem nova)
  * @param {object} msg     WAMessage
- * @param {{me: ?string, lid: ?string, active: boolean, prefix: string, sentIds: Set<string>}} ctx
+ * @param {{me: ?string, lid: ?string, active: boolean, prefix: string, sentIds: Set<string>, now?: number}} ctx  now em segundos
  * @returns {{action: "ignore"|"start"|"stop"|"too_long"} | {action: "forward", text: string} | {action: "audio", msg: object}}
  */
-export function decide(type, msg, { me, lid, active, prefix, sentIds }) {
-    if (type !== "notify" || msg?.key?.fromMe !== true) return IGNORE;
+export function decide(type, msg, { me, lid, active, prefix, sentIds, now = Date.now() / 1000 }) {
+    if ((type !== "notify" && type !== "append") || msg?.key?.fromMe !== true) return IGNORE;
+
+    // Sem data não dá pra dizer que é velha: vale.
+    const sentAt = Number(msg.messageTimestamp ?? 0);
+    if (sentAt && sentAt < now - MAX_AGE_SECONDS) return IGNORE;
 
     const own = [bareJid(me), bareJid(lid)].filter(Boolean);
     const chat = [bareJid(msg.key.remoteJid), bareJid(msg.key.remoteJidAlt)];

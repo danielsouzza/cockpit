@@ -53,8 +53,22 @@ test("o que o assistente mandou não volta pra ele: nem pelo prefixo, nem pelo i
     assert.equal(decide("notify", msg("feito", { id: "ENVIADA" }), ctx({ sentIds: new Set(["ENVIADA"]) })).action, "ignore");
 });
 
-test("histórico sincronizado (append) não conta", () => {
-    assert.equal(decide("append", msg("oi"), ctx()).action, "ignore");
+const NOW = 1_800_000_000;
+const at = (m, seconds) => ({ ...m, messageTimestamp: seconds });
+
+test("mensagem nova vale chegando como notify ou como append (o WhatsApp manda das duas formas)", () => {
+    assert.deepEqual(decide("append", at(msg("oi"), NOW - 5), ctx({ now: NOW })), { action: "forward", text: "oi" });
+    assert.deepEqual(decide("notify", at(msg("oi"), NOW - 5), ctx({ now: NOW })), { action: "forward", text: "oi" });
+});
+
+test("histórico sincronizado (mensagem com mais de 2 min) não conta, em nenhum tipo", () => {
+    assert.equal(decide("append", at(msg("oi"), NOW - 600), ctx({ now: NOW })).action, "ignore");
+    assert.equal(decide("notify", at(msg("oi"), NOW - 121), ctx({ now: NOW })).action, "ignore");
+    assert.equal(decide("append", at(msg("oi"), NOW - 120), ctx({ now: NOW })).action, "forward");
+});
+
+test("tipo que não é de mensagem nova nem de histórico: ignora", () => {
+    assert.equal(decide("other", at(msg("oi"), NOW), ctx({ now: NOW })).action, "ignore");
 });
 
 test("sem texto (foto, áudio, figurinha): ignora", () => {
@@ -94,7 +108,7 @@ test("nota de voz: desligada, de outro chat, já enviada ou do histórico é ign
     assert.equal(decide("notify", audio(5), ctx({ active: false })).action, "ignore");
     assert.equal(decide("notify", audio(5, { remoteJid: "5511888880000@s.whatsapp.net" }), ctx()).action, "ignore");
     assert.equal(decide("notify", audio(5, { id: "X" }), ctx({ sentIds: new Set(["X"]) })).action, "ignore");
-    assert.equal(decide("append", audio(5), ctx()).action, "ignore");
+    assert.equal(decide("append", { ...audio(5), messageTimestamp: 1_800_000_000 - 600 }, ctx({ now: 1_800_000_000 })).action, "ignore");
 });
 
 test("nota de voz acima de 5 min: avisa em vez de transcrever", () => {

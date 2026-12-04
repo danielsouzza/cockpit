@@ -63,6 +63,47 @@ class WhatsAppBridge
         $this->command('reply', ['text' => $text, 'kind' => $kind]);
     }
 
+    /**
+     * Contatos salvos (nomes que o WhatsApp sincronizou), pelo nome ou número.
+     *
+     * @return ?array<int, array{name: ?string, number: string, jid: string}> null = bridge fora do ar
+     */
+    public function contacts(string $query): ?array
+    {
+        if (! $this->enabled()) {
+            return null;
+        }
+
+        try {
+            $response = $this->http()->get('/contacts', ['q' => $query]);
+        } catch (Throwable) {
+            return null;
+        }
+
+        return $response->successful() ? (array) $response->json('contacts') : null;
+    }
+
+    /**
+     * Mensagem pra outra pessoa (o bridge digita antes e manda sem prefixo).
+     *
+     * @return ?array{sent: bool, error?: string, jid?: string, number?: string, name?: ?string} null = bridge fora do ar
+     */
+    public function send(string $to, string $text): ?array
+    {
+        if (! $this->enabled()) {
+            return null;
+        }
+
+        try {
+            // A fila do bridge pode ter mensagens antes desta, cada uma com a digitação.
+            $response = $this->http()->timeout(60)->post('/send', ['to' => $to, 'text' => $text]);
+        } catch (Throwable) {
+            return null;
+        }
+
+        return $response->successful() ? $response->json() : null;
+    }
+
     private function http(): PendingRequest
     {
         return Http::baseUrl(rtrim((string) config('cockpit.whatsapp.url'), '/'))

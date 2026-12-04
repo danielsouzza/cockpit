@@ -30,6 +30,12 @@ function send(res, status, body) {
  */
 export function createServer({ bridge, token, qrToDataUrl }) {
     const routes = {
+        "GET /contacts": async (body, url) => ({ contacts: bridge.contacts(url.searchParams.get("q") ?? "") }),
+        "POST /send": async (body) => {
+            if (typeof body.to !== "string" || body.to.trim() === "") return [422, { message: "Diga pra quem (to)." }];
+            if (typeof body.text !== "string" || body.text.trim() === "") return [422, { message: "Texto vazio." }];
+            return bridge.sendTo(body.to.trim(), body.text);
+        },
         "GET /status": async () => {
             const status = bridge.status();
             return { ...status, qr: status.qr ? await qrToDataUrl(status.qr) : null };
@@ -58,7 +64,8 @@ export function createServer({ bridge, token, qrToDataUrl }) {
     return http.createServer(async (req, res) => {
         if (!authorized(req, token)) return send(res, 401, { message: "Unauthorized" });
 
-        const route = routes[`${req.method} ${new URL(req.url, "http://x").pathname}`];
+        const url = new URL(req.url, "http://x");
+        const route = routes[`${req.method} ${url.pathname}`];
         if (!route) return send(res, 404, { message: "Not found" });
 
         let body;
@@ -69,7 +76,7 @@ export function createServer({ bridge, token, qrToDataUrl }) {
         }
 
         try {
-            const result = await route(body ?? {});
+            const result = await route(body ?? {}, url);
             return Array.isArray(result) ? send(res, ...result) : send(res, 200, result);
         } catch (e) {
             return send(res, 500, { message: e.message });
