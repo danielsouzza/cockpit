@@ -5,13 +5,15 @@ namespace App\Domain\Agents\Services;
 use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Assistant\AssistantTasks;
 use App\Events\AgentSessionUpdated;
-use App\Jobs\AdvanceAssistantTask;
 use App\Events\AssistantReplied;
+use App\Jobs\AdvanceAssistantTask;
 use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
+use App\Models\Approval;
 use App\Models\AssistantTask;
 use App\Models\Project;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Turns one hook event into an agent_sessions row and broadcasts the
@@ -41,6 +43,7 @@ class IngestAgentEventService
             'status' => $event->status,
             'summary' => $event->summary,
             'last_message' => $event->lastMessage,
+            'context_tokens' => $event->contextTokens,
         ], fn ($value) => $value !== null));
 
         // Merged, not overwritten: PostToolUse fires once per tool call
@@ -76,6 +79,7 @@ class IngestAgentEventService
         }
 
         $this->reportToAssistant($agentSession, $previousStatus, $event->lastMessage);
+        $this->warnIfContextRunsAway($agentSession, $event->contextTokens);
 
         return $agentSession;
     }
@@ -86,6 +90,46 @@ class IngestAgentEventService
      * projeto que começou a esperar o usuário. Em fila: o hook que chegou
      * aqui precisa responder rápido.
      */
+    /**
+     * Esperando o usuário: avisa por pedido novo no Cockpit (o mesmo pedido
+     * passa por needs_input mais de uma vez — PreToolUse e PermissionRequest
+     * — e cada aviso é um turno do assistente). Sem pedido no Cockpit (menu
+     * do terminal), na mudança de status, como antes.
+     */
+    private function newWait(AgentSession $agentSession, ?string $previousStatus): bool
+    {
+        $pending = Approval::query()->pending()->where('project_id', $agentSession->project_id)->pluck('id')->all();
+
+        if ($pending === []) {
+            return $previousStatus !== AgentSession::STATUS_NEEDS_INPUT;
+        }
+
+        $key = "assistant.notified-approvals.{$agentSession->id}";
+        $known = Cache::get($key, []);
+        Cache::put($key, array_values(array_unique([...$known, ...$pending])), now()->addDay());
+
+        return array_diff($pending, $known) !== [];
+    }
+
+    /**
+     * A conversa de um projeto passou bem da janela de compactação: a
+     * compactação do Claude Code não está agindo e cada turno fica caro.
+     * O assistente fica sabendo, uma vez por sessão.
+     */
+    private function warnIfContextRunsAway(AgentSession $agentSession, ?int $tokens): void
+    {
+        $limit = (int) config('cockpit.context.project.window') * (float) config('cockpit.context.warn_ratio');
+
+        if ($tokens === null || $tokens <= $limit || $agentSession->project->isAssistant()) {
+            return;
+        }
+
+        if (Cache::add("assistant.context-warned.{$agentSession->id}", true, now()->addDay())) {
+            $thousands = intdiv($tokens, 1000);
+            NotifyAssistant::dispatch($agentSession->id, 'context', null, "A conversa do projeto {$agentSession->project->name} está com {$thousands} mil tokens, acima do limite de compactação: cada turno dele relê tudo isso e gasta muito. Avise o usuário em uma frase; ele pode pedir pra compactar (/compact) ou recomeçar.");
+        }
+    }
+
     private function reportToAssistant(AgentSession $agentSession, ?string $previousStatus, ?string $lastMessage): void
     {
         if ($agentSession->project->isAssistant()) {
@@ -98,7 +142,7 @@ class IngestAgentEventService
             }
         }
 
-        if ($agentSession->status === AgentSession::STATUS_NEEDS_INPUT && $previousStatus !== AgentSession::STATUS_NEEDS_INPUT) {
+        if ($agentSession->status === AgentSession::STATUS_NEEDS_INPUT && $this->newWait($agentSession, $previousStatus)) {
             NotifyAssistant::dispatch($agentSession->id, $agentSession->status);
         }
 

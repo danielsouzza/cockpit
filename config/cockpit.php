@@ -162,6 +162,40 @@ return [
     | agent-runner. See app/Domain/Assistant/README.md.
     |
     */
+    /*
+    |--------------------------------------------------------------------------
+    | Tamanho da conversa (gasto de tokens)
+    |--------------------------------------------------------------------------
+    |
+    | Cada turno relê a conversa inteira (do cache, 0,1x; cache frio regrava
+    | tudo, 2x com TTL de 1h), então o tamanho multiplica o gasto. O próprio
+    | Claude Code compacta, ajustado por variáveis de ambiente no spawn
+    | (agent-runner/src/contextBudget.mjs):
+    |   window      CLAUDE_CODE_AUTO_COMPACT_WINDOW (mínimo 100 mil)
+    |   pct         CLAUDE_AUTOCOMPACT_PCT_OVERRIDE (% da janela; null = padrão)
+    |   sleep       CLAUDE_CODE_SLEEP_COMPACT: ociosa, resume antes de o cache vencer
+    |   min_tokens  CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS (abaixo disso não compacta)
+    | O assistente só precisa do fio recente (o estado vive no Cockpit); o
+    | projeto guarda o trabalho, compactando com resumo.
+    |
+    */
+    'context' => [
+        'assistant' => [
+            'window' => (int) env('COCKPIT_ASSISTANT_CONTEXT_WINDOW', 100000),
+            'pct' => 60,
+            'sleep' => true,
+            'min_tokens' => 30000,
+        ],
+        'project' => [
+            'window' => (int) env('COCKPIT_PROJECT_CONTEXT_WINDOW', 200000),
+            'pct' => null,
+            'sleep' => true,
+            'min_tokens' => 60000,
+        ],
+        // Passou da janela nesta proporção: a compactação não está agindo, o assistente avisa.
+        'warn_ratio' => 1.25,
+    ],
+
     'assistant' => [
         // Padrão; o nome de verdade se troca em Configurações (Setting assistant.name).
         'name' => env('COCKPIT_ASSISTANT_NAME', 'Assistente'),

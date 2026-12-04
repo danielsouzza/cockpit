@@ -193,6 +193,8 @@ class AssistantController extends Controller
             'status' => $session?->status ?? AgentSession::STATUS_IDLE,
             'last_prompt' => $session?->summary,
             'last_activity_at' => $session?->finished_at ?? $session?->started_at,
+            // Tokens que cada turno relê (o gasto); a compactação segura em cockpit.context.
+            'context_tokens' => $session?->context_tokens,
             'claude_account' => $project->claudeAccount()->name,
             'github_account' => $project->githubAccount()?->external_user_id,
             // Pedidos esperando o usuário no modal (não dá pra teclar por cima).

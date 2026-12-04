@@ -224,7 +224,7 @@ app.delete("/accounts/:slug", (req, res) => {
 });
 
 app.post("/sessions/:id/spawn", async (req, res) => {
-    const { project_path, resume_session_id, permission_mode, initial_prompt, account, github_token, restart } = req.body ?? {};
+    const { project_path, resume_session_id, permission_mode, initial_prompt, account, github_token, restart, context } = req.body ?? {};
 
     if (!project_path) {
         return res.status(422).json({ message: "project_path is required." });
@@ -249,6 +249,8 @@ app.post("/sessions/:id/spawn", async (req, res) => {
             resumeSessionId: resume_session_id || undefined,
             permissionMode: permission_mode || undefined,
             initialPrompt: initial_prompt || undefined,
+            // Quando compactar (config cockpit.context do Laravel).
+            context: context || undefined,
             onLimit: reportLimit,
             onExit: reportExit,
         });

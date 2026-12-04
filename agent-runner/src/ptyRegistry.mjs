@@ -1,3 +1,4 @@
+import { contextEnv } from "./contextBudget.mjs";
 import pty from "node-pty";
 import { confirmLimit, looksLikeLimit } from "./usageLimit.mjs";
 import fs from "node:fs";
@@ -29,8 +30,9 @@ export const pathOwners = new Map();
  * markers) so a spawned session is always a clean top-level one,
  * regardless of agent-runner's own ancestry.
  */
-export function cleanEnv(configDir = null, githubToken = undefined) {
-    const env = { ...process.env };
+export function cleanEnv(configDir = null, githubToken = undefined, context = undefined) {
+    // Quando o Claude Code compacta (contextBudget.mjs): o tamanho da conversa é o gasto.
+    const env = { ...process.env, ...contextEnv(context) };
     // Conta do Claude: pasta de config própria (ver accounts.mjs). A default
     // é a ~/.claude do host — explícita, pra o .claude.json dela ficar
     // DENTRO da pasta montada (ver claudeConfigDir).
@@ -267,7 +269,7 @@ export function prepareClaudeConfig(configDir, projectPath) {
     }
 }
 
-export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, configDir = null, githubToken = undefined, onExit, onLimit }) {
+export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit }) {
     const key = String(agentSessionId);
     const existing = sessions.get(key);
 
@@ -313,7 +315,7 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
         cols: 100,
         rows: 30,
         cwd: projectPath,
-        env: cleanEnv(configDir, githubToken),
+        env: cleanEnv(configDir, githubToken, context),
     });
 
     const entry = { pty: ptyProcess, projectPath, configDir: claudeConfigDir(configDir), logPath, logStream, clients: new Set(), buffer: "", spawnedAt: Date.now(), scan: "", lastLimit: null };

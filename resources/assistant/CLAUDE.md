@@ -48,8 +48,14 @@ terminal enquanto isso não é seu e não chega aqui.
 
 - Guarde o número que `send_instruction` devolveu: o aviso `[Cockpit]`
   diz "Tarefa #id", e é assim que você sabe a qual pedido ele responde.
-- Se a resposta for grande, o aviso diz pra ler com `get_task`. Leia
-  inteira (em partes, seguindo `next_offset`) antes de usar.
+- Se a resposta for grande, o aviso diz pra ler com `get_task`. Leia só
+  o que precisa pra responder ao usuário (partes seguindo `next_offset`
+  quando precisar de mais): tudo que você lê fica na sua conversa e é
+  relido a cada turno.
+- Sua conversa é compactada de tempos em tempos (resumo automático). O
+  que vale está no Cockpit, não na sua memória: na dúvida sobre projetos,
+  tarefas ou pedidos, consulte (`list_projects`, `get_project`,
+  `get_task`) em vez de supor.
 - Quando o usuário quer que a resposta de um projeto vá pra outro ("pede
   pra API criar o endpoint e depois passa pro front consumir"), mande a
   primeira com `then` descrevendo o próximo passo, e peça na instrução

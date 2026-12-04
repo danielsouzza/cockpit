@@ -5,6 +5,7 @@ use App\Domain\Assistant\AssistantTasks;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Projects\Presenters\SpaceTree;
 use App\Events\AgentSessionUpdated;
+use App\Jobs\FlushAssistantNotices;
 use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
 use App\Models\AssistantTask;
@@ -242,7 +243,11 @@ describe('retorno pro assistente', function () {
             },
             'runner/*' => Http::response(['status' => 'already_running']),
         ]);
-        $notify = fn () => (new NotifyAssistant($this->session->id, 'needs_input'))->handle(app(AssistantWorkspace::class), app(SessionLiveness::class));
+        // O aviso vai pro lote (FlushAssistantNotices); quem digita é o envio do lote.
+        $notify = function () {
+            (new NotifyAssistant($this->session->id, 'needs_input'))->handle(app(AssistantWorkspace::class), app(SessionLiveness::class));
+            (new FlushAssistantNotices)->handle(app(AssistantWorkspace::class), app(SessionLiveness::class));
+        };
 
         $notify();
         Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/input'));
