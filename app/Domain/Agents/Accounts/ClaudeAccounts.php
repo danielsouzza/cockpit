@@ -35,6 +35,8 @@ class ClaudeAccounts
                 'is_primary' => $a->is_primary,
                 'is_default' => $a->isDefault(),
                 'limited_until' => $a->isLimited() ? $a->limited_until->toIso8601String() : null,
+                // Uso das janelas de 5h e semanal (rate_limit_event), as que ainda valem.
+                'usage' => $a->currentUsage() ?: null,
                 // Espaços fixados nesta conta (os sem conta seguem a principal).
                 'projects_count' => $a->projects_count,
                 ...$this->status($a),

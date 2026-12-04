@@ -69,6 +69,19 @@ function reportLimit(agentSessionId, message) {
     }).catch((err) => console.warn(`[limit ${agentSessionId}] could not notify Cockpit:`, err.message));
 }
 
+/** Uso da conta da sessão (rate_limit_event): o Cockpit grava e, perto do fim, compacta as conversas grandes. */
+function reportUsage(agentSessionId, usage) {
+    if (!/^\d+$/.test(agentSessionId)) return;
+
+    const url = new URL(`/api/agent-sessions/${agentSessionId}/usage`, COCKPIT_URL);
+    fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(usage),
+        signal: AbortSignal.timeout(5000),
+    }).catch((err) => console.warn(`[usage ${agentSessionId}] could not notify Cockpit:`, err.message));
+}
+
 const app = express();
 // 15mb: default 100kb is plenty for spawn/resize bodies but a pasted
 // screenshot easily clears a couple MB once base64-inflated (~33%
@@ -252,6 +265,7 @@ app.post("/sessions/:id/spawn", async (req, res) => {
             // Quando compactar (config cockpit.context do Laravel).
             context: context || undefined,
             onLimit: reportLimit,
+            onUsage: reportUsage,
             onExit: reportExit,
         });
 

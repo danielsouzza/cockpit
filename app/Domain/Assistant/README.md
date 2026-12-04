@@ -344,6 +344,34 @@ tokens e um projeto a 847 mil, e cada aviso de uma linha custava isso.
 - **Pouco texto na conversa dele:** resposta de tarefa colada até 2500
   caracteres; `get_task` em partes de 12 mil, lendo só o que precisa.
 
+### Troca de conta
+
+O cache do prompt é por conta: trocar de conta regrava a conversa inteira na
+conta nova, sempre (a extensão do VSCode também: o login novo reabre o mesmo
+transcript). O que dá pra controlar é o tamanho da conversa na hora da troca.
+
+- **Uso de cada conta:** o Claude Code manda no `rate_limit_event` as janelas
+  de 5h e semanal (fração usada, reset, status). O runner repassa quando muda
+  (`agent-runner/src/usage.mjs`, `POST /api/agent-sessions/{id}/usage`) e a
+  conta guarda (`claude_accounts.usage`). Aparece em Configurações, no menu de
+  contas e em `claude_account_usage` do `list_projects`. Só sessão em chat
+  manda (o terminal não tem esse evento).
+- **Compactar antes, na conta velha** (`AccountUsage`): passou de
+  `cockpit.context.precompact_at` (85%, ou o limiar de aviso do servidor),
+  cada sessão viva da conta com `precompact_min` (60 mil) ou mais recebe
+  `/compact`. Com o cache ainda quente, custa uma leitura a 0,1x mais o
+  resumo; na troca, sobra o resumo. Ociosa, na hora; no meio de um turno, no
+  fim dele. Uma vez por sessão e janela. O resumo perde detalhe, por isso o
+  mínimo. O `/compact` não dispara `UserPromptSubmit` nem `Stop`, então o
+  status não muda.
+- **Pra onde troca:** a conta com folga antes da quase no fim (que logo
+  obrigaria outra troca, outra regravação); entre as com folga, a principal,
+  depois a de menos uso.
+- **Avisos só de sessão do Cockpit:** "esperando o usuário" e "conversa
+  grande" de uma sessão que o runner não abriu (Claude no VSCode na pasta do
+  projeto, que os hooks globais também reportam) não viram turno do
+  assistente.
+
 ## Limites conhecidos
 
 - Reconhecimento de voz só no Chrome/Edge, e o áudio é transcrito pelo

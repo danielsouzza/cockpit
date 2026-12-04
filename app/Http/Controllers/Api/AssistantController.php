@@ -195,7 +195,9 @@ class AssistantController extends Controller
             'last_activity_at' => $session?->finished_at ?? $session?->started_at,
             // Tokens que cada turno relê (o gasto); a compactação segura em cockpit.context.
             'context_tokens' => $session?->context_tokens,
-            'claude_account' => $project->claudeAccount()->name,
+            'claude_account' => ($account = $project->claudeAccount())->name,
+            // "5h: 72% · semana: 20%": perto do fim, a troca de conta vem aí.
+            'claude_account_usage' => $account->usageLabel(),
             'github_account' => $project->githubAccount()?->external_user_id,
             // Pedidos esperando o usuário no modal (não dá pra teclar por cima).
             'pending_approvals' => Approval::query()->pending()->where('project_id', $project->id)->count(),

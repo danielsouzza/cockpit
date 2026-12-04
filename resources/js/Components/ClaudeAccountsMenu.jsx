@@ -1,3 +1,4 @@
+import AccountUsage from '@/Components/AccountUsage';
 import Spinner from '@/Components/Spinner';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { Link, router, usePage } from '@inertiajs/react';
@@ -96,6 +97,7 @@ export default function ClaudeAccountsMenu() {
                                         {loginText(a)}
                                         {a.projects_count > 0 && ` · ${a.projects_count} ${a.projects_count === 1 ? 'espaço' : 'espaços'}`}
                                     </span>
+                                    <AccountUsage usage={a.usage} />
                                 </span>
                                 {a.logged_in === false && (
                                     <Link href={route('settings.index')} className="btn btn-primary btn-sm" onClick={() => setOpen(false)}>Entrar</Link>

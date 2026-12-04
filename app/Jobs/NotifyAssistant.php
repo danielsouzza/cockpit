@@ -41,6 +41,14 @@ class NotifyAssistant implements ShouldQueue
 
         $task = $this->taskId ? AssistantTask::find($this->taskId) : null;
 
+        // Esperando o usuário ou conversa grande numa sessão que o Cockpit
+        // não abriu (ex.: Claude no VSCode na pasta do projeto, que os hooks
+        // globais também reportam): o usuário está nela, o assistente não
+        // tem o que fazer, e cada aviso é um turno dele.
+        if ($task === null && in_array($this->status, [AgentSession::STATUS_NEEDS_INPUT, 'context'], true) && ! $liveness->isLive($agentSession)) {
+            return;
+        }
+
         FlushAssistantNotices::add(match (true) {
             $this->notice !== null => "[Cockpit] {$this->notice}",
             $task !== null => self::taskMessage($task, $agentSession),

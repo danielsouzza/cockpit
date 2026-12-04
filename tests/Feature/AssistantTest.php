@@ -252,7 +252,9 @@ describe('retorno pro assistente', function () {
         $notify();
         Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/input'));
 
-        $live = [(string) $assistant->id];
+        // A sessão do projeto também aberta no runner: o aviso de esperar o
+        // usuário só vale pra sessão que o Cockpit controla.
+        $live = [(string) $assistant->id, (string) $this->session->id];
         $notify();
         Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$assistant->id}/input" && str_starts_with($r['data'], '[Cockpit]'));
     });
