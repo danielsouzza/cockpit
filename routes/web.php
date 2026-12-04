@@ -10,6 +10,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\IntegrationController;
 use App\Http\Controllers\KeepAwakeController;
 use App\Http\Controllers\NewProjectController;
+use App\Http\Controllers\ProjectAndroidController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectDockerController;
 use App\Http\Controllers\ProjectEnvironmentController;
@@ -73,6 +74,8 @@ Route::delete('/projects/{project}/environment/services/{service}', [ProjectEnvi
 Route::post('/projects/{project}/docker/recreate', [ProjectDockerController::class, 'recreate'])->name('projects.docker.recreate');
 
 Route::post('/projects/{project}/preview-sessions', [ProjectPreviewController::class, 'store'])->name('projects.preview-sessions.store');
+Route::post('/projects/{project}/android-device', [ProjectAndroidController::class, 'device'])->name('projects.android.device');
+Route::post('/projects/{project}/android/{action}', ProjectAndroidController::class)->whereIn('action', ProjectAndroidController::ACTIONS)->name('projects.android');
 
 Route::get('/services', [ServiceController::class, 'index'])->name('services.index');
 Route::post('/services', [ServiceController::class, 'store'])->name('services.store');

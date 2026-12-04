@@ -152,6 +152,51 @@ return [
 
     /*
     |--------------------------------------------------------------------
+    | Android nativo
+    |--------------------------------------------------------------------
+    |
+    | Imagens do Cockpit (docker/android/), construídas uma vez na máquina
+    | e usadas por todos os projetos Android — ver AndroidStack e
+    | docs/plano-android-nativo.md. `jdk` mapeia a versão maior do Android
+    | Gradle Plugin pra JDK (a 1ª chave <= AGP vence); a imagem de build
+    | de cada JDK é construída quando um projeto precisa dela.
+    | Limites do emulador: renderização é por CPU (sem GPU no WSL).
+    |
+    */
+    'android' => [
+        // API padrão do emulador (o formulário sugere a compileSdk do app).
+        'api_level' => (int) env('COCKPIT_ANDROID_API', 34),
+        // APIs que o emulador oferece (system image google_apis x86_64
+        // existente; não há 27). Baixada sob demanda pro volume do SDK.
+        'api_levels' => [
+            36 => 'Android 16', 35 => 'Android 15', 34 => 'Android 14', 33 => 'Android 13',
+            32 => 'Android 12L', 31 => 'Android 12', 30 => 'Android 11', 29 => 'Android 10',
+            28 => 'Android 9', 26 => 'Android 8.0', 25 => 'Android 7.1', 24 => 'Android 7.0',
+        ],
+        'system_image' => env('COCKPIT_ANDROID_SYSTEM_IMAGE', 'google_apis'),
+        'build_tools' => env('COCKPIT_ANDROID_BUILD_TOOLS', '34.0.0'),
+        'cmdline_tools' => env('COCKPIT_ANDROID_CMDLINE_TOOLS', '11076708'),
+        'ws_scrcpy_ref' => env('COCKPIT_ANDROID_WS_SCRCPY', 'v0.8.1'),
+        'jdk' => [8 => 17, 7 => 11, 0 => 11],
+        'default_jdk' => 17,
+        'emulator' => [
+            'cpus' => (int) env('COCKPIT_ANDROID_EMULATOR_CPUS', 4),
+            'ram_mb' => (int) env('COCKPIT_ANDROID_EMULATOR_RAM_MB', 3072),
+            // Teto do container (emulador + ws-scrcpy + overhead do QEMU).
+            'mem_limit' => env('COCKPIT_ANDROID_EMULATOR_MEM_LIMIT', '6g'),
+        ],
+        // Volumes externos compartilhados entre projetos: sobrevivem ao
+        // `down -v` do rollback.
+        'volumes' => [
+            'sdk' => 'cockpit-android-sdk',
+            'gradle' => 'cockpit-gradle',
+        ],
+        'boot_timeout' => (int) env('COCKPIT_ANDROID_BOOT_TIMEOUT', 300),
+        'build_timeout' => (int) env('COCKPIT_ANDROID_BUILD_TIMEOUT', 1800),
+    ],
+
+    /*
+    |--------------------------------------------------------------------
     | Voice assistant (nome configurável em Configurações)
     |--------------------------------------------------------------------
     |

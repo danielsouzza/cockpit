@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Integrations\Services\GitHubClient;
+use App\Domain\Projects\Provisioning\AndroidStack;
 use App\Domain\Projects\Provisioning\RepoInspector;
 use App\Domain\Projects\Provisioning\TemplateCatalog;
 use App\Http\Requests\StoreProvisionRequest;
@@ -75,6 +76,8 @@ class NewProjectController extends Controller
                 ] : null,
                 // Front/Node sem compose de dev (ver NodeStack).
                 'node' => $request->nodePreset(),
+                // Android nativo (ver AndroidStack): detectado de novo no clone.
+                'android' => $data['source'] === 'github' && ($data['runtime'] ?? null) === AndroidStack::KEY,
                 'github' => [
                     'create' => in_array($data['source'], ['template', 'ai'], true) && $request->boolean('github_create'),
                     'owner' => $data['github_owner'] ?? null,

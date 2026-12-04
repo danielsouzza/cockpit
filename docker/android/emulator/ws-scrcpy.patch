@@ -1,0 +1,32 @@
+diff --git a/src/app/googDevice/toolbox/GoogToolBox.ts b/src/app/googDevice/toolbox/GoogToolBox.ts
+index 83aeb8d..f943d31 100644
+--- a/src/app/googDevice/toolbox/GoogToolBox.ts
++++ b/src/app/googDevice/toolbox/GoogToolBox.ts
+@@ -92,6 +92,9 @@ export class GoogToolBox extends ToolBox {
+             client.setHandleKeyboardEvents(element.checked);
+         });
+         elements.push(keyboard);
++        // Cockpit: a barra do ws-scrcpy fica escondida (o Cockpit tem a
++        // própria), então o teclado do PC vai pro aparelho sempre.
++        client.setHandleKeyboardEvents(true);
+ 
+         if (moreBox) {
+             const displayId = player.getVideoSettings().displayId;
+diff --git a/src/app/player/MsePlayer.ts b/src/app/player/MsePlayer.ts
+index 3f645ed..59ac899 100644
+--- a/src/app/player/MsePlayer.ts
++++ b/src/app/player/MsePlayer.ts
+@@ -21,10 +21,10 @@ export class MsePlayer extends BasePlayer {
+     public static readonly playerCodeName = 'mse';
+     public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
+         lockedVideoOrientation: -1,
+-        bitrate: 7340032,
+-        maxFps: 60,
++        bitrate: 8388608,
++        maxFps: 30,
+         iFrameInterval: 10,
+-        bounds: new Size(720, 720),
++        bounds: new Size(1600, 1600),
+         sendFrameMeta: false,
+     });
+     private static DEFAULT_FRAMES_PER_FRAGMENT = 1;

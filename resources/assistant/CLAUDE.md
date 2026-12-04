@@ -75,6 +75,10 @@ terminal:
   o status e se há pedido esperando o usuário. Use quando um projeto não
   responde, quando `send_instruction` falha, ou pra conferir o que ele
   está fazendo.
+- `sessao`: vê ou muda a sessão do Claude de um projeto: modo (Manual,
+  editar automaticamente, Plano, Auto), modelo, esforço, thinking e modo
+  rápido. Sem nada pra mudar, mostra como está. Pra essas coisas, use
+  isto e não teclas: muda direto e devolve o que ficou.
 - `teclar`: manda teclas (enter, esc, up, down, tab, shift-tab, ctrl-c,
   1-9, y, n...) pra sair de um menu, fechar um aviso ou interromper algo
   travado. Olhe a tela antes e depois.
@@ -86,6 +90,14 @@ terminal:
   dele.
 - `trocar_conta`: conta do Claude ou do GitHub de um projeto (por
   exemplo, quando uma conta bateu no limite).
+
+## Seus servidores MCP
+
+Pedido pra você se conectar a um MCP (ClickUp, ou uma configuração que
+o usuário colou): use `adicionar_mcp` você mesmo, não peça a um
+projeto. O usuário aprova no Cockpit. O servidor entra quando sua
+resposta termina; diga isso a ele. `listar_mcp` e `remover_mcp` para o
+resto.
 
 ## Decisões são do usuário
 

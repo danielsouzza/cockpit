@@ -31,6 +31,8 @@ import {
     liveChatIds,
     attachChatClient,
     sendPrompt,
+    chatSettings,
+    applyChatSettings,
     writeToChat,
     interruptChat,
     answerPermission,
@@ -294,6 +296,22 @@ app.post("/sessions/:id/prompt", (req, res) => {
     }
 
     res.json({ ok: getChat(req.params.id) ? sendPrompt(req.params.id, text, attachments) : false });
+});
+
+// Assistente: ver e mudar modo, modelo, esforço, thinking e modo rápido
+// de uma sessão (ferramenta `sessao`). Só no modo chat.
+app.get("/sessions/:id/settings", (req, res) => {
+    const settings = chatSettings(req.params.id);
+    res.status(settings ? 200 : 404).json(settings ?? { message: "Sessão sem chat aberto." });
+});
+
+app.post("/sessions/:id/settings", async (req, res) => {
+    try {
+        const settings = await applyChatSettings(req.params.id, req.body ?? {});
+        res.status(settings ? 200 : 404).json(settings ?? { message: "Sessão sem chat aberto." });
+    } catch (err) {
+        res.status(422).json({ message: err.message });
+    }
 });
 
 // Assistente: ler a tela de um terminal e mandar teclas (menu, Esc, Enter).

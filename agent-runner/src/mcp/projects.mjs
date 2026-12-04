@@ -210,9 +210,29 @@ projectTool(
 projectTool(
     "teclar",
     "Teclar no terminal de um projeto",
-    `Manda teclas pro terminal daquele projeto, em ordem — pra sair de um menu, fechar um aviso, interromper (esc, ctrl-c). Teclas: ${KEY_NAMES.join(", ")}. Recusado se houver pedido esperando o usuário: esse ele responde no Cockpit, não você. Veja a tela antes e depois.`,
+    `Manda teclas pro terminal daquele projeto, em ordem — pra sair de um menu, fechar um aviso, interromper (esc, ctrl-c). Teclas: ${KEY_NAMES.join(", ")}. Recusado se houver pedido esperando o usuário: esse ele responde no Cockpit, não você. Veja a tela antes e depois. Pra modo, modelo ou esforço, use a ferramenta sessao, não teclas.`,
     { keys: z.array(z.enum(KEY_NAMES)).min(1).max(30).describe("ex.: [\"down\", \"enter\"]") },
     async (p, { keys }) => (await api(`projects/${p.id}/keys`, { method: "POST", body: JSON.stringify({ keys }) }), `Teclas enviadas para ${p.name}: ${keys.join(" ")}.`),
+);
+
+projectTool(
+    "sessao",
+    "Ver ou mudar a sessão do Claude de um projeto",
+    "Modo de permissão, modelo, esforço, thinking e modo rápido da sessão do Claude daquele projeto. Sem nada pra mudar, só mostra como está (e os valores aceitos). Use isto, não teclas: muda direto e confirma. Modos: default (Manual, pergunta antes), acceptEdits (edita sem perguntar), plan (Plano, só planeja), auto (decide sozinho o que é de baixo risco). Esforço: default, low, medium, high, xhigh. Modelo: um dos models que ela lista (ex.: opus, sonnet) ou default. Abre o terminal se estiver fechado. Confirme ao usuário o que ficou.",
+    {
+        modo: z.enum(["default", "acceptEdits", "plan", "auto"]).optional(),
+        modelo: z.string().optional().describe("valor de `models` (ex.: opus) ou default"),
+        esforco: z.enum(["default", "low", "medium", "high", "xhigh"]).optional(),
+        thinking: z.boolean().optional(),
+        rapido: z.boolean().optional().describe("modo rápido"),
+    },
+    async (p, { modo, modelo, esforco, thinking, rapido }) => {
+        const changes = Object.fromEntries(Object.entries({ mode: modo, model: modelo, effort: esforco, thinking, fast: rapido }).filter(([, v]) => v !== undefined));
+        const s = Object.keys(changes).length
+            ? await api(`projects/${p.id}/settings`, { method: "POST", body: JSON.stringify(changes) })
+            : await api(`projects/${p.id}/settings`);
+        return `${p.name}: modo ${s.modeLabel} (${s.mode}), modelo ${s.model}, esforço ${s.effort}, thinking ${s.thinking ? "ligado" : "desligado"}, rápido ${s.fast ? "ligado" : "desligado"}${s.busy ? " — trabalhando agora" : ""}.\nModelos: ${s.models.map((m) => `${m.value} (${m.name})`).join(", ")}.`;
+    },
 );
 
 projectTool(
@@ -370,5 +390,44 @@ server.registerTool(
         }
     },
 );
+
+// Seus próprios servidores MCP. adicionar/remover sempre passam pela
+// aprovação do usuário (regra ask em AssistantWorkspace::ASK_TOOLS).
+const mcpTool = (name, title, description, inputSchema, run) =>
+    server.registerTool(name, { title, description, inputSchema }, async (args) => {
+        try {
+            return text(await run(args));
+        } catch (err) {
+            return failure(err);
+        }
+    });
+
+const listServers = (servers) => (servers.length ? servers.map((s) => `- ${s.name} (${s.type}): ${s.target}`).join("\n") : "Nenhum além do projects.");
+
+mcpTool("listar_mcp", "Listar seus servidores MCP", "Os servidores MCP que você tem além do projects (ex.: ClickUp).", {}, async () => listServers((await api("mcp-servers")).servers));
+
+mcpTool(
+    "adicionar_mcp",
+    "Adicionar um servidor MCP a você",
+    "Quando o usuário pedir pra você se conectar a um MCP (ou mandar a configuração dele), adicione aqui — não peça a um projeto. O usuário aprova antes. Remoto: url (type http ou sse; headers se a configuração trouxer). Local: command + args (+ env). Mesmo nome troca a configuração. Entra quando você terminar a resposta (o Cockpit te reinicia na mesma conversa); avise o usuário disso. Se o servidor pedir login, o usuário clica em Autenticar em Servidores MCP (menu /).",
+    {
+        name: z.string().regex(/^[A-Za-z0-9_-]+$/).describe("nome curto, ex.: clickup"),
+        type: z.enum(["http", "sse", "stdio"]).optional(),
+        url: z.string().url().optional(),
+        headers: z.record(z.string()).optional(),
+        command: z.string().optional(),
+        args: z.array(z.string()).optional(),
+        env: z.record(z.string()).optional(),
+    },
+    async ({ name, ...config }) => {
+        const r = await api("mcp-servers", { method: "POST", body: JSON.stringify({ name, config }) });
+        return `${r.message}\n${listServers(r.servers)}`;
+    },
+);
+
+mcpTool("remover_mcp", "Remover um servidor MCP seu", "Remove um servidor que você adicionou. O usuário aprova antes. Sai quando você terminar a resposta.", { name: z.string() }, async ({ name }) => {
+    const r = await api(`mcp-servers/${encodeURIComponent(name)}`, { method: "DELETE" });
+    return `${r.message}\n${listServers(r.servers)}`;
+});
 
 await server.connect(new StdioServerTransport());

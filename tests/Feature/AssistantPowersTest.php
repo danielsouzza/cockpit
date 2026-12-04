@@ -21,6 +21,7 @@ beforeEach(function () {
     $this->live = [];
     $this->inputCalls = 0;
     $this->failInputs = 0; // as N primeiras escritas no terminal caem no vazio
+    $this->settings = fn ($request) => Http::response(['mode' => 'auto', 'modeLabel' => 'Auto', 'model' => 'opus', 'effort' => 'high', 'thinking' => true, 'fast' => false, 'busy' => false, 'models' => []]);
     Http::fake(function ($request) {
         $url = $request->url();
 
@@ -28,6 +29,7 @@ beforeEach(function () {
             str_ends_with($url, '/sessions') => Http::response(['live' => $this->live]),
             str_ends_with($url, '/screen') => Http::response(['live' => true, 'screen' => "Do you trust the files in this folder?\n❯ 1. Yes"]),
             str_ends_with($url, '/keys') => Http::response(['ok' => true]),
+            str_ends_with($url, '/settings') => ($this->settings)($request),
             str_ends_with($url, '/input') => Http::response(['ok' => ++$this->inputCalls > $this->failInputs]),
             str_contains($url, '/accounts/') => Http::response(['logged_in' => true]),
             default => Http::response(['status' => 'spawned']),
@@ -166,4 +168,44 @@ it('prompt antigo do orquestrador, sem edição, vira o novo (com cópia); edita
     expect($first)->toContain('ver_terminal')->not->toContain('abrir o terminal daquele projeto')
         ->and(file_get_contents("{$dir}/CLAUDE.md.bak"))->toBe($old)
         ->and(file_get_contents("{$dir}/CLAUDE.md"))->toBe($old.'minha regra');
+});
+
+describe('sessão do projeto (ferramenta sessao)', function () {
+    it('mostra modo, modelo e esforço', function () {
+        assistantApi($this, 'GET', '/settings')->assertOk()->assertJson(['mode' => 'auto', 'model' => 'opus', 'effort' => 'high']);
+
+        Http::assertSent(fn ($r) => $r->method() === 'GET' && $r->url() === "http://runner/sessions/{$this->session->id}/settings");
+    });
+
+    it('terminal fechado: 409 ao ver', function () {
+        $this->settings = fn () => Http::response(['message' => 'Sessão sem chat aberto.'], 404);
+
+        assistantApi($this, 'GET', '/settings')->assertStatus(409);
+    });
+
+    it('muda só o que veio, com os tipos certos', function () {
+        assistantApi($this, 'POST', '/settings', ['mode' => 'auto', 'effort' => 'high', 'thinking' => false])->assertOk()->assertJson(['mode' => 'auto']);
+
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), "/sessions/{$this->session->id}/settings")
+            && $r->data() === ['mode' => 'auto', 'effort' => 'high', 'thinking' => false]);
+    });
+
+    it('nada pra mudar ou tipo errado: 422 sem chamar o runner', function () {
+        assistantApi($this, 'POST', '/settings')->assertUnprocessable();
+        assistantApi($this, 'POST', '/settings', ['thinking' => 'sim'])->assertUnprocessable();
+
+        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/settings'));
+    });
+
+    it('valor que a sessão não aceita: o 422 do runner chega ao assistente', function () {
+        $this->settings = fn () => Http::response(['message' => 'Modo inválido: bypassPermissions.'], 422);
+
+        assistantApi($this, 'POST', '/settings', ['mode' => 'bypassPermissions'])->assertUnprocessable()->assertJson(['message' => 'Modo inválido: bypassPermissions.']);
+    });
+
+    it('não mexe na sessão do próprio assistente', function () {
+        $assistant = app(AssistantWorkspace::class)->ensure();
+
+        $this->withToken('secret')->postJson("/api/assistant/projects/{$assistant->id}/settings", ['mode' => 'auto'])->assertNotFound();
+    });
 });

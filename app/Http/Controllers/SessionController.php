@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Projects\Android\AndroidDeviceProfile;
+use App\Domain\Projects\Provisioning\AndroidStack;
 use App\Domain\Projects\Services\MonorepoService;
 use App\Domain\Projects\Services\ProjectDockerService;
 use App\Domain\Projects\Services\WorktreeInstanceService;
@@ -60,6 +62,12 @@ class SessionController extends Controller
                 'name' => $project->name,
                 'slug' => $project->slug,
                 'preview_host' => $project->previewHost(),
+                // `android` → preview é a tela do emulador (AndroidPreview).
+                'stack' => $project->stack,
+                // Aparelho do emulador e os prontos pra trocar (AndroidPreview).
+                'android_device' => $project->isAndroid() ? AndroidDeviceProfile::for($project) : null,
+                'android_apis' => $project->isAndroid() ? AndroidDeviceProfile::apiLevels() : null,
+                'android_suggested_api' => $project->isAndroid() ? AndroidDeviceProfile::suggestedApi(AndroidStack::detect($project->path)) : null,
                 'path' => $project->path,
                 // Monorepo: a raiz não é repositório (git subiria pra pasta de cima).
                 'branch' => $monorepo ? null : ($this->worktrees->currentBranch($project) ?? $project->branch),

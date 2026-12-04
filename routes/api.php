@@ -3,12 +3,14 @@
 use App\Http\Controllers\Api\AgentEventController;
 use App\Http\Controllers\Api\AgentSessionExitController;
 use App\Http\Controllers\Api\AgentSessionLimitController;
+use App\Http\Controllers\Api\AndroidDeviceController;
 use App\Http\Controllers\Api\ApprovalController;
 use App\Http\Controllers\Api\AssistantApprovalsController;
 use App\Http\Controllers\Api\AssistantAudioController;
 use App\Http\Controllers\Api\AssistantChannelSwitchController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\AssistantInboundController;
+use App\Http\Controllers\Api\AssistantMcpController;
 use App\Http\Controllers\Api\AssistantPowersController;
 use App\Http\Controllers\Api\AssistantWhatsAppContactsController;
 use App\Http\Controllers\Api\ProjectSetupController;
@@ -29,6 +31,7 @@ Route::middleware('cockpit.hook')->group(function () {
     // MCP `cockpit` (agent-runner/src/mcp/cockpit.mjs): projeto pelo `path`.
     Route::prefix('setup')->controller(ProjectSetupController::class)->group(function () {
         Route::get('/status', 'status');
+        Route::get('/stack', 'stack');
         Route::post('/node', 'node');
         Route::post('/compose', 'compose');
         Route::post('/env', 'env');
@@ -41,6 +44,21 @@ Route::middleware('cockpit.hook')->group(function () {
         Route::get('/logs', 'logs');
         Route::post('/exec', 'exec');
         Route::get('/check', 'check');
+    });
+
+    // Android nativo (ver AndroidDeviceController): ferramentas android_*.
+    Route::prefix('setup/android')->controller(AndroidDeviceController::class)->group(function () {
+        Route::post('/configure', 'configure');
+        Route::post('/run', 'run');
+        Route::post('/build', 'build');
+        Route::post('/launch', 'launch');
+        Route::post('/snapshot', 'snapshot');
+        Route::post('/tap', 'tap');
+        Route::post('/type', 'type');
+        Route::post('/key', 'key');
+        Route::post('/swipe', 'swipe');
+        Route::post('/screenshot', 'screenshot');
+        Route::post('/logcat', 'logcat');
     });
 
     // Voice assistant's MCP `projects` (agent-runner/src/mcp/projects.mjs).
@@ -59,6 +77,8 @@ Route::middleware('cockpit.hook')->group(function () {
     Route::prefix('/assistant/projects/{project}')->controller(AssistantPowersController::class)->group(function () {
         Route::get('/screen', 'screen');
         Route::post('/keys', 'keys');
+        Route::get('/settings', 'settings');
+        Route::post('/settings', 'configure');
         Route::post('/restart', 'restart');
         Route::post('/containers/{action}', 'containers');
         Route::get('/logs', 'logs');
@@ -66,6 +86,11 @@ Route::middleware('cockpit.hook')->group(function () {
         Route::post('/claude-account', 'claudeAccount');
         Route::post('/github-account', 'githubAccount');
     });
+
+    // Servidores MCP do próprio assistente (ver AssistantMcpController).
+    Route::get('/assistant/mcp-servers', [AssistantMcpController::class, 'index']);
+    Route::post('/assistant/mcp-servers', [AssistantMcpController::class, 'store']);
+    Route::delete('/assistant/mcp-servers/{name}', [AssistantMcpController::class, 'destroy']);
 
     // Canal WhatsApp (whatsapp/): o que a pessoa escreve no chat consigo
     // mesma entra igual ao chat digitado no dock.

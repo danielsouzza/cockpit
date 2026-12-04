@@ -168,7 +168,8 @@ export function spawnChat(args) {
     pathOwners.set(projectPath, key);
 
     pump(entry, { onExit, onLimit });
-    loadMeta(entry);
+    // Promessa guardada: quem precisa da lista de modelos (applyChatSettings) espera.
+    entry.meta = loadMeta(entry);
     if (clients) for (const ws of clients) sendHello(entry, ws);
 
     if (initialPrompt) sendPrompt(key, initialPrompt);
@@ -393,6 +394,53 @@ export async function chatKeys(agentSessionId, keys) {
     return true;
 }
 
+/** Modos que o assistente pode pôr numa sessão (bypassPermissions fica só com o usuário). */
+export const SETTABLE_MODES = ["default", "acceptEdits", "plan", "auto"];
+const MODE_LABELS = { default: "Manual", acceptEdits: "Editar automaticamente", plan: "Plano", auto: "Auto", bypassPermissions: "Sem permissões" };
+
+/** Modo, modelo e esforço da sessão — pra ferramenta `sessao` do assistente. */
+export function chatSettings(agentSessionId) {
+    const entry = getChat(agentSessionId);
+    if (!entry) return null;
+    const s = entry.state;
+    return {
+        mode: s.permissionMode,
+        modeLabel: MODE_LABELS[s.permissionMode] ?? s.permissionMode,
+        model: s.model ?? "default",
+        effort: s.effort ?? "default",
+        thinking: s.thinking !== false,
+        fast: Boolean(s.fast),
+        busy: Boolean(s.busy),
+        modes: SETTABLE_MODES,
+        models: (s.models ?? []).map((m) => ({ value: m.value, name: m.displayName })),
+        efforts: ["default", ...EFFORTS],
+    };
+}
+
+/**
+ * Muda o que vier (undefined = não mexe). Valida tudo antes de mexer em
+ * qualquer coisa: ou aplica o pedido inteiro, ou nada.
+ */
+export async function applyChatSettings(agentSessionId, { mode, model, effort, thinking, fast } = {}) {
+    await getChat(agentSessionId)?.meta;
+    const current = chatSettings(agentSessionId);
+    if (!current) return null;
+
+    if (mode !== undefined && !SETTABLE_MODES.includes(mode)) throw new Error(`Modo inválido: ${mode}. Use ${SETTABLE_MODES.join(", ")}.`);
+    if (model !== undefined && model !== "default" && !current.models.some((m) => m.value === model)) {
+        throw new Error(`Modelo inválido: ${model}. Use ${current.models.map((m) => m.value).join(", ")}.`);
+    }
+    if (effort !== undefined && !current.efforts.includes(effort)) throw new Error(`Esforço inválido: ${effort}. Use ${current.efforts.join(", ")}.`);
+
+    if (mode !== undefined) await chatRpc(agentSessionId, "set_mode", { mode });
+    if (model !== undefined) await chatRpc(agentSessionId, "set_model", { model: model === "default" ? null : model });
+    if (effort !== undefined) await chatRpc(agentSessionId, "set_effort", { level: effort === "default" ? null : effort });
+    if (thinking !== undefined) await chatRpc(agentSessionId, "set_thinking", { on: thinking });
+    if (fast !== undefined) await chatRpc(agentSessionId, "set_fast", { on: fast });
+
+    return chatSettings(agentSessionId);
+}
+
 /** "Tela" em texto pro assistente ler: fim da conversa + pedido pendente. */
 export function chatScreen(agentSessionId, maxChars = 4000) {
     const entry = getChat(agentSessionId);
@@ -416,7 +464,10 @@ export function chatScreen(agentSessionId, maxChars = 4000) {
         lines.push(`\nPermissão pendente: ${request.toolName} ${JSON.stringify(request.input).slice(0, 300)}\n1. Sim  2. Sim, sempre  3. Não`);
     }
     if (entry.state.busy) lines.push("\n(trabalhando…)");
-    return lines.join("\n").slice(-maxChars);
+    // Cabeçalho depois do corte: o fim da conversa não pode comê-lo.
+    const st = entry.state;
+    const header = `[modo: ${MODE_LABELS[st.permissionMode] ?? st.permissionMode} · modelo: ${st.model ?? "padrão"} · esforço: ${st.effort ?? "padrão"}]`;
+    return `${header}\n${lines.join("\n").slice(-maxChars)}`;
 }
 
 export function attachChatClient(agentSessionId, ws) {
@@ -519,6 +570,18 @@ export async function chatRpc(agentSessionId, op, args = {}) {
             return q.mcpServerStatus();
         case "mcp_reconnect":
             await q.reconnectMcpServer(args.name);
+            return q.mcpServerStatus();
+        // Login OAuth de servidor MCP (needs-auth): devolve authUrl pro
+        // navegador. O retorno cai em localhost:porta dentro do container,
+        // que o navegador não alcança: o usuário cola esse endereço e ele
+        // volta pelo mcp_oauth_callback.
+        case "mcp_authenticate":
+            return q.mcpAuthenticate(args.name);
+        case "mcp_oauth_callback":
+            await q.mcpSubmitOAuthCallbackUrl(args.name, args.url);
+            return q.mcpServerStatus();
+        case "mcp_clear_auth":
+            await q.mcpClearAuth(args.name);
             return q.mcpServerStatus();
 
         case "context_usage":

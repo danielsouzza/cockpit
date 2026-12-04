@@ -20,8 +20,8 @@ hooks e relações precisam achar essa linha).
 | Arquivo | Conteúdo |
 | --- | --- |
 | `CLAUDE.md` | persona (de `resources/assistant/CLAUDE.md`; só escrito se faltar — edite à vontade) |
-| `.mcp.json` | servidor MCP `projects` (`agent-runner/src/mcp/projects.mjs`) |
-| `.claude/settings.json` | `allow: mcp__projects`, `deny` em toda ferramenta de arquivo/shell e no MCP `cockpit` de setup (que toda sessão recebe e aqui agiria na pasta do próprio assistente), `enableAllProjectMcpServers`, hooks do Cockpit |
+| `.mcp.json` | servidor MCP `projects` (`agent-runner/src/mcp/projects.mjs`); outros servidores que você adicionar ficam |
+| `.claude/settings.json` | `allow: mcp__projects` (+ o que você liberar a mais), `deny` em toda ferramenta de arquivo/shell e no MCP `cockpit` de setup (que toda sessão recebe e aqui agiria na pasta do próprio assistente), `enableAllProjectMcpServers`, hooks do Cockpit |
 
 O assistente **não consegue** editar código nem rodar comandos: só
 delega.
@@ -137,7 +137,9 @@ não volta pro assistente.
 
 Além de `send_instruction`, o MCP `projects` tem (API em
 `Api/AssistantPowersController`): `ver_terminal` (texto da tela + pedidos
-pendentes), `teclar` (enter, esc, setas, ctrl-c, 1-9…), `reiniciar`
+pendentes, com modo, modelo e esforço no topo), `sessao` (vê e muda
+modo, modelo, esforço, thinking e modo rápido, direto no chat da sessão;
+`bypassPermissions` fica de fora), `teclar` (enter, esc, setas, ctrl-c, 1-9…), `reiniciar`
 (`--resume`), `containers` (up/stop/recreate), `logs`, `abrir_pr` e
 `trocar_conta` (Claude ou GitHub). Assim ele destrava menus e terminais
 mortos sem mandar o usuário abrir nada. Quando um projeto bate no limite

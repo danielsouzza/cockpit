@@ -72,3 +72,47 @@ tocar em arquivo versionado.
 Laravel clonado também usa `.git/info/exclude` (não o `.gitignore`
 deles); Vite dentro do container web com porta fixa no config →
 `vite.config.cockpit.*` montado só no container (ver `LaravelStack`).
+
+## Android nativo (`AndroidStack`)
+
+Repo com `settings.gradle(.kts)` + módulo com `com.android.application`
+(sem `react-native`/`expo`/`@capacitor/core` no `package.json` — esses são
+híbridos). Detecção em `StackDetector` (ordem: Laravel → Android → Node),
+o mesmo usado pelo formulário (`RepoInspector`), pelo provisionador e pelo
+`status` do MCP. Plano e riscos: `docs/plano-android-nativo.md`.
+
+- Override local com dois serviços:
+  - `build` — `cockpit/android-build:<jdk>` parado; `./gradlew` roda por
+    `docker compose exec build`. SDK e cache do Gradle em volumes
+    **externos** compartilhados (`cockpit-android-sdk`, `cockpit-gradle`):
+    sobrevivem ao `down -v` do rollback.
+  - `emulator` — `cockpit/android-emulator:<api>-<imagem>`: emulador
+    headless com `/dev/kvm` + ws-scrcpy (porta 8000, único no Traefik →
+    `slug.localhost` é a tela). Monta o projeto só leitura e instala o APK
+    com o adb de dentro: adb nunca vai pra rede.
+- Imagens em `docker/android/`, construídas uma vez por máquina
+  (`AndroidImages`, passo próprio do job — baixam alguns GB). Versões e
+  limites em `config/cockpit.php` (`android.*`). JDK pelo AGP detectado.
+- Depois de registrar: primeiro build (aquece o cache do Gradle). Falha
+  aí só avisa.
+- `projects.stack = android` decide o resto: preview em modo aparelho
+  (`AndroidPreview.jsx`) e as ferramentas `android_*` do MCP `cockpit` no
+  lugar das `preview_*`. Operações no aparelho: `Domain/Projects/Android`
+  (`AndroidDevice`, `UiHierarchy`, `GradleOutput`).
+- Emulador por projeto, criado sob demanda: projeto Android nasce sem
+  emulador (override só com `build`). O preview mostra um formulário
+  (API + largura × altura px, dpi) — sem modelos prontos; salvar grava
+  `projects.android_device` (`AndroidDeviceProfile`), refaz o override com
+  o serviço `emulator` (tela em `EMULATOR_WIDTH/HEIGHT/DENSITY`, AVD no
+  volume `avd` do projeto) e sobe. Mudar depois recria só o emulador; tela
+  diferente descarta o snapshot (cold boot). Sem tela, ferramentas que
+  usam o emulador recusam com aviso. `configurar_android(largura, altura,
+  dpi, api)` faz o mesmo pelo Claude.
+- API do emulador: lista em `cockpit.android.api_levels`, sugerida pela
+  compileSdk do app; abaixo do minSdk é recusada. A imagem do emulador
+  não traz system image: `AndroidImages::ensureSystemImage` baixa a da
+  API (~1 GB, uma vez por máquina) pro volume `cockpit-android-sdk`, que
+  o emulador monta só leitura. Um AVD por API; trocar apaga o anterior.
+- Projeto existente: `configurar_android` (MCP) faz o mesmo sem clonar.
+- Instância (worktree) de projeto Android: recusada por enquanto (um
+  emulador por projeto).

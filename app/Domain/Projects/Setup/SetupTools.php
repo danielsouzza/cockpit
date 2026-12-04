@@ -2,11 +2,13 @@
 
 namespace App\Domain\Projects\Setup;
 
+use App\Domain\Projects\Android\AndroidDeviceProfile;
+use App\Domain\Projects\Provisioning\AndroidStack;
 use App\Domain\Projects\Provisioning\ComposeStack;
-use App\Domain\Projects\Provisioning\LaravelStack;
 use App\Domain\Projects\Provisioning\LocalFiles;
 use App\Domain\Projects\Provisioning\NodeStack;
 use App\Domain\Projects\Provisioning\ProvisionRun;
+use App\Domain\Projects\Provisioning\StackDetector;
 use App\Domain\Projects\Services\ProjectDockerService;
 use App\Domain\Projects\Services\ProjectEnvironment;
 use App\Domain\Projects\Services\SafeSubprocessEnv;
@@ -34,6 +36,7 @@ class SetupTools
     public function __construct(
         private ComposeStack $compose,
         private NodeStack $node,
+        private AndroidStack $android,
         private ProjectDockerService $docker,
         private ProjectEnvironment $environment,
         private ServiceManager $services,
@@ -57,14 +60,16 @@ class SetupTools
     {
         $path = $project->path;
         $override = "{$path}/docker-compose.override.yml";
-        $laravel = LaravelStack::detect($path);
+        $detected = StackDetector::detect($path);
 
         return [
             'project' => ['name' => $project->name, 'slug' => $project->slug, 'path' => $path, 'url' => "http://{$project->slug}.localhost"],
+            'stack' => $project->stack,
             'detected' => [
-                'laravel' => $laravel,
+                'laravel' => $detected['laravel'],
+                'android' => $detected['android'],
                 'compose_files' => ComposeStack::candidates($path),
-                'node' => $laravel ? null : NodeStack::detect($path),
+                'node' => $detected['node'],
             ],
             'config' => [
                 'compose_file' => $this->rootEnv($path, 'COMPOSE_FILE'),
@@ -86,6 +91,7 @@ class SetupTools
     {
         $run = new ProvisionRun;
         $this->node->setup($run, $this->compose, $project->path, $project->slug, $preset, $preset['env'] ?? [], replace: true);
+        $project->update(['stack' => null]);
 
         return $run->output();
     }
@@ -98,6 +104,31 @@ class SetupTools
     {
         $run = new ProvisionRun;
         $this->compose->setup($run, $project->path, $project->slug, $file, $web, $port, $env, replace: true, connect: $connect);
+        $project->update(['stack' => null]);
+
+        return $run->output();
+    }
+
+    /**
+     * Android nativo (AndroidStack): imagens do Cockpit (1ª vez demora),
+     * override com build + emulador (só se a tela já foi definida). Não
+     * sobe — quem chama faz `subir`.
+     *
+     * @param  array{module?: string, jdk?: int}  $overrides  corrige o detectado
+     * @param  array{api: int, width: int, height: int, density: int}|null  $device  cria/troca o emulador (null = mantém o do projeto)
+     */
+    public function configureAndroid(Project $project, array $overrides = [], ?array $device = null): string
+    {
+        $detected = AndroidStack::detect($project->path)
+            ?? throw new RuntimeException('Não parece Android nativo: precisa de settings.gradle(.kts) e um módulo com com.android.application (app React Native/Capacitor não conta).');
+
+        $run = new ProvisionRun;
+        if ($device !== null) {
+            $project->android_device = $device;
+        }
+
+        $this->android->setup($run, $this->compose, $project->path, $project->slug, [...$detected, ...array_filter($overrides)], replace: true, device: AndroidDeviceProfile::for($project));
+        $project->update(['stack' => AndroidStack::KEY, 'android_device' => $project->android_device]);
 
         return $run->output();
     }
@@ -254,6 +285,7 @@ class SetupTools
         $containers = $this->docker->containers($project);
 
         return collect($containers)->firstWhere('service', NodeStack::SERVICE)['service']
+            ?? collect($containers)->firstWhere('service', AndroidStack::BUILD_SERVICE)['service']
             ?? $containers[0]['service'] ?? null;
     }
 

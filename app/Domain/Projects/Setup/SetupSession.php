@@ -80,6 +80,7 @@ class SetupSession
             'Use as tools do MCP cockpit, começando por status.',
             $context ? trim(preg_replace('/\s+/', ' ', $context)) : null,
             'Escolha como rodar (configurar_node ou configurar_compose), suba e confira com logs e testar até a página responder sem erro; se falhar, ache a causa e corrija.',
+            'Se for Android nativo (status mostra detected.android): configurar_android, subir e android_rodar até o app abrir no emulador (confira com android_snapshot).',
             'Banco de dados: se o projeto usa, crie com criar_banco (instale o serviço com instalar_servico se não houver nenhum) e grave as variáveis com definir_env, sem me perguntar. Redis e mail: conecte os do Cockpit se o projeto usar.',
             'Variáveis que você não consegue deduzir (chaves de API, tokens, URLs de serviços externos): me pergunte todas de uma vez e siga com o resto.',
             'Não altere arquivos versionados do projeto nem o código do Cockpit; se for preciso, me pergunte antes.',

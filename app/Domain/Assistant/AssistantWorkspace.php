@@ -8,6 +8,7 @@ use App\Events\AgentSessionUpdated;
 use App\Models\AgentSession;
 use App\Models\Project;
 use App\Models\Setting;
+use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 use stdClass;
 
@@ -45,6 +46,18 @@ class AssistantWorkspace
     private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v1.md', 'assistant/CLAUDE.v2.md'];
 
     public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'mcp__cockpit'];
+
+    /**
+     * Sempre pedem aprovação, mesmo com `mcp__projects` liberado (ask
+     * vence allow): um MCP local roda programa na máquina.
+     */
+    public const ASK_TOOLS = ['mcp__projects__adicionar_mcp', 'mcp__projects__remover_mcp'];
+
+    /** Servidor que o Cockpit gerencia: não se adiciona nem remove por fora. */
+    public const OWN_SERVER = 'projects';
+
+    /** Cache: MCP mudou, reiniciar o assistente no fim do turno. */
+    public const RELOAD_KEY = 'assistant.mcp_reload';
 
     public function __construct(
         private readonly ProjectOnboardingService $onboarding,
@@ -188,13 +201,80 @@ class AssistantWorkspace
         file_put_contents($path, $render('assistant/CLAUDE.md'));
     }
 
+    /** Servidores do .mcp.json além do `projects`: nome => config. */
+    public function mcpServers(): array
+    {
+        $raw = is_file($this->dir().'/.mcp.json') ? json_decode((string) file_get_contents($this->dir().'/.mcp.json'), true) : null;
+
+        return collect(is_array($raw['mcpServers'] ?? null) ? $raw['mcpServers'] : [])
+            ->except(self::OWN_SERVER)
+            ->all();
+    }
+
+    /**
+     * Grava (ou troca) um servidor e libera as ferramentas dele. Entra
+     * quando o assistente reiniciar — ver RELOAD_KEY.
+     */
+    public function addMcpServer(string $name, array $config): void
+    {
+        $this->ensure();
+        $this->editJson($this->dir().'/.mcp.json', function (stdClass $c) use ($name, $config) {
+            $c->mcpServers->{$name} = json_decode(json_encode((object) $config));
+        });
+        $this->editJson($this->dir().'/.claude/settings.json', function (stdClass $s) use ($name) {
+            $s->permissions->allow = array_values(array_unique([...$s->permissions->allow, "mcp__{$name}"]));
+        });
+        Cache::forever(self::RELOAD_KEY, true);
+    }
+
+    /** false = não existia. */
+    public function removeMcpServer(string $name): bool
+    {
+        if (! array_key_exists($name, $this->mcpServers())) {
+            return false;
+        }
+
+        $this->editJson($this->dir().'/.mcp.json', function (stdClass $c) use ($name) {
+            unset($c->mcpServers->{$name});
+        });
+        $this->editJson($this->dir().'/.claude/settings.json', function (stdClass $s) use ($name) {
+            $s->permissions->allow = array_values(array_diff($s->permissions->allow, ["mcp__{$name}"]));
+        });
+        Cache::forever(self::RELOAD_KEY, true);
+
+        return true;
+    }
+
+    private function editJson(string $path, callable $edit): void
+    {
+        $data = json_decode((string) file_get_contents($path));
+        $edit($data);
+        self::writeJson($path, $data);
+    }
+
+    /**
+     * Garante o servidor `projects`; outros que você adicionou no
+     * .mcp.json (ClickUp etc.) ficam.
+     */
     private function writeMcpConfig(string $dir): void
     {
         [$command, $args] = [config('cockpit.assistant.mcp_command')[0], array_slice(config('cockpit.assistant.mcp_command'), 1)];
 
-        $config = ['mcpServers' => ['projects' => ['command' => $command, 'args' => $args]]];
+        $path = $dir.'/.mcp.json';
+        $raw = is_file($path) ? trim((string) file_get_contents($path)) : '';
+        $config = $raw === '' ? new stdClass : json_decode($raw);
 
-        self::writeJson($dir.'/.mcp.json', $config);
+        if (! $config instanceof stdClass) {
+            $config = new stdClass;
+        }
+
+        if (! ($config->mcpServers ?? null) instanceof stdClass) {
+            $config->mcpServers = new stdClass;
+        }
+
+        $config->mcpServers->projects = (object) ['command' => $command, 'args' => $args];
+
+        self::writeJson($path, $config);
     }
 
     /**
@@ -216,10 +296,16 @@ class AssistantWorkspace
             $settings = new stdClass;
         }
 
-        $settings->permissions = (object) [
-            'allow' => ['mcp__projects'],
-            'deny' => self::DENIED_TOOLS,
-        ];
+        // `mcp__projects` e os bloqueios sempre; o que você liberou a mais
+        // (ex.: mcp__clickup) fica. Deny vence allow, então nada daqui
+        // reabre ferramenta de arquivo/shell.
+        $permissions = ($settings->permissions ?? null) instanceof stdClass ? $settings->permissions : new stdClass;
+        $list = fn (string $key) => array_values(array_filter((array) ($permissions->{$key} ?? []), 'is_string'));
+
+        $permissions->allow = array_values(array_unique(['mcp__projects', ...$list('allow')]));
+        $permissions->deny = array_values(array_unique([...self::DENIED_TOOLS, ...$list('deny')]));
+        $permissions->ask = array_values(array_unique([...self::ASK_TOOLS, ...$list('ask')]));
+        $settings->permissions = $permissions;
         $settings->enableAllProjectMcpServers = true;
         // Ditado nativo do `claude` (Ctrl+Espaço do dock): "tap" porque o pty
         // não vê a tecla sendo solta — o dock manda um espaço pra começar e

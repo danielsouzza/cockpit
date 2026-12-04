@@ -271,6 +271,11 @@ function nodeFields(node) {
     };
 }
 
+// Android nativo (inspect.android): o provisionador detecta de novo no clone.
+function androidFields() {
+    return { runtime: 'android', compose_file: '', web_service: '', web_port: '', env: {} };
+}
+
 function NodeFields({ data, setData, errors, host, env, setEnv }) {
     const isStatic = data.node_kind === 'static';
     const rows = env.web ?? [];
@@ -344,6 +349,14 @@ function ComposeSection({ inspect, data, setData, errors, host }) {
     }
     if (inspect.data.laravel) {
         return <p className="muted" style={{ fontSize: '13px', margin: 0 }}>Laravel detectado — Docker, banco e Vite no padrão do Cockpit (seção Banco de dados).</p>;
+    }
+    const android = inspect.data.android;
+    if (android) {
+        return (
+            <p className="muted" style={{ fontSize: '13px', margin: 0 }}>
+                {android.label} · módulo <span className="mono">{android.module}</span> · JDK {android.jdk} · emulador no preview
+            </p>
+        );
     }
     const node = inspect.data.node;
     if (inspect.data.files.length === 0 && !node) {
@@ -569,7 +582,7 @@ export default function New({ templates, projectsDir, githubConnected, githubAcc
                     // Sem compose (ou só de produção) e com package.json/index.html:
                     // Node direto. Com compose: o compose do repo primeiro.
                     const first = result.laravel ? null : (result.files.find((f) => !f.error) ?? result.files[0]);
-                    const fields = !first && result.node ? nodeFields(result.node) : composeFields(first);
+                    const fields = result.android ? androidFields() : !first && result.node ? nodeFields(result.node) : composeFields(first);
                     setData((current) => ({ ...current, ...fields, database: result.laravel ? current.database : 'none' }));
                 })
                 .catch((e) => { if (!cancelled()) setInspect({ loading: false, error: e.message || 'Falha ao analisar o repositório.', data: null }); });
@@ -629,12 +642,13 @@ export default function New({ templates, projectsDir, githubConnected, githubAcc
     const byClaude = data.source === 'github' && data.claude;
     const canSubmit = data.name.trim() && data.folder.trim()
         && (data.source === 'ai' ? data.prompt.trim() : data.source === 'template' ? data.template : data.repository.trim() && !inspect.loading)
-        && (byClaude || !genericCompose || (data.runtime === 'node'
+        && (byClaude || !genericCompose || data.runtime === 'android' || (data.runtime === 'node'
             ? data.node_port && (data.node_kind === 'static' || data.node_command.trim())
             : !data.compose_file || (data.web_service && data.web_port)));
     const dockerSummary = byClaude ? 'Claude configura'
         : inspect.loading ? 'analisando…'
         : inspect.data?.laravel ? 'Laravel'
+            : data.runtime === 'android' ? (inspect.data?.android?.label ?? 'Android nativo')
             : data.runtime === 'node' ? `${inspect.data?.node?.label ?? 'Node'} · ${data.node_port || '…'}`
             : data.compose_file ? `${data.compose_file} · ${data.web_service || '…'}:${data.web_port || '…'}`
                 : inspect.data ? 'sem compose' : null;

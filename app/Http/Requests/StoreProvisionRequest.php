@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Domain\Projects\Provisioning\AndroidStack;
 use App\Domain\Projects\Provisioning\ComposeStack;
 use App\Domain\Projects\Provisioning\NodeStack;
 use App\Domain\Projects\Provisioning\TemplateCatalog;
@@ -55,8 +56,9 @@ class StoreProvisionRequest extends FormRequest
             'compose_file' => ['nullable', 'string', 'max:120', 'regex:/^[\w.-]+\.ya?ml$/'],
             'web_service' => ['required_with:compose_file', 'nullable', 'string', 'max:63', 'regex:'.ComposeStack::SERVICE_NAME],
             'web_port' => ['required_with:compose_file', 'nullable', 'integer', 'between:1,65535'],
-            // Como rodar um repo não-Laravel: compose do repo ou Node direto.
-            'runtime' => ['nullable', Rule::in(['compose', 'node'])],
+            // Como rodar um repo não-Laravel: compose do repo, Node direto ou
+            // Android nativo (o provisionador detecta módulo/JDK no clone).
+            'runtime' => ['nullable', Rule::in(['compose', 'node', AndroidStack::KEY])],
             'node_kind' => ['required_if:runtime,node', 'nullable', Rule::in(['node', 'static'])],
             'node_version' => ['nullable', 'integer', 'between:14,30'],
             'node_install' => ['nullable', 'string', 'max:300'],

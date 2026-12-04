@@ -54,6 +54,12 @@ files that stay out of git (listed in `.git/info/exclude`):
   small `vite.config.cockpit.*` wrapper, mounted only inside the
   container, that moves Vite to a free port.
 
+Native Android projects (`AndroidStack`) follow the same rule: the
+override runs a Gradle `build` container and an `emulator` container
+(KVM + ws-scrcpy) whose screen is the preview at `<slug>.localhost`. Images
+live in `docker/android/` and are shared by every Android project. See
+`Provisioning/README.md` and `docs/plano-android-nativo.md`.
+
 `Provisioning/ProjectProvisioner` runs the whole pipeline in a queued
 job and logs every command to the screen. If a step fails, it undoes
 only what that run created.

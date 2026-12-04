@@ -1,0 +1,29 @@
+
+/* --- Cockpit (docker/android/emulator/cockpit.css) --------------------
+ * A barra de botões do preview é a do Cockpit: some a do ws-scrcpy.
+ * A tela preenche a página (iframe do preview) mantendo a proporção,
+ * centralizada — como o emulador do Android Studio. O ws-scrcpy fixa
+ * .video no tamanho do stream em px; aqui ele vira 100% da página. O
+ * toque continua certo: o InteractionHandler desconta as faixas pretas
+ * quando a proporção do elemento difere da do vídeo. */
+.control-buttons-list { display: none !important; }
+body.stream { background-color: #000 !important; }
+.device-view { float: none !important; display: block !important; width: 100%; height: 100%; }
+.device-view .video {
+    float: none !important;
+    position: relative;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+}
+.device-view .video-layer,
+.device-view .touch-layer {
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    object-fit: contain;
+}

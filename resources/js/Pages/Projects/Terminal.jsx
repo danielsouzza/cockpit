@@ -1,5 +1,6 @@
 import Spinner from '@/Components/Spinner';
 import AgentView from '@/Components/AgentView';
+import AndroidPreview from '@/Components/preview/AndroidPreview';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import Dialog from '@/Components/ui/Dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -786,6 +787,10 @@ function usePreviewAgentBridge({ project, wsBase, token, bridge, frames, navWait
     }, [wsBase, token, project.path]);
 }
 
+const PREVIEW_ASIDE_PADDING_LEFT = 16;
+const PREVIEW_ASIDE_PADDING_RIGHT = 24;
+const PREVIEW_ASIDE_PADDING = PREVIEW_ASIDE_PADDING_LEFT + PREVIEW_ASIDE_PADDING_RIGHT;
+
 function PreviewPanel({ project, actions, wsBase, token }) {
     const [sessions, setSessions] = useState(() => loadPreviewSessions(project));
     const [active, setActive] = useState('default');
@@ -1138,6 +1143,13 @@ export default function Terminal({
             setPreviewWidth(Math.round(splitRef.current.getBoundingClientRect().width * 0.7));
         }
     }, [previewHidden]);
+    // Android: largura do conteúdo do preview → largura do painel (+ padding
+    // do <aside>), dentro dos mesmos limites do arraste do divisor.
+    const fitPreviewToDevice = (contentWidth) => {
+        const total = splitRef.current?.getBoundingClientRect().width ?? window.innerWidth;
+        const max = Math.max(280, total - 340 - 7);
+        setPreviewWidth(Math.min(max, Math.max(280, contentWidth + PREVIEW_ASIDE_PADDING)));
+    };
     const agentRunnerHttpUrl = agentRunnerWsUrl.replace(/^ws/, 'http');
 
     useEffect(() => {
@@ -1393,8 +1405,12 @@ export default function Terminal({
                                 <div></div>
                             </div>
 
-                            <aside style={{ width: `${previewWidth ?? 420}px`, flex: 'none', padding: '14px 24px 16px 16px', display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
-                                <PreviewPanel project={project} wsBase={agentRunnerWsUrl} token={hookToken} actions={<DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />} />
+                            <aside style={{ width: `${previewWidth ?? 420}px`, flex: 'none', padding: `14px ${PREVIEW_ASIDE_PADDING_RIGHT}px 16px ${PREVIEW_ASIDE_PADDING_LEFT}px`, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
+                                {project.stack === 'android' ? (
+                                    <AndroidPreview project={project} running={dockerRunning} onFitWidth={fitPreviewToDevice} actions={<DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />} />
+                                ) : (
+                                    <PreviewPanel project={project} wsBase={agentRunnerWsUrl} token={hookToken} actions={<DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />} />
+                                )}
                             </aside>
                         </>
                     )}

@@ -21,7 +21,7 @@ class RepoInspector
     public function __construct(private GitHubClient $github) {}
 
     /**
-     * @return array{laravel: bool, files: array<int, array<string, mixed>>, node: ?array<string, mixed>}
+     * @return array{laravel: bool, android: ?array<string, mixed>, files: array<int, array<string, mixed>>, node: ?array<string, mixed>}
      */
     public function inspect(string $repository, ?string $branch): array
     {
@@ -42,9 +42,7 @@ class RepoInspector
                 }
             }
 
-            $laravel = LaravelStack::detect($dir);
-
-            return ['laravel' => $laravel, 'files' => $files, 'node' => $laravel ? null : NodeStack::detect($dir)];
+            return ['files' => $files, ...StackDetector::detect($dir)];
         } finally {
             File::deleteDirectory($dir);
         }

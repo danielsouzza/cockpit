@@ -19,13 +19,15 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Throwable;
 
 /**
  * O que o orquestrador (MCP `projects`) faz sozinho num projeto, além de
  * mandar instrução: ver a tela do terminal e teclar (destravar menus e
- * telas), reiniciar o terminal, containers, abrir PR e trocar contas.
+ * telas), ver e mudar a sessão (modo, modelo, esforço), reiniciar o
+ * terminal, containers, abrir PR e trocar contas.
  * Mesmo token dos hooks. A regra que fica com o usuário: pedido de
  * permissão/pergunta/plano pendente (Approvals) se responde no modal —
  * com um desses aberto, teclar é recusado.
@@ -65,6 +67,59 @@ class AssistantPowersController extends Controller
         return $response->successful()
             ? response()->json(['ok' => true])
             : response()->json(['message' => $response->json('message', 'O terminal desse projeto está fechado — use reiniciar.')], $response->status() === 404 ? 409 : 502);
+    }
+
+    /** Modo, modelo, esforço, thinking e modo rápido da sessão (só modo chat). */
+    public function settings(Project $project): JsonResponse
+    {
+        $response = rescue(fn () => $this->runner()->get("/sessions/{$this->session($project)->id}/settings"), null, false);
+
+        return match (true) {
+            $response === null => response()->json(['message' => 'agent-runner fora do ar.'], 502),
+            $response->status() === 404 => response()->json(['message' => "O terminal do {$project->name} está fechado: mudar a sessão abre ele."], 409),
+            default => response()->json($response->json(), $response->status()),
+        };
+    }
+
+    /**
+     * Muda o que vier; abre o terminal se estiver fechado. O agent-runner
+     * valida (modos, modelos e esforços que a sessão aceita) e aplica tudo
+     * ou nada.
+     */
+    public function configure(Request $request, Project $project): JsonResponse
+    {
+        $data = Validator::make($request->all(), [
+            'mode' => ['sometimes', 'string'],
+            'model' => ['sometimes', 'string'],
+            'effort' => ['sometimes', 'string'],
+            'thinking' => ['sometimes', 'boolean'],
+            'fast' => ['sometimes', 'boolean'],
+        ])->validate();
+
+        if ($data === []) {
+            return response()->json(['message' => 'Diga o que mudar: mode, model, effort, thinking e/ou fast.'], 422);
+        }
+
+        $session = $this->session($project);
+
+        if ($this->dispatcher->ensureSpawned($session, trustFolder: true) === null) {
+            return response()->json(['message' => "Não consegui abrir o terminal do {$project->name}."], 502);
+        }
+
+        // Sessão recém-aberta: o chat lista modelos e modos depois do init.
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $response = rescue(fn () => $this->runner()->post("/sessions/{$session->id}/settings", $data), null, false);
+
+            if ($response === null || $response->status() !== 404) {
+                break;
+            }
+
+            Sleep::for(500)->milliseconds();
+        }
+
+        return $response === null
+            ? response()->json(['message' => 'agent-runner fora do ar.'], 502)
+            : response()->json($response->json(), $response->status() === 404 ? 409 : $response->status());
     }
 
     public function restart(Project $project): JsonResponse

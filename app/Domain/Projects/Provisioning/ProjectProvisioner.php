@@ -3,6 +3,7 @@
 namespace App\Domain\Projects\Provisioning;
 
 use App\Domain\Integrations\Services\GitHubClient;
+use App\Domain\Projects\Android\AndroidDevice;
 use App\Domain\Projects\Services\PortAllocator;
 use App\Domain\Projects\Services\ProjectOnboardingService;
 use App\Domain\Projects\Setup\SetupSession;
@@ -41,6 +42,8 @@ class ProjectProvisioner
         private ComposeStack $compose,
         private NodeStack $node,
         private SetupSession $setup,
+        private AndroidStack $android,
+        private AndroidDevice $device,
     ) {}
 
     public function provision(ProjectProvision $provision): void
@@ -51,6 +54,7 @@ class ProjectProvisioner
         $dbs = []; // [ServiceDatabase, criado agora?] — principal + conexões extras
         $linked = [];
         $hasContainers = false;
+        $android = null; // preset do AndroidStack, quando o repo é Android nativo
 
         $provision->update(['status' => 'running', 'error' => null]);
 
@@ -149,6 +153,16 @@ class ProjectProvisioner
 
                     $run->step('Conferindo pelo Traefik');
                     $this->laravel->healthCheck($run, $provision->slug);
+                } elseif ($provision->option('android')) {
+                    // Android nativo: build (Gradle); o emulador é criado depois, no preview.
+                    $android = AndroidStack::detect($path)
+                        ?? throw new RuntimeException('O repositório não parece Android nativo (settings.gradle + módulo com com.android.application).');
+
+                    $run->step('Android (imagens + compose local)');
+                    $this->android->setup($run, $this->compose, $path, $provision->slug, $android);
+
+                    $hasContainers = true;
+                    $this->compose->up($run, $path);
                 } elseif ($compose = $provision->option('compose')) {
                     // Qualquer outra stack com compose: o que o formulário
                     // escolheu (arquivo, entrada, variáveis) vira override local.
@@ -198,6 +212,11 @@ class ProjectProvisioner
             // Clone: o projeto fica com a conta do GitHub que enxerga o repo.
             $this->pinGitHubAccount($project, $cloneAccount ?? null);
 
+            if ($android !== null) {
+                $project->update(['stack' => AndroidStack::KEY]);
+                $this->warmUpAndroid($run, $project);
+            }
+
             if ($provision->source === 'template' && $provision->option('github.create')) {
                 $run->step('Repositório no GitHub');
                 $this->publishToGitHub($run, $path, $provision, $project);
@@ -220,6 +239,20 @@ class ProjectProvisioner
             $run->flush();
             $provision->update(['status' => 'failed', 'error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * 1º build com o emulador de pé: aquece o cache do Gradle e já deixa o
+     * app aberto no preview. Falha aqui só avisa — o projeto está
+     * configurado e o Claude corrige o build.
+     */
+    private function warmUpAndroid(ProvisionRun $run, Project $project): void
+    {
+        // Emulador só nasce quando a pessoa define a tela no preview: aqui
+        // adianta o 1º build (dependências do Gradle).
+        $run->step('Primeiro build (baixa as dependências do Gradle — demora)');
+        $result = $this->device->build($project);
+        $run->info(($result['ok'] ? 'Build ok. Defina a tela do emulador no preview.' : "⚠ Build falhou:\n").($result['ok'] ? '' : $result['output']));
     }
 
     /**

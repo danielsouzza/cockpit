@@ -25,6 +25,12 @@ class ProjectSetupController extends Controller
         return $this->respond($request, fn ($project) => $this->tools->status($project));
     }
 
+    /** Leve: o MCP pergunta na inicialização pra escolher preview_* ou android_*. */
+    public function stack(Request $request): JsonResponse
+    {
+        return $this->respond($request, fn ($project) => ['stack' => $project->stack]);
+    }
+
     public function node(Request $request): JsonResponse
     {
         $data = $request->validate([

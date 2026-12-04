@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domain\Projects\Provisioning\AndroidStack;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -25,6 +26,8 @@ class Project extends Model
         'name',
         'slug',
         'kind',
+        'stack',
+        'android_device',
         'path',
         'branch',
         'is_worktree',
@@ -35,6 +38,7 @@ class Project extends Model
 
     protected $casts = [
         'is_worktree' => 'boolean',
+        'android_device' => 'array',
     ];
 
     /**
@@ -50,6 +54,12 @@ class Project extends Model
     public function isAssistant(): bool
     {
         return $this->kind === self::KIND_ASSISTANT;
+    }
+
+    /** Preview é a tela de um emulador; Claude usa android_* em vez de preview_*. */
+    public function isAndroid(): bool
+    {
+        return $this->stack === AndroidStack::KEY;
     }
 
     /**

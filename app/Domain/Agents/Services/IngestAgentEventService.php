@@ -5,11 +5,13 @@ namespace App\Domain\Agents\Services;
 use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Agents\Approvals;
 use App\Domain\Assistant\AssistantTasks;
+use App\Domain\Assistant\AssistantWorkspace;
 use App\Events\AgentSessionUpdated;
 use App\Events\AssistantReplied;
 use App\Jobs\AdvanceAssistantTask;
 use App\Jobs\ExecuteApprovedPlan;
 use App\Jobs\NotifyAssistant;
+use App\Jobs\ReloadAssistantMcp;
 use App\Models\AgentSession;
 use App\Models\Approval;
 use App\Models\AssistantTask;
@@ -78,6 +80,11 @@ class IngestAgentEventService
 
         if ($project->isAssistant() && filled($event->lastMessage)) {
             AssistantReplied::dispatch($event->lastMessage, $agentSession->summary);
+        }
+
+        // Ele mexeu nos próprios MCPs neste turno: reinicia pra carregar.
+        if ($project->isAssistant() && $agentSession->status === AgentSession::STATUS_AWAITING_REVIEW && Cache::pull(AssistantWorkspace::RELOAD_KEY)) {
+            ReloadAssistantMcp::dispatch();
         }
 
         $this->reportToAssistant($agentSession, $previousStatus, $event->lastMessage);

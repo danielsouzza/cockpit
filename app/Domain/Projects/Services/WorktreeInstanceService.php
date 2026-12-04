@@ -36,6 +36,12 @@ class WorktreeInstanceService
             throw new RuntimeException('Instâncias não podem ter sub-instâncias — crie a partir do projeto principal.');
         }
 
+        // Cada instância precisaria de emulador próprio (mesmo applicationId
+        // no mesmo aparelho brigaria) — ver docs/plano-android-nativo.md, R9.
+        if ($project->isAndroid()) {
+            throw new RuntimeException('Instância de projeto Android ainda não é suportada: o emulador é um só por projeto.');
+        }
+
         if ($existing && $base === null) {
             throw new RuntimeException('Escolha a branch existente.');
         }

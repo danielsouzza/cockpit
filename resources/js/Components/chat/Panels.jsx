@@ -1,7 +1,7 @@
 import MarkdownView from '@/Components/MarkdownView';
 import { xsrfHeader } from '@/lib/http';
 import { router } from '@inertiajs/react';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { IconBack, IconClose, IconCopy } from './icons';
 
 /** Painel sobre o chat (menu / → Customize, Context, Settings). */
@@ -39,24 +39,73 @@ function useRpc(rpc, op, args) {
 
 const Loading = ({ error }) => <div className="cc-panel-empty">{error ?? 'Carregando…'}</div>;
 
+const LOGIN_KEY = 'cockpit.mcp-login';
+
 export function McpPanel({ rpc, onClose }) {
     const { data, setData, error } = useRpc(rpc, 'mcp_status');
     const [busy, setBusy] = useState(null);
+    // Login em andamento: { name, url } — url é o endereço de retorno colado.
+    // Guardado na aba: fechar e reabrir o painel não perde o campo.
+    const [login, setLoginState] = useState(() => JSON.parse(sessionStorage.getItem(LOGIN_KEY) ?? 'null'));
+    const [loginError, setLoginError] = useState(null);
+    const setLogin = (v) => {
+        setLoginState(v);
+        if (v) sessionStorage.setItem(LOGIN_KEY, JSON.stringify(v));
+        else sessionStorage.removeItem(LOGIN_KEY);
+    };
     const act = (op, args) => {
         setBusy(args.name);
         rpc(op, args).then(setData).catch(() => {}).finally(() => setBusy(null));
+    };
+    const authenticate = (name) => {
+        setBusy(name);
+        setLoginError(null);
+        // Aba aberta já no clique: depois do await o navegador bloqueia o popup.
+        const tab = window.open('', '_blank');
+        rpc('mcp_authenticate', { name })
+            .then((r) => {
+                if (!r?.authUrl) {
+                    tab?.close();
+                    return rpc('mcp_status').then(setData);
+                }
+                if (tab) tab.location.href = r.authUrl;
+                else window.open(r.authUrl, '_blank');
+                setLogin({ name, url: '' });
+            })
+            .catch((e) => {
+                tab?.close();
+                setLoginError(e.message);
+            })
+            .finally(() => setBusy(null));
+    };
+    const finishLogin = (e) => {
+        e.preventDefault();
+        setBusy(login.name);
+        setLoginError(null);
+        rpc('mcp_oauth_callback', { name: login.name, url: login.url.trim() })
+            .then((d) => {
+                setData(d);
+                setLogin(null);
+            })
+            .catch((err) => setLoginError(err.message))
+            .finally(() => setBusy(null));
     };
     return (
         <Panel title="Servidores MCP" onClose={onClose}>
             {!data ? <Loading error={error} /> : data.length === 0 ? <div className="cc-panel-empty">Nenhum servidor</div> : (
                 <div className="cc-list">
+                    {loginError && <div className="cc-panel-empty">{loginError}</div>}
                     {data.map((s) => (
-                        <div key={s.name} className="cc-row">
+                        <Fragment key={s.name}>
+                        <div className="cc-row">
                             <span className="cc-status" data-status={s.status} title={s.status} />
                             <span className="cc-row-main">
                                 <span>{s.name}</span>
                                 <span className="cc-row-sub">{s.status}{s.tools ? ` · ${s.tools.length} tools` : ''}{s.scope ? ` · ${s.scope}` : ''}</span>
                             </span>
+                            {s.status === 'needs-auth' && (
+                                <button type="button" className="btn btn-primary btn-xs" disabled={busy === s.name} onClick={() => authenticate(s.name)}>Autenticar</button>
+                            )}
                             {s.status !== 'disabled' && (
                                 <button type="button" className="btn btn-secondary btn-xs" disabled={busy === s.name} onClick={() => act('mcp_reconnect', { name: s.name })}>Reconectar</button>
                             )}
@@ -64,6 +113,14 @@ export function McpPanel({ rpc, onClose }) {
                                 {s.status === 'disabled' ? 'Ativar' : 'Desativar'}
                             </button>
                         </div>
+                        {login?.name === s.name && (
+                            <form className="cc-form-row" onSubmit={finishLogin}>
+                                <input className="cc-field" autoFocus value={login.url} onChange={(e) => setLogin({ ...login, url: e.target.value })} placeholder="Cole o endereço localhost:…/callback?code=…" />
+                                <button type="submit" className="btn btn-primary btn-xs" disabled={!login.url.trim() || busy === login.name}>Concluir</button>
+                                <button type="button" className="cc-icon-btn" title="Cancelar" onClick={() => setLogin(null)}><IconClose size={14} /></button>
+                            </form>
+                        )}
+                        </Fragment>
                     ))}
                 </div>
             )}

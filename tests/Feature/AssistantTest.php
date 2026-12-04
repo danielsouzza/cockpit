@@ -54,6 +54,36 @@ describe('workspace', function () {
             ->and(array_keys($settings['hooks']))->toContain('Stop', 'UserPromptSubmit');
     });
 
+    it('mantém servidores MCP que você adicionou no .mcp.json', function () {
+        File::ensureDirectoryExists($this->dir);
+        file_put_contents($this->dir.'/.mcp.json', json_encode(['mcpServers' => [
+            'clickup' => ['type' => 'http', 'url' => 'https://mcp.clickup.com/mcp'],
+            'projects' => ['command' => 'velho'],
+        ]]));
+
+        app(AssistantWorkspace::class)->ensure();
+
+        $mcp = json_decode(file_get_contents($this->dir.'/.mcp.json'), true)['mcpServers'];
+
+        expect($mcp['clickup'])->toBe(['type' => 'http', 'url' => 'https://mcp.clickup.com/mcp'])
+            ->and($mcp['projects']['args'])->toBe(['/app/src/mcp/projects.mjs']);
+    });
+
+    it('mantém ferramentas que você liberou, sem soltar os bloqueios', function () {
+        File::ensureDirectoryExists($this->dir.'/.claude');
+        file_put_contents($this->dir.'/.claude/settings.json', json_encode(['permissions' => [
+            'allow' => ['mcp__clickup'],
+            'deny' => [],
+        ]]));
+
+        app(AssistantWorkspace::class)->ensure();
+
+        $permissions = json_decode(file_get_contents($this->dir.'/.claude/settings.json'), true)['permissions'];
+
+        expect($permissions['allow'])->toBe(['mcp__projects', 'mcp__clickup'])
+            ->and($permissions['deny'])->toBe(AssistantWorkspace::DENIED_TOOLS);
+    });
+
     it('é idempotente e não apaga a persona editada', function () {
         app(AssistantWorkspace::class)->ensure();
         file_put_contents($this->dir.'/CLAUDE.md', 'minha persona');
