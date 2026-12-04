@@ -10,6 +10,7 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -22,6 +23,12 @@ use Throwable;
 class AgentSessionUpdated implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
+
+    /** Arquivos alterados que vão no evento (a tela mostra os primeiros). */
+    public const FILES = 200;
+
+    /** Caracteres de narração/raciocínio de um passo do assistente. */
+    public const STEP_TEXT = 4000;
 
     /**
      * $lastMessage: the turn's final message, only when this event comes
@@ -102,7 +109,9 @@ class AgentSessionUpdated implements ShouldBroadcastNow
                 'status' => $this->agentSession->status,
                 'summary' => $this->agentSession->summary,
                 'activity' => $this->agentSession->activity,
-                'files_changed' => $this->agentSession->files_changed,
+                // A tela mostra os primeiros; a contagem é a de verdade.
+                'files_changed' => array_slice($this->agentSession->files_changed ?? [], 0, self::FILES),
+                'files_count' => count($this->agentSession->files_changed ?? []),
                 'started_at' => $this->agentSession->started_at,
                 'finished_at' => $this->agentSession->finished_at,
             ],
@@ -118,8 +127,14 @@ class AgentSessionUpdated implements ShouldBroadcastNow
         return [
             'tool' => $step['tool'],
             ...app(AssistantSteps::class)->describe($step['tool'], (array) ($step['input'] ?? [])),
-            'narration' => $step['narration'] ?? null,
-            'thinking' => $step['thinking'] ?? null,
+            'narration' => self::cut($step['narration'] ?? null),
+            'thinking' => self::cut($step['thinking'] ?? null),
         ];
+    }
+
+    /** Narração e raciocínio do passo são o "ver mais" do dock: o começo basta. */
+    private static function cut(?string $text): ?string
+    {
+        return $text === null ? null : Str::limit($text, self::STEP_TEXT, '…');
     }
 }

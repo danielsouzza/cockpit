@@ -14,6 +14,12 @@ test("assistente: janela, % e compactação no sono", () => {
     });
 });
 
+test("assistente: ferramentas carregadas na abertura (sem ToolSearch)", () => {
+    assert.equal(contextEnv({ tool_search: false }).ENABLE_TOOL_SEARCH, "false");
+    assert.equal("ENABLE_TOOL_SEARCH" in contextEnv({ tool_search: true }), false);
+    assert.equal("ENABLE_TOOL_SEARCH" in contextEnv({ window: 200000 }), false);
+});
+
 test("projeto: sem % (o padrão do Claude Code)", () => {
     assert.deepEqual(contextEnv({ window: 200000, pct: null, sleep: true, min_tokens: 60000 }), {
         CLAUDE_CODE_AUTO_COMPACT_WINDOW: "200000",
