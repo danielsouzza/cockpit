@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\Agents\Approvals;
 use App\Domain\Agents\Services\SessionLiveness;
+use App\Domain\Assistant\AssistantCrons;
 use App\Http\Controllers\Controller;
 use App\Models\AgentSession;
 use Illuminate\Http\JsonResponse;
@@ -16,6 +17,10 @@ class AgentSessionExitController extends Controller
         $liveness->markExited($agentSession);
         // Ninguém mais espera os pedidos dessa sessão: some do modal.
         $approvals->cancelForSession($agentSession);
+        // O processo do assistente acabou: os crons dele acabaram junto.
+        if ($agentSession->loadMissing('project')->project?->isAssistant()) {
+            AssistantCrons::clear();
+        }
 
         return response()->json(['id' => $agentSession->id, 'status' => $agentSession->status]);
     }

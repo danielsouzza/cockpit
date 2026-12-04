@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Assistant\VoiceSettings;
+use App\Jobs\FlushAssistantNotices;
 use App\Models\AssistantTask;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -82,6 +84,35 @@ class VoiceAssistantController extends Controller
      * Tarefas que o assistente mandou e ainda não voltaram, com o que o
      * projeto está fazendo agora — a faixa "Em andamento" do dock.
      */
+    /**
+     * Parar um agendamento do assistente: o cron vive no processo dele, então
+     * quem apaga é ele (CronDelete). O dock mostra "parando" até o hook
+     * relatar que apagou.
+     */
+    public function stopCron(string $id): JsonResponse
+    {
+        $cron = AssistantCrons::stopping($id);
+        abort_unless($cron !== null, 404);
+
+        FlushAssistantNotices::add("[Cockpit] O usuário pediu pra parar o agendamento {$id} (".($cron['human'] ?? $cron['cron'])."): apague com CronDelete {$id} e confirme em uma frase.");
+
+        return response()->json(['crons' => self::crons()]);
+    }
+
+    /** @return array<int, array<string, mixed>> agendados do assistente, pro dock */
+    private static function crons(): array
+    {
+        return array_map(fn (array $c) => [
+            'id' => $c['id'],
+            'human' => $c['human'] ?? $c['cron'],
+            'prompt' => mb_substr($c['prompt'], 0, 300),
+            'recurring' => $c['recurring'],
+            'fired' => $c['fired'],
+            'last_fired_at' => $c['last_fired_at'],
+            'stopping' => $c['stopping'],
+        ], AssistantCrons::active());
+    }
+
     public function tasks(): JsonResponse
     {
         $tasks = AssistantTask::query()
@@ -90,7 +121,7 @@ class VoiceAssistantController extends Controller
             ->oldest('id')
             ->get();
 
-        return response()->json(['tasks' => $tasks->map(function (AssistantTask $task) {
+        return response()->json(['crons' => self::crons(), 'tasks' => $tasks->map(function (AssistantTask $task) {
             $session = $task->project?->agentSessions->first();
 
             return [

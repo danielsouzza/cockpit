@@ -190,7 +190,7 @@ export default function AssistantDock() {
     mutedRef.current = muted;
 
     const { turns, onEvent, addPending, failPending } = useConversation();
-    const { tasks, refresh: refreshTasks, onProjectEvent } = useAssistantTasks(enabled);
+    const { tasks, crons, refresh: refreshTasks, onProjectEvent, stopCron } = useAssistantTasks(enabled);
     const speech = useSpeech();
 
     let live = null;
@@ -565,7 +565,7 @@ export default function AssistantDock() {
                         <span className="assistant-dot" data-phase={dotPhase} />
                         <strong>{name}</strong>
                         <span className="assistant-phase">{phaseText}</span>
-                        <TasksMenu tasks={tasks} now={now} />
+                        <TasksMenu tasks={tasks} crons={crons} onStopCron={stopCron} now={now} />
                         <span className="assistant-spacer" />
                         <TelegramControl />
                         <WhatsAppControl />

@@ -5,7 +5,7 @@
 // Toda aba recebe os mesmos eventos e monta o mesmo estado; o que vai pro
 // localStorage são só os turnos terminados (por `doneKey`), pra sobreviver
 // a reload e aparecer nas outras abas sem duplicar.
-import { getJson } from '@/lib/http';
+import { getJson, xsrfHeader } from '@/lib/http';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const HISTORY_KEY = 'cockpit:assistant:history';
@@ -179,6 +179,8 @@ export function useConversation() {
 /** Tarefas que o assistente mandou pros projetos e ainda não voltaram. */
 export function useAssistantTasks(enabled) {
     const [tasks, setTasks] = useState([]);
+    // Agendamentos (crons) que o assistente criou: o dock mostra, com Parar.
+    const [crons, setCrons] = useState([]);
     const tasksRef = useRef(tasks);
     tasksRef.current = tasks;
     const timer = useRef(null);
@@ -189,6 +191,7 @@ export function useAssistantTasks(enabled) {
             try {
                 const data = await getJson(route('assistant.tasks'));
                 setTasks(Array.isArray(data?.tasks) ? data.tasks : []);
+                setCrons(Array.isArray(data?.crons) ? data.crons : []);
             } catch {
                 // sem rede: fica a última lista
             }
@@ -211,7 +214,17 @@ export function useAssistantTasks(enabled) {
         [refresh],
     );
 
-    return { tasks, refresh, onProjectEvent };
+    /** Pede ao assistente pra apagar o agendamento (o cron vive no processo dele). */
+    const stopCron = useCallback(async (id) => {
+        try {
+            const data = await getJson(route('assistant.crons.stop', id), { method: 'POST', headers: xsrfHeader() });
+            setCrons(Array.isArray(data?.crons) ? data.crons : []);
+        } catch {
+            refresh();
+        }
+    }, [refresh]);
+
+    return { tasks, crons, refresh, onProjectEvent, stopCron };
 }
 
 /** Relógio que só anda enquanto `active`. */

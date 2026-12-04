@@ -2,6 +2,7 @@
 
 namespace App\Domain\Agents\Services;
 
+use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Projects\Services\ProjectOnboardingService;
 use App\Events\AgentSessionUpdated;
 use App\Models\AgentSession;
@@ -111,6 +112,11 @@ class DispatchSessionService
         }
 
         AgentSessionUpdated::broadcastFor($agentSession->fresh('project'));
+
+        // Processo novo do assistente: os crons do anterior morreram com ele.
+        if ($status === 'spawned' && $agentSession->project->isAssistant()) {
+            AssistantCrons::clear();
+        }
 
         return $status;
     }

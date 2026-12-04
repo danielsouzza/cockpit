@@ -87,6 +87,7 @@ Route::post('/assistant/message', [VoiceAssistantController::class, 'message'])-
 Route::post('/assistant/speech', [VoiceAssistantController::class, 'speech'])->name('assistant.speech');
 Route::post('/assistant/interrupt', [VoiceAssistantController::class, 'interrupt'])->name('assistant.interrupt');
 Route::get('/assistant/tasks', [VoiceAssistantController::class, 'tasks'])->name('assistant.tasks');
+Route::post('/assistant/crons/{id}/stop', [VoiceAssistantController::class, 'stopCron'])->name('assistant.crons.stop');
 Route::get('/assistant/whatsapp', [AssistantWhatsAppController::class, 'status'])->name('assistant.whatsapp');
 Route::post('/assistant/whatsapp/connect', [AssistantWhatsAppController::class, 'connect'])->name('assistant.whatsapp.connect');
 Route::post('/assistant/whatsapp/logout', [AssistantWhatsAppController::class, 'logout'])->name('assistant.whatsapp.logout');

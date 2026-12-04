@@ -83,7 +83,8 @@ const server = new McpServer(
     { name: "projects", version: "1.0.0" },
     {
         instructions:
-            "Antes de cada chamada de ferramenta, escreva uma frase curta (até 12 palavras) dizendo o que vai fazer e por quê, ex.: \"Vou ver se o terminal do TechRios travou.\" Essa frase aparece no painel do Cockpit enquanto você trabalha e não é falada. A resposta final continua curta, pra ser falada.",
+            "Antes de cada chamada de ferramenta, escreva uma frase curta (até 12 palavras) dizendo o que vai fazer e por quê, ex.: \"Vou ver se o terminal do TechRios travou.\" Essa frase aparece no painel do Cockpit enquanto você trabalha e não é falada. A resposta final continua curta, pra ser falada. " +
+            "Agendamentos (CronCreate): só quando o usuário pedir algo com hora ou repetição (lembrete, rotina); diga quando acaba (uma vez só, ou até quando) e apague com CronDelete assim que não fizer mais sentido. Nunca agende pra conferir se uma tarefa terminou: o aviso do Cockpit chega sozinho. O Cockpit mostra seus agendados pro usuário e recusa repetição de menos de 10 min.",
     },
 );
 
