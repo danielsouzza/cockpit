@@ -37,7 +37,10 @@ import {
     chatRpc,
     chatKeys,
     chatScreen,
+    chatMode,
+    setChatMode,
     stopChatAndWait,
+    stopChatKeepingClients,
 } from "./chatRegistry.mjs";
 import { sessionUi, setSessionUi, defaultUi, setDefaultUi } from "./sessionUi.mjs";
 
@@ -67,6 +70,19 @@ function reportLimit(agentSessionId, message) {
         body: JSON.stringify({ message }),
         signal: AbortSignal.timeout(5000),
     }).catch((err) => console.warn(`[limit ${agentSessionId}] could not notify Cockpit:`, err.message));
+}
+
+/** Modo da sessão em chat mudou (menu, shift-tab, o próprio CLI): o Cockpit guarda pra reabrir nele. */
+function reportMode(agentSessionId, mode) {
+    if (!/^\d+$/.test(agentSessionId)) return;
+
+    const url = new URL(`/api/agent-sessions/${agentSessionId}/mode`, COCKPIT_URL);
+    fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ mode }),
+        signal: AbortSignal.timeout(3000),
+    }).catch((err) => console.warn(`[mode ${agentSessionId}] could not notify Cockpit:`, err.message));
 }
 
 const app = express();
@@ -238,7 +254,11 @@ app.post("/sessions/:id/spawn", async (req, res) => {
         // Troca de conta: encerra só este `claude` e sobe de novo (--resume).
         // Processo vivo da OUTRA interface também sai (troca terminal ↔ chat).
         if (restart || ui === "chat") await stopSessionAndWait(req.params.id);
-        if (restart || ui === "terminal") await stopChatAndWait(req.params.id);
+        // Reabrir o chat (plano/auto, troca de conta): a tela do projeto
+        // continua conectada, sem passar por "encerrado".
+        let clients;
+        if (restart && ui === "chat") clients = await stopChatKeepingClients(req.params.id);
+        else if (restart || ui === "terminal") await stopChatAndWait(req.params.id);
 
         const result = (ui === "chat" ? spawnChat : spawnSession)({
             agentSessionId: req.params.id,
@@ -253,6 +273,8 @@ app.post("/sessions/:id/spawn", async (req, res) => {
             context: context || undefined,
             onLimit: reportLimit,
             onExit: reportExit,
+            onMode: reportMode,
+            clients,
         });
 
         res.json({ status: result.status, transcript_path: result.transcriptPath ?? null, ui });
@@ -299,7 +321,18 @@ app.post("/sessions/:id/prompt", (req, res) => {
 // Assistente: ler a tela de um terminal e mandar teclas (menu, Esc, Enter).
 app.get("/sessions/:id/screen", (req, res) => {
     const screen = getChat(req.params.id) ? chatScreen(req.params.id) : sessionScreen(req.params.id);
-    res.json({ live: screen !== null, screen: screen ?? "" });
+    res.json({ live: screen !== null, screen: screen ?? "", mode: chatMode(req.params.id) });
+});
+
+// Modo da sessão (ferramenta `modo` do assistente). Só no chat: no
+// terminal o Cockpit reabre o `claude` naquele modo.
+app.post("/sessions/:id/mode", async (req, res) => {
+    if (!getChat(req.params.id)) return res.status(409).json({ message: "Sessão em terminal (ou fechada): reabra no modo." });
+    try {
+        res.json({ ok: true, mode: await setChatMode(req.params.id, req.body?.mode) });
+    } catch (err) {
+        res.status(err.status ?? 502).json({ message: err.message });
+    }
 });
 
 app.post("/sessions/:id/keys", async (req, res) => {

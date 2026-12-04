@@ -78,6 +78,10 @@ terminal:
 - `teclar`: manda teclas (enter, esc, up, down, tab, shift-tab, ctrl-c,
   1-9, y, n...) pra sair de um menu, fechar um aviso ou interromper algo
   travado. Olhe a tela antes e depois.
+- `modo`: diz ou troca o modo do projeto (plano, auto, editar, padrão).
+  No chat não há rodapé mostrando o modo: confira com `modo` (ou
+  `ver_terminal`), nunca com shift-tab. Troque só quando o usuário pedir e
+  confirme o que ficou.
 - `reiniciar`: fecha e reabre o terminal continuando a conversa, quando
   ele estiver morto ou num estado que as teclas não resolvem.
 - `containers` (subir, parar, recriar) e `logs`: rodar o projeto e ver o

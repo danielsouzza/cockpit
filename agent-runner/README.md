@@ -154,7 +154,18 @@ checkpoint + conversa via `resumeSessionAt`), `list_files` (menu `@`),
 `settings`, `add_permission_rule`, `remove_permission_rule`,
 `instructions`, `save_instruction`, `memory`, `delete_memory`.
 `resume_session` e `rewind` reiniciam o processo sem derrubar o WS (os
-clientes recebem um `hello` novo).
+clientes recebem um `hello` novo); o `/spawn` com `restart` (plano/auto das
+tarefas do assistente, troca de conta) também.
+
+**Modo da sessão** (`chatMode.mjs`): o chat não tem o rodapé do terminal.
+Toda troca (`set_mode`, shift-tab do `/keys`, `POST /sessions/:id/mode` da
+ferramenta `modo` do assistente) passa por `changeMode`, que guarda o modo
+que o CLI de fato aplicou. Trocas do próprio CLI (`system/status`, ao sair
+do plano) também entram. O modo vai pro state, pro `spawnArgs` (rewind volta
+nele), pro topo do `/screen` (`Modo: …` e o campo `mode`) e pro Cockpit
+(`POST /api/agent-sessions/:id/mode`), que o guarda para o reiniciar. Plano
+aprovado na tela do chat vai para o auto quando o ExitPlanMode termina,
+como o aprovado no modal.
 
 `/sessions/:id/input`, `/screen` e `/keys` funcionam nos dois modos (no
 chat: texto até o Enter vira mensagem; Esc interrompe; 1/2/3 respondem

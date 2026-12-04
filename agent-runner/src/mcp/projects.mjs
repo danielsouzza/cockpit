@@ -19,6 +19,7 @@ import { CHANNELS, switchChannel } from "./channelSwitch.mjs";
 import { keepAwake } from "./keepAwake.mjs";
 import { findContacts, sendWhatsApp } from "./whatsappContacts.mjs";
 import { answerApproval, describeApprovals } from "./approvals.mjs";
+import { MODE_NAMES, sessionMode } from "./sessionMode.mjs";
 
 const token = loadToken();
 // Same env agent-runner already has (http://app/api/agent-events): only
@@ -202,7 +203,7 @@ const KEY_NAMES = ["enter", "esc", "up", "down", "left", "right", "tab", "shift-
 projectTool(
     "ver_terminal",
     "Ver o terminal de um projeto",
-    "O que está na tela do terminal do Claude daquele projeto agora (texto), o status e os pedidos esperando o usuário (permissão/pergunta/plano). Use quando um projeto não responde ou pra ver se travou num menu.",
+    "O que está na tela do Claude daquele projeto agora (texto; no chat, a conversa com o modo no topo), o status, o modo (mode: default, acceptEdits, plan, auto) e os pedidos esperando o usuário (permissão/pergunta/plano). Use quando um projeto não responde ou pra ver se travou num menu.",
     {},
     (p) => api(`projects/${p.id}/screen`),
 );
@@ -210,9 +211,20 @@ projectTool(
 projectTool(
     "teclar",
     "Teclar no terminal de um projeto",
-    `Manda teclas pro terminal daquele projeto, em ordem — pra sair de um menu, fechar um aviso, interromper (esc, ctrl-c). Teclas: ${KEY_NAMES.join(", ")}. Recusado se houver pedido esperando o usuário: esse ele responde no Cockpit, não você. Veja a tela antes e depois.`,
+    `Manda teclas pro terminal daquele projeto, em ordem — pra sair de um menu, fechar um aviso, interromper (esc, ctrl-c). Teclas: ${KEY_NAMES.join(", ")}. Recusado se houver pedido esperando o usuário: esse ele responde no Cockpit, não você. Pra trocar o modo (plano, auto) use a ferramenta modo, não shift-tab. Veja a tela antes e depois.`,
     { keys: z.array(z.enum(KEY_NAMES)).min(1).max(30).describe("ex.: [\"down\", \"enter\"]") },
     async (p, { keys }) => (await api(`projects/${p.id}/keys`, { method: "POST", body: JSON.stringify({ keys }) }), `Teclas enviadas para ${p.name}: ${keys.join(" ")}.`),
+);
+
+projectTool(
+    "modo",
+    "Modo de um projeto (plano, auto)",
+    "Diz (sem `modo`) ou troca o modo do Claude daquele projeto: plano (só planeja e apresenta o plano), auto (executa decidindo as permissões sozinho), editar (edita arquivos sem perguntar), padrao (pergunta antes de editar). Troque só quando o usuário pedir ('coloca o front em modo plano', 'volta pro automático') e confirme o que ficou. Pra mandar uma tarefa nova planejada, use send_instruction com modo=plano. Recusado com pedido esperando o usuário. Num terminal (não chat) trocar reabre ele: no meio de uma resposta, só com forcar.",
+    {
+        modo: z.enum(Object.keys(MODE_NAMES)).optional().describe("plano, auto, editar ou padrao; vazio = só dizer o atual"),
+        forcar: z.boolean().optional().describe("terminal no meio de uma resposta: reabrir mesmo assim"),
+    },
+    (p, { modo, forcar }) => sessionMode(api, p, { modo, forcar }),
 );
 
 projectTool(

@@ -13,6 +13,7 @@ import { listSessions, query } from "@anthropic-ai/claude-agent-sdk";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { limitOnce } from "./contextBudget.mjs";
+import { changeMode, handOverClients, modeLine, nextMode, planApprovedToAuto, recordMode } from "./chatMode.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -184,10 +185,13 @@ async function pump(entry, { onExit, onLimit }) {
                 patchState(entry, {
                     sessionId: msg.session_id,
                     model: msg.model,
-                    permissionMode: msg.permissionMode ?? entry.state.permissionMode,
                     outputStyle: msg.output_style ?? entry.state.outputStyle,
                 });
+                recordMode(entry, msg.permissionMode, patchState);
             }
+
+            // O CLI trocou de modo sozinho (saiu do plano, EnterPlanMode).
+            if (msg.type === "system" && msg.subtype === "status") recordMode(entry, msg.permissionMode, patchState);
 
             if (msg.type === "result") {
                 patchState(entry, {
@@ -203,6 +207,8 @@ async function pump(entry, { onExit, onLimit }) {
 
             if (msg.type !== "stream_event") remember(entry, msg);
             broadcast(entry, { type: "sdk", msg });
+
+            planApprovedToAuto(entry, msg, patchState).catch((err) => console.warn(`[chat ${key}] plano aprovado, mas o modo auto não entrou:`, err.message));
         }
     } catch (err) {
         if (!entry.abortController.signal.aborted) {
@@ -298,6 +304,8 @@ export function answerPermission(agentSessionId, { id, behavior, always, updated
     if (!pending) return false;
 
     entry.pending.delete(id);
+    // Plano aprovado aqui (não no modal): quando o ExitPlanMode termina, vai pro auto (chatMode.mjs).
+    if (behavior === "allow" && pending.request.toolName === "ExitPlanMode") entry.planToAuto = pending.request.toolUseID;
     pending.resolve(
         behavior === "allow"
             ? { behavior: "allow", updatedInput: updatedInput ?? pending.input, updatedPermissions: always ? pending.suggestions : undefined }
@@ -383,12 +391,7 @@ export async function chatKeys(agentSessionId, keys) {
         else if ((k === "y" || k === "1") && pending) answerPermission(agentSessionId, { id: pending.request.id, behavior: "allow" });
         else if (k === "2" && pending) answerPermission(agentSessionId, { id: pending.request.id, behavior: "allow", always: true });
         else if ((k === "n" || k === "3") && pending) answerPermission(agentSessionId, { id: pending.request.id, behavior: "deny" });
-        else if (k === "shift-tab") {
-            const order = ["default", "acceptEdits", "plan", "auto"];
-            const next = order[(order.indexOf(entry.state.permissionMode) + 1) % order.length];
-            await entry.query.setPermissionMode(next);
-            patchState(entry, { permissionMode: next });
-        }
+        else if (k === "shift-tab") await changeMode(entry, nextMode(entry.state.permissionMode), patchState);
     }
     return true;
 }
@@ -416,7 +419,8 @@ export function chatScreen(agentSessionId, maxChars = 4000) {
         lines.push(`\nPermissão pendente: ${request.toolName} ${JSON.stringify(request.input).slice(0, 300)}\n1. Sim  2. Sim, sempre  3. Não`);
     }
     if (entry.state.busy) lines.push("\n(trabalhando…)");
-    return lines.join("\n").slice(-maxChars);
+    // O modo vai no topo, fora do corte: é o que o rodapé do terminal mostrava.
+    return `${modeLine(entry.state.permissionMode)}\n\n${lines.join("\n").slice(-maxChars)}`;
 }
 
 export function attachChatClient(agentSessionId, ws) {
@@ -468,10 +472,31 @@ export function stopChatAndWait(agentSessionId, timeoutMs = 8000) {
  * até um ponto — Rewind) sem o navegador perder a conexão.
  */
 async function restartChat(entry, { resumeSessionId, resumeSessionAt }) {
-    entry.restarting = true;
-    const clients = entry.clients;
-    await stopChatAndWait(entry.key);
+    const clients = await stopChatKeepingClients(entry.key);
     return spawnChat({ ...entry.spawnArgs, resumeSessionId, resumeSessionAt, clients });
+}
+
+/**
+ * Encerra o processo sem "exit" pro navegador e devolve os clientes, pra
+ * passar ao processo novo (rewind, ou /spawn com restart: plano/auto das
+ * tarefas do assistente, trocar conta). undefined = não havia chat.
+ */
+export async function stopChatKeepingClients(agentSessionId) {
+    const clients = handOverClients(getChat(agentSessionId));
+    await stopChatAndWait(agentSessionId);
+    return clients;
+}
+
+/** Modo em vigor (null = sem chat aberto). */
+export function chatMode(agentSessionId) {
+    return getChat(agentSessionId)?.state.permissionMode ?? null;
+}
+
+/** Troca de modo pedida pelo Cockpit (ferramenta `modo` do assistente). */
+export async function setChatMode(agentSessionId, mode) {
+    const entry = getChat(agentSessionId);
+    if (!entry) return null;
+    return changeMode(entry, mode, patchState);
 }
 
 /* ── Chamadas do navegador (menu, painéis) ─────────────────────────── */
@@ -490,8 +515,8 @@ export async function chatRpc(agentSessionId, op, args = {}) {
 
     switch (op) {
         case "set_mode":
-            await q.setPermissionMode(args.mode);
-            return patchState(entry, { permissionMode: args.mode });
+            await changeMode(entry, args.mode, patchState);
+            return entry.state;
         case "set_model":
             await q.setModel(args.model || undefined);
             return patchState(entry, { model: args.model || null });
