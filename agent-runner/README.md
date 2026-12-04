@@ -177,6 +177,15 @@ data}]}` (data em base64; jpeg, png, gif, webp) manda uma mensagem com
 imagem, inteira, só no modo chat (`ok: false` sem chat aberto). É por
 onde a foto que chega pelo Telegram entra no assistente.
 
+## Subagente editor (`delegation.mjs`)
+
+O campo `delegation` do `POST /sessions/:id/spawn` (Configurações → Projetos)
+define um subagente que aplica edições num modelo mais barato. No chat
+vira as opções `agents` e `systemPrompt.append` do SDK; no terminal, os
+argumentos `--agents` e `--append-system-prompt` do `claude`. Sem o campo
+(ou no assistente e na pasta de onboarding), nada muda. Nada é gravado na
+pasta do projeto.
+
 ## Notas de implementação
 
 - `permission_mode` só é aplicado **na criação** do processo (flag

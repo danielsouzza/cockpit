@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Agents\EditorDelegation;
 use App\Domain\Assistant\ApprovalRelay;
 use App\Domain\Assistant\AssistantModel;
 use App\Domain\Assistant\AssistantWorkspace;
@@ -31,6 +32,8 @@ class SettingsController extends Controller
         return Inertia::render('Settings', [
             // Do Claude Code, com a versão de hoje (AssistantModel).
             'assistantModels' => $model->options(),
+            // Opções de todos os projetos (updateProjects).
+            'projects' => ['editor_delegation' => EditorDelegation::enabled()],
             'voice' => $this->voice->current(),
             'providers' => collect(VoiceSettings::PROVIDERS)->map(fn ($p) => [
                 'id' => $p,
@@ -67,6 +70,20 @@ class SettingsController extends Controller
         if (array_key_exists('allow_merge', $data)) {
             MergePermission::setEnabled((bool) $data['allow_merge']);
             $this->applyToProjects($onboarding);
+        }
+
+        return back();
+    }
+
+    /** Opções que valem para todos os projetos (a partir da próxima sessão aberta). */
+    public function updateProjects(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'editor_delegation' => ['sometimes', 'boolean'],
+        ]);
+
+        if (array_key_exists('editor_delegation', $data)) {
+            EditorDelegation::set((bool) $data['editor_delegation']);
         }
 
         return back();

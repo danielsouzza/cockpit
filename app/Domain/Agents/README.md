@@ -109,6 +109,22 @@ de mensagem por mensagem (`agent-runner` não fala mais com o Laravel
 depois do spawn), e sem lista de sessões pra escolher (uma pasta = um
 terminal — múltiplas tarefas em paralelo viram instâncias, não abas).
 
+## Delegar as edições a um subagente (`EditorDelegation`)
+
+Configurações → Projetos (`projects.editor_delegation`, desligada por padrão).
+Cada chamada do agente principal relê a conversa inteira, então o gasto
+está nele. Ligada, o projeto segue no modelo da conta, planejando e
+investigando, e passa a aplicar as edições já decididas a um subagente
+"editor" (modelo de `cockpit.delegation.model`, `sonnet`), que começa de um
+contexto pequeno e devolve só um resumo.
+
+O Laravel manda a definição no spawn (`delegation`; o assistente não leva)
+e o agent-runner injeta, sem gravar nada na pasta do projeto: no chat vira
+`agents` + `systemPrompt.append` do SDK, no terminal `--agents` +
+`--append-system-prompt` (`agent-runner/src/delegation.mjs`). Só vale para
+sessão aberta depois de ligar. Conferir o modelo de verdade: `message.model`
+de cada turno no log da sessão, inclusive em `subagents/agent-*.jsonl`.
+
 ## Estender
 
 Trocar como sessões rodam (voltar a algo baseado em SDK, por exemplo) =

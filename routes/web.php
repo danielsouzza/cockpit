@@ -106,6 +106,7 @@ Route::post('/assistant/telegram/disconnect', [AssistantTelegramController::clas
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');
 Route::put('/settings/assistant', [SettingsController::class, 'updateAssistant'])->name('settings.assistant.update');
+Route::put('/settings/projects', [SettingsController::class, 'updateProjects'])->name('settings.projects.update');
 Route::get('/settings/keep-awake', [KeepAwakeController::class, 'status'])->name('settings.keep-awake');
 Route::post('/settings/keep-awake', [KeepAwakeController::class, 'update'])->name('settings.keep-awake.update');
 Route::get('/settings/voices', [SettingsController::class, 'voices'])->name('settings.voices');
