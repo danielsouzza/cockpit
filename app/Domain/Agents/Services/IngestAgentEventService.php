@@ -5,6 +5,7 @@ namespace App\Domain\Agents\Services;
 use App\Domain\Agents\Accounts\AccountUsage;
 use App\Domain\Agents\Approvals;
 use App\Domain\Agents\DTOs\AgentEventData;
+use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantTasks;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Events\AgentSessionUpdated;
@@ -92,6 +93,10 @@ class IngestAgentEventService
 
         AgentSessionUpdated::broadcastFor($agentSession, $event->lastMessage, $event->step, $event->hookEvent);
 
+        if ($project->isAssistant()) {
+            $this->trackCrons($event);
+        }
+
         if ($project->isAssistant() && filled($event->lastMessage)) {
             AssistantReplied::dispatch($event->lastMessage, $agentSession->summary);
         }
@@ -160,6 +165,25 @@ class IngestAgentEventService
         if (Cache::add("assistant.context-warned.{$agentSession->id}", true, now()->addDay())) {
             $thousands = intdiv($tokens, 1000);
             NotifyAssistant::dispatch($agentSession->id, 'context', null, "A conversa do projeto {$agentSession->project->name} está com {$thousands} mil tokens, acima do limite de compactação: cada turno dele relê tudo isso e gasta muito. Avise o usuário em uma frase; ele pode pedir pra compactar (/compact) ou recomeçar.");
+        }
+    }
+
+    /**
+     * Crons do assistente: criou/apagou (PostToolUse), disparou (o prompt
+     * dele abriu o turno), ou o processo acabou (morreram junto).
+     */
+    private function trackCrons(AgentEventData $event): void
+    {
+        if ($event->cron !== null) {
+            AssistantCrons::record($event->cron);
+        }
+
+        if ($event->hookEvent === 'UserPromptSubmit' && filled($event->summary)) {
+            AssistantCrons::fired($event->summary);
+        }
+
+        if ($event->hookEvent === 'SessionEnd') {
+            AssistantCrons::clear();
         }
     }
 

@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Domain\Agents\Services\SessionLiveness;
 use App\Domain\Assistant\ApprovalRelay;
+use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Models\AgentSession;
 use App\Models\Approval;
@@ -107,6 +108,11 @@ class NotifyAssistant implements ShouldQueue
             $size <= self::INLINE => " Resposta:\n«{$reply}»\n",
             default => " A resposta é grande ({$size} caracteres): leia com get_task({$task->id}) só o que precisa pra responder ao usuário (o resto fica guardado no Cockpit).",
         };
+
+        // Cron que acompanhava esta tarefa: já não serve, e dispararia à toa.
+        foreach (AssistantCrons::forTask($task->id) as $cron) {
+            $text .= " O agendamento {$cron['id']} (".($cron['human'] ?? $cron['cron']).") acompanhava esta tarefa: apague com CronDelete {$cron['id']}.";
+        }
 
         if (filled($task->next_step)) {
             return $text." Próximo passo que você combinou com o usuário: «{$task->next_step}»."

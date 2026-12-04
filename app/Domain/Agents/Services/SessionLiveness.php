@@ -3,6 +3,7 @@
 namespace App\Domain\Agents\Services;
 
 use App\Domain\Agents\Approvals;
+use App\Domain\Assistant\AssistantCrons;
 use App\Events\AgentSessionUpdated;
 use App\Models\AgentSession;
 use Illuminate\Http\Client\ConnectionException;
@@ -65,6 +66,10 @@ class SessionLiveness
                 app(Approvals::class)->cancelForSession($session);
                 // Sem isso a tela (dock, painel) seguia mostrando "rodando".
                 AgentSessionUpdated::broadcastFor($session->load('project'));
+                // Assistente morto: os crons dele morreram junto.
+                if ($session->loadMissing('project')->project?->isAssistant()) {
+                    AssistantCrons::clear();
+                }
             });
     }
 

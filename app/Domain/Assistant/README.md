@@ -219,7 +219,7 @@ merge que o terminal do projeto rodar, não só os pedidos pelo assistente.
 
 A persona (`resources/assistant/CLAUDE.md`) é escrita uma vez; uma
 persona igual a uma versão anterior sem edição (`CLAUDE.v0.md` a
-`CLAUDE.v5.md`, toda versão que já esteve no repositório) é trocada pela
+`CLAUDE.v6.md`, toda versão que já esteve no repositório) é trocada pela
 atual, com cópia em `CLAUDE.md.bak`. Persona editada fica. Ao mudar a
 persona, a atual vira a próxima `CLAUDE.vN.md` em `PREVIOUS_PERSONAS`.
 Trocar o nome do assistente troca o nome no arquivo; se o nome antigo é

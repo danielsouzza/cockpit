@@ -33,11 +33,11 @@ function stabilitySpawnContext(): ?array
 }
 
 describe('o assistente não se acorda sozinho', function () {
-    it('sem cron e sem subagente: cada disparo seria um turno inteiro relendo a conversa', function () {
+    it('sem subagente (os crons ficam liberados e acompanhados: AssistantCronsTest)', function () {
         app(AssistantWorkspace::class)->ensure();
         $deny = json_decode(file_get_contents($this->dir.'/.claude/settings.json'), true)['permissions']['deny'];
 
-        expect($deny)->toContain('Agent', 'Task', 'CronCreate', 'CronList', 'CronDelete');
+        expect($deny)->toContain('Agent', 'Task');
     });
 });
 

@@ -229,9 +229,9 @@ export default function Turn({ turn, now, speech, controls, onReplay, onInterrup
 
 /** "Em andamento": tarefas que ele mandou pros projetos, ao vivo. */
 /** Tarefas que o assistente mandou pros projetos: dropdown no cabeçalho (estilo do seletor de frentes). */
-export function TasksMenu({ tasks, now }) {
+export function TasksMenu({ tasks, crons = [], onStopCron, now }) {
     const [open, setOpen] = useState(false);
-    if (!tasks.length) return null;
+    if (!tasks.length && !crons.length) return null;
     const waiting = tasks.some((t) => t.status === 'needs_input');
     const running = tasks.some((t) => t.status === 'running');
     return (
@@ -239,15 +239,17 @@ export function TasksMenu({ tasks, now }) {
             <Popover.Trigger asChild>
                 <button type="button" className="assistant-head-btn assistant-tasks-btn" title="Tarefas em andamento">
                     <span className="assistant-dot" data-phase={waiting ? 'paused' : running ? 'thinking' : 'idle'} />
-                    {tasks.length} em andamento
+                    {[tasks.length && `${tasks.length} em andamento`, crons.length && `${crons.length} ${crons.length === 1 ? 'agendado' : 'agendados'}`].filter(Boolean).join(' · ')}
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                 </button>
             </Popover.Trigger>
             <Popover.Portal>
                 <Popover.Content side="bottom" align="start" sideOffset={8} collisionPadding={12} className="flyout assistant-tasks-flyout">
-                    <div className="flyout-head">
-                        <span className="flyout-title">Em andamento</span>
-                    </div>
+                    {tasks.length > 0 && (
+                        <div className="flyout-head">
+                            <span className="flyout-title">Em andamento</span>
+                        </div>
+                    )}
                     <div className="flyout-body">
                         {tasks.map((task) => (
                             <Link
@@ -267,6 +269,30 @@ export function TasksMenu({ tasks, now }) {
                                 </span>
                             </Link>
                         ))}
+                        {crons.length > 0 && (
+                            <>
+                                <div className="flyout-head">
+                                    <span className="flyout-title">Agendados pelo assistente</span>
+                                </div>
+                                {crons.map((cron) => (
+                                    <div key={cron.id} className="front-item assistant-task-item" title={cron.prompt}>
+                                        <span className="assistant-dot" data-phase={cron.stopping ? 'paused' : 'idle'} />
+                                        <span className="front-item-text">
+                                            <span className="front-item-name">{cron.human}</span>
+                                            <span className="assistant-task-meta">
+                                                {cron.stopping ? 'parando…' : cron.recurring ? `repete${cron.fired ? ` · disparou ${cron.fired}x` : ''}` : 'uma vez'}
+                                            </span>
+                                            {cron.prompt && <span className="assistant-task-instr">{cron.prompt}</span>}
+                                        </span>
+                                        {!cron.stopping && onStopCron && (
+                                            <button type="button" className="assistant-head-btn" onClick={() => onStopCron(cron.id)} title="Pedir ao assistente pra apagar este agendamento">
+                                                Parar
+                                            </button>
+                                        )}
+                                    </div>
+                                ))}
+                            </>
+                        )}
                     </div>
                 </Popover.Content>
             </Popover.Portal>

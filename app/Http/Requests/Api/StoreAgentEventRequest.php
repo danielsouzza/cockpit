@@ -45,6 +45,15 @@ class StoreAgentEventRequest extends FormRequest
             'step.input' => ['nullable', 'array'],
             'step.narration' => ['nullable', 'string', 'max:2000'],
             'step.thinking' => ['nullable', 'string', 'max:4000'],
+            // Cron que o assistente criou ou apagou (AssistantCrons).
+            'cron' => ['nullable', 'array'],
+            'cron.action' => ['required_with:cron', 'in:created,deleted'],
+            'cron.id' => ['required_with:cron', 'string', 'max:100'],
+            'cron.cron' => ['nullable', 'string', 'max:100'],
+            'cron.prompt' => ['nullable', 'string', 'max:4000'],
+            'cron.recurring' => ['nullable', 'boolean'],
+            'cron.human' => ['nullable', 'string', 'max:200'],
+            'cron.next_fire_at' => ['nullable', 'integer'],
         ];
     }
 }

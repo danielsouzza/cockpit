@@ -51,6 +51,8 @@ define('TOKEN_FILE', getenv('COCKPIT_HOOK_TOKEN_FILE') ?: rtrim((string) getenv(
 const FILE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
 // Arquivo que o AssistantWorkspace deixa na pasta do assistente.
 const ASSISTANT_MARKER = '.cockpit-assistant';
+// Menor intervalo de um cron recorrente do assistente, em minutos.
+const CRON_MIN_MINUTES = 10;
 
 // Imagem do agent-runner sem php-mbstring até ser reconstruída — sem
 // isso o hook morria calado em todo UserPromptSubmit.
@@ -76,6 +78,14 @@ try {
     $projectPath = rtrim($cwd, '/');
     $sessionId = $payload['session_id'] ?? 'unknown';
     $eventName = $payload['hook_event_name'] ?? 'Stop';
+    $isAssistant = is_file($projectPath.'/'.ASSISTANT_MARKER);
+
+    // Cron do assistente disparando mais que de 10 em 10 min: recusado antes
+    // de existir (cada disparo é um turno relendo a conversa inteira).
+    if ($isAssistant && $eventName === 'PreToolUse' && ($refusal = cronRefusal($payload))) {
+        echo json_encode(['hookSpecificOutput' => ['hookEventName' => 'PreToolUse', 'permissionDecision' => 'deny', 'permissionDecisionReason' => $refusal]]);
+        exit(0);
+    }
 
     $body = match ($eventName) {
         'UserPromptSubmit' => buildRunningEvent($payload),
@@ -90,6 +100,12 @@ try {
 
     if ($body === null) {
         exit(0); // event we don't care about — nothing to report
+    }
+
+    // Crons do assistente: o Cockpit acompanha (dock, aviso de tarefa) pra
+    // nenhum ficar órfão disparando até expirar.
+    if ($isAssistant && $eventName === 'PostToolUse' && ($cron = cronEvent($payload))) {
+        $body['cron'] = $cron;
     }
 
     // Qual evento gerou o status: o dock do assistente sabe quando começa um turno.
@@ -140,6 +156,124 @@ try {
 }
 
 exit(0);
+
+/** Motivo pra recusar o CronCreate, ou null. */
+function cronRefusal(array $payload): ?string
+{
+    if (($payload['tool_name'] ?? null) !== 'CronCreate') {
+        return null;
+    }
+
+    $input = (array) ($payload['tool_input'] ?? []);
+    if (($input['recurring'] ?? true) === false) {
+        return null;
+    }
+
+    $minutes = cronInterval((string) ($input['cron'] ?? ''));
+    if ($minutes === null || $minutes >= CRON_MIN_MINUTES) {
+        return null;
+    }
+
+    return 'Agendamento recorrente a cada '.$minutes.' min é frequente demais: cada disparo é um turno inteiro. O mínimo é '.CRON_MIN_MINUTES.' min. '
+        .'Pra saber quando uma tarefa termina não agende nada: os avisos do Cockpit chegam sozinhos.';
+}
+
+/**
+ * Menor intervalo entre dois disparos de uma expressão cron de 5 campos,
+ * em minutos. null = não sei ler (não bloqueia).
+ */
+function cronInterval(string $cron): ?int
+{
+    $fields = preg_split('/\s+/', trim($cron));
+    if (count($fields) !== 5) {
+        return null;
+    }
+
+    $minutes = cronValues($fields[0], 0, 59);
+    $hours = cronValues($fields[1], 0, 23);
+    if ($minutes === null || $hours === null) {
+        return null;
+    }
+
+    // Mais de um minuto por hora: o intervalo é entre esses minutos.
+    if (count($minutes) > 1) {
+        return cronGap($minutes, 60);
+    }
+
+    // Um minuto por hora: o intervalo é entre as horas.
+    return cronGap($hours, 24) * 60;
+}
+
+/** Valores de um campo cron: *, N, a-b, lista e passo (/N). null = não sei ler. */
+function cronValues(string $field, int $min, int $max): ?array
+{
+    $values = [];
+
+    foreach (explode(',', $field) as $part) {
+        if (! preg_match('/^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/', $part, $m)) {
+            return null;
+        }
+
+        if ($m[1] === '*') {
+            [$from, $to] = [$min, $max];
+        } elseif (str_contains($m[1], '-')) {
+            [$from, $to] = array_map('intval', explode('-', $m[1]));
+        } else {
+            // "5" é só o 5; "5/15" é do 5 até o fim, de 15 em 15.
+            $from = (int) $m[1];
+            $to = isset($m[2]) ? $max : $from;
+        }
+        $step = max(1, (int) ($m[2] ?? 1));
+
+        for ($v = $from; $v <= $to; $v += $step) {
+            $values[] = $v;
+        }
+    }
+
+    $values = array_values(array_unique($values));
+    sort($values);
+
+    return $values === [] ? null : $values;
+}
+
+/** Menor distância entre valores consecutivos, dando a volta no ciclo. */
+function cronGap(array $values, int $cycle): int
+{
+    $gap = $cycle - end($values) + $values[0];
+
+    for ($i = 1; $i < count($values); $i++) {
+        $gap = min($gap, $values[$i] - $values[$i - 1]);
+    }
+
+    return $gap;
+}
+
+/** Cron criado ou apagado pelo assistente, pro Cockpit acompanhar; null = outra ferramenta ou falhou. */
+function cronEvent(array $payload): ?array
+{
+    $tool = $payload['tool_name'] ?? null;
+    $input = (array) ($payload['tool_input'] ?? []);
+    $response = (array) ($payload['tool_response'] ?? []);
+    $id = $response['id'] ?? ($tool === 'CronDelete' ? ($input['id'] ?? null) : null);
+
+    if (! is_string($id) || $id === '') {
+        return null;
+    }
+
+    return match ($tool) {
+        'CronCreate' => [
+            'action' => 'created',
+            'id' => $id,
+            'cron' => (string) ($input['cron'] ?? ''),
+            'prompt' => mb_substr((string) ($input['prompt'] ?? ''), 0, 2000),
+            'recurring' => (bool) ($response['recurring'] ?? $input['recurring'] ?? true),
+            'human' => isset($response['humanSchedule']) ? (string) $response['humanSchedule'] : null,
+            'next_fire_at' => isset($response['nextFireAt']) ? (int) $response['nextFireAt'] : null,
+        ],
+        'CronDelete' => ['action' => 'deleted', 'id' => $id],
+        default => null,
+    };
+}
 
 function buildRunningEvent(array $payload): array
 {

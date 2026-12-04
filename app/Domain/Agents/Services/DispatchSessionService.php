@@ -2,6 +2,7 @@
 
 namespace App\Domain\Agents\Services;
 
+use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantModel;
 use App\Domain\Projects\Services\ProjectOnboardingService;
 use App\Events\AgentSessionUpdated;
@@ -120,6 +121,11 @@ class DispatchSessionService
         // Assistente aberto: entrega os avisos guardados enquanto esteve fechado.
         if ($agentSession->project->isAssistant()) {
             FlushAssistantNotices::schedule();
+        }
+
+        // Processo novo do assistente: os crons do anterior morreram com ele.
+        if ($status === 'spawned' && $agentSession->project->isAssistant()) {
+            AssistantCrons::clear();
         }
 
         return $status;

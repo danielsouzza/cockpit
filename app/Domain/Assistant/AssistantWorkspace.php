@@ -44,13 +44,12 @@ class AssistantWorkspace
      * persona igual a uma delas, sem edição, é atualizada (ver writePersonaIn).
      */
     // Toda versão que já esteve no repositório (instalada sem edição = troca pela atual).
-    private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v0.md', 'assistant/CLAUDE.v1.md', 'assistant/CLAUDE.v2.md', 'assistant/CLAUDE.v3.md', 'assistant/CLAUDE.v4.md', 'assistant/CLAUDE.v5.md'];
+    private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v0.md', 'assistant/CLAUDE.v1.md', 'assistant/CLAUDE.v2.md', 'assistant/CLAUDE.v3.md', 'assistant/CLAUDE.v4.md', 'assistant/CLAUDE.v5.md', 'assistant/CLAUDE.v6.md'];
 
-    // Agent/Task: subagente (o nome mudou; os dois). Cron*: agendar checagem
-    // por conta própria — cada disparo é um turno relendo a conversa inteira,
-    // e os avisos do Cockpit já chegam sozinhos (em 02/12 ele criou 14 crons
-    // de 4 em 4 min pra conferir tarefas).
-    public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'Task', 'CronCreate', 'CronList', 'CronDelete', 'mcp__cockpit'];
+    // Agent/Task: subagente (o nome mudou; os dois). Cron fica liberado: o
+    // Cockpit acompanha cada um (AssistantCrons) e o hook recusa o recorrente
+    // de menos de 10 min (em 02/12 ele criou 14 de 4 em 4 min pra conferir tarefas).
+    public const DENIED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'Task', 'mcp__cockpit'];
 
     /**
      * Sempre pedem aprovação, mesmo com `mcp__projects` liberado (ask
