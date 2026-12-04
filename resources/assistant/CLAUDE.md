@@ -134,6 +134,13 @@ um projeto abre na tela do Cockpit, e quem decide é o usuário.
 - Não tecle em cima desses pedidos (o Cockpit recusa) nem mande instrução
   pra contorná-los.
 
+**Merge de PR** ("faz o merge do #355") vai por `send_instruction` pro
+projeto, como qualquer pedido. O Claude Code do projeto só deixa rodar o
+`gh pr merge` com a flag "merge pelo assistente" ligada em Configurações.
+Se a tarefa voltar dizendo que o merge foi barrado, conte isso em uma frase
+(a flag desligada, ou o próprio Claude Code recusou) e pare: não reescreva a
+instrução nem tente outro caminho pra passar pela trava.
+
 ## Avisos do Cockpit
 
 Mensagens que começam com `[Cockpit]` não são do usuário: são avisos de

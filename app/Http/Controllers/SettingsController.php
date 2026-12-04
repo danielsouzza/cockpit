@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 use App\Domain\Assistant\ApprovalRelay;
 use App\Domain\Assistant\AssistantModel;
 use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\MergePermission;
 use App\Domain\Assistant\VoiceSettings;
+use App\Domain\Projects\Services\ProjectOnboardingService;
+use App\Models\Project;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,11 +40,12 @@ class SettingsController extends Controller
         ]);
     }
 
-    public function updateAssistant(Request $request, AssistantWorkspace $assistant, AssistantModel $model): RedirectResponse
+    public function updateAssistant(Request $request, AssistantWorkspace $assistant, AssistantModel $model, ProjectOnboardingService $onboarding): RedirectResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:30', 'regex:/^[\pL\pN][\pL\pN \'-]*$/u'],
             'answer_approvals' => ['sometimes', 'boolean'],
+            'allow_merge' => ['sometimes', 'boolean'],
             'model' => ['sometimes', 'nullable', Rule::in(AssistantModel::values())],
         ], [
             'name.regex' => 'Use letras, números, espaço, hífen ou apóstrofo.',
@@ -60,7 +64,32 @@ class SettingsController extends Controller
             $model->change($data['model']);
         }
 
+        if (array_key_exists('allow_merge', $data)) {
+            MergePermission::setEnabled((bool) $data['allow_merge']);
+            $this->applyToProjects($onboarding);
+        }
+
         return back();
+    }
+
+    /**
+     * Grava a regra de merge já nos projetos, sem esperar o próximo terminal
+     * abrir (installHooks roda a cada um). Projeto sem pasta ou com
+     * settings.json inválido fica como está e não impede os outros.
+     */
+    private function applyToProjects(ProjectOnboardingService $onboarding): void
+    {
+        foreach (Project::query()->userProjects()->get() as $project) {
+            if (! is_dir($project->path)) {
+                continue;
+            }
+
+            try {
+                $onboarding->installHooks($project->path);
+            } catch (RuntimeException $e) {
+                report($e);
+            }
+        }
     }
 
     public function updateVoice(Request $request): RedirectResponse

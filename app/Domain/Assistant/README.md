@@ -205,6 +205,18 @@ do modal: o plano aprovado reabre no modo auto, a permissão aceita "permitir
 sempre", e o modal fecha sozinho. Ele nunca decide por conta própria; com a
 chave desligada, a API recusa (403) e ele só avisa.
 
+**Merge pelo assistente** (outra chave em Configurações → Assistente,
+`MergePermission`, desligada por padrão). Pedido repassado pelo assistente
+não foi digitado pelo usuário no terminal do projeto, então o modo auto do
+Claude Code barra o `gh pr merge` (merge na main costuma publicar). Esse
+bloqueio não abre pedido no modal, e por isso a chave de cima não alcança.
+Com esta ligada, `ProjectOnboardingService::installHooks` põe
+`Bash(gh pr merge:*)` no `permissions.allow` do `.claude/settings.json` de
+cada projeto. Isso acontece ao salvar a chave e a cada terminal aberto, e a
+regra vale antes da trava. Com ela desligada, a regra sai, inclusive se foi
+posta à mão. A pasta do assistente fica de fora. A regra libera qualquer
+merge que o terminal do projeto rodar, não só os pedidos pelo assistente.
+
 A persona (`resources/assistant/CLAUDE.md`) é escrita uma vez; uma
 persona igual a uma versão anterior sem edição (`CLAUDE.v0.md` a
 `CLAUDE.v5.md`, toda versão que já esteve no repositório) é trocada pela
