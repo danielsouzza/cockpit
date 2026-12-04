@@ -21,6 +21,7 @@ import { findContacts, sendWhatsApp } from "./whatsappContacts.mjs";
 import { answerApproval, describeApprovals } from "./approvals.mjs";
 import { apiError, pickProject } from "./pickProject.mjs";
 import { closeTasks, listTasks } from "./tasks.mjs";
+import { MODE_NAMES, sessionMode } from "./sessionMode.mjs";
 
 const token = loadToken();
 // Same env agent-runner already has (http://app/api/agent-events): only
@@ -226,7 +227,7 @@ const KEY_NAMES = ["enter", "esc", "up", "down", "left", "right", "tab", "shift-
 projectTool(
     "ver_terminal",
     "Ver o terminal de um projeto",
-    "O que está na tela do terminal do Claude daquele projeto agora (texto), o status e os pedidos esperando o usuário (permissão/pergunta/plano). Use quando um projeto não responde ou pra ver se travou num menu.",
+    "O que está na tela do Claude daquele projeto agora (texto; no chat, a conversa com o modo no topo), o status, o modo (mode: default, acceptEdits, plan, auto) e os pedidos esperando o usuário (permissão/pergunta/plano). Use quando um projeto não responde ou pra ver se travou num menu.",
     {},
     (p) => api(`projects/${p.id}/screen`),
 );
@@ -234,7 +235,7 @@ projectTool(
 projectTool(
     "teclar",
     "Teclar no terminal de um projeto",
-    `Manda teclas pro terminal daquele projeto, em ordem — pra sair de um menu, fechar um aviso, interromper (esc, ctrl-c). Teclas: ${KEY_NAMES.join(", ")}. Recusado se houver pedido esperando o usuário: esse ele responde no Cockpit, não você. Veja a tela antes e depois. Pra modo, modelo ou esforço, use a ferramenta sessao, não teclas.`,
+    `Manda teclas pro terminal daquele projeto, em ordem — pra sair de um menu, fechar um aviso, interromper (esc, ctrl-c). Teclas: ${KEY_NAMES.join(", ")}. Recusado se houver pedido esperando o usuário: esse ele responde no Cockpit, não você. Veja a tela antes e depois. Pra trocar o modo (plano, auto) use a ferramenta modo; modelo ou esforço, a ferramenta sessao. Não use teclas pra isso.`,
     { keys: z.array(z.enum(KEY_NAMES)).min(1).max(30).describe("ex.: [\"down\", \"enter\"]") },
     async (p, { keys }) => (await api(`projects/${p.id}/keys`, { method: "POST", body: JSON.stringify({ keys }) }), `Teclas enviadas para ${p.name}: ${keys.join(" ")}.`),
 );
@@ -242,21 +243,31 @@ projectTool(
 projectTool(
     "sessao",
     "Ver ou mudar a sessão do Claude de um projeto",
-    "Modo de permissão, modelo, esforço, thinking e modo rápido da sessão do Claude daquele projeto. Sem nada pra mudar, só mostra como está (e os valores aceitos). Use isto, não teclas: muda direto e confirma. Modos: default (Manual, pergunta antes), acceptEdits (edita sem perguntar), plan (Plano, só planeja), auto (decide sozinho o que é de baixo risco). Esforço: default, low, medium, high, xhigh. Modelo: um dos models que ela lista (ex.: opus, sonnet) ou default. Abre o terminal se estiver fechado. Confirme ao usuário o que ficou.",
+    "Modelo, esforço, thinking e modo rápido da sessão do Claude daquele projeto (o modo é a ferramenta modo). Sem nada pra mudar, só mostra como está (e os valores aceitos). Use isto, não teclas: muda direto e confirma. Esforço: default, low, medium, high, xhigh. Modelo: um dos models que ela lista (ex.: opus, sonnet) ou default. Abre o terminal se estiver fechado. Confirme ao usuário o que ficou.",
     {
-        modo: z.enum(["default", "acceptEdits", "plan", "auto"]).optional(),
         modelo: z.string().optional().describe("valor de `models` (ex.: opus) ou default"),
         esforco: z.enum(["default", "low", "medium", "high", "xhigh"]).optional(),
         thinking: z.boolean().optional(),
         rapido: z.boolean().optional().describe("modo rápido"),
     },
-    async (p, { modo, modelo, esforco, thinking, rapido }) => {
-        const changes = Object.fromEntries(Object.entries({ mode: modo, model: modelo, effort: esforco, thinking, fast: rapido }).filter(([, v]) => v !== undefined));
+    async (p, { modelo, esforco, thinking, rapido }) => {
+        const changes = Object.fromEntries(Object.entries({ model: modelo, effort: esforco, thinking, fast: rapido }).filter(([, v]) => v !== undefined));
         const s = Object.keys(changes).length
             ? await api(`projects/${p.id}/settings`, { method: "POST", body: JSON.stringify(changes) })
             : await api(`projects/${p.id}/settings`);
         return `${p.name}: modo ${s.modeLabel} (${s.mode}), modelo ${s.model}, esforço ${s.effort}, thinking ${s.thinking ? "ligado" : "desligado"}, rápido ${s.fast ? "ligado" : "desligado"}${s.busy ? " — trabalhando agora" : ""}.\nModelos: ${s.models.map((m) => `${m.value} (${m.name})`).join(", ")}.`;
     },
+);
+
+projectTool(
+    "modo",
+    "Modo de um projeto (plano, auto)",
+    "Diz (sem `modo`) ou troca o modo do Claude daquele projeto: plano (só planeja e apresenta o plano), auto (executa decidindo as permissões sozinho), editar (edita arquivos sem perguntar), padrao (pergunta antes de editar). Troque só quando o usuário pedir ('coloca o front em modo plano', 'volta pro automático') e confirme o que ficou. Pra mandar uma tarefa nova planejada, use send_instruction com modo=plano. Recusado com pedido esperando o usuário. Num terminal (não chat) trocar reabre ele: no meio de uma resposta, só com forcar.",
+    {
+        modo: z.enum(Object.keys(MODE_NAMES)).optional().describe("plano, auto, editar ou padrao; vazio = só dizer o atual"),
+        forcar: z.boolean().optional().describe("terminal no meio de uma resposta: reabrir mesmo assim"),
+    },
+    (p, { modo, forcar }) => sessionMode(api, p, { modo, forcar }),
 );
 
 projectTool(

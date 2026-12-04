@@ -38,6 +38,9 @@ class AssistantPowersController extends Controller
 {
     private const KEYS = ['enter', 'esc', 'up', 'down', 'left', 'right', 'tab', 'shift-tab', 'ctrl-c', 'backspace', 'space', 'y', 'n', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
+    /** Modos que o assistente pode pôr (bypassPermissions fica com o usuário). */
+    private const MODES = ['default', 'acceptEdits', 'plan', 'auto'];
+
     public function __construct(private readonly DispatchSessionService $dispatcher) {}
 
     public function screen(Project $project): JsonResponse
@@ -49,6 +52,7 @@ class AssistantPowersController extends Controller
             'live' => (bool) ($screen['live'] ?? false),
             'screen' => (string) ($screen['screen'] ?? ''),
             'status' => $session->status,
+            'mode' => $screen['mode'] ?? null,
             'pending_approvals' => Approval::query()->pending()->where('project_id', $project->id)->get()->map(fn ($a) => Approvals::present($a))->values(),
         ]);
     }
@@ -157,6 +161,64 @@ class AssistantPowersController extends Controller
     public static function expiredMessage(Project $project): string
     {
         return "O pedido do {$project->name} venceu sem resposta e o terminal dele está perguntando: quem responde é o usuário, no terminal. Avise o usuário; não tecle nem mande instrução por cima.";
+    }
+
+    /** Modo em vigor: o do processo aberto; fechado, o guardado (com que ele reabre). */
+    public function mode(Project $project): JsonResponse
+    {
+        $session = $this->session($project);
+        $live = rescue(fn () => $this->runner()->get("/sessions/{$session->id}/screen")->throw()->json('mode'), null, false);
+
+        return response()->json(['mode' => $live ?? $session->permission_mode ?? 'default', 'live' => $live !== null]);
+    }
+
+    /**
+     * Troca o modo. Chat: na hora, pelo runner. Terminal: reabre o `claude`
+     * naquele modo (--resume) — no meio de uma resposta, só com force.
+     */
+    public function setMode(Request $request, Project $project): JsonResponse
+    {
+        $validator = Validator::make($request->all(), ['mode' => ['required', 'string', 'in:'.implode(',', self::MODES)], 'force' => ['boolean']]);
+        if ($validator->fails()) {
+            return response()->json(['message' => 'Modos: '.implode(', ', self::MODES).'.'], 422);
+        }
+        $mode = $validator->validated()['mode'];
+
+        if (Approval::query()->pending()->where('project_id', $project->id)->exists()) {
+            return response()->json(['message' => "O {$project->name} está esperando uma decisão do usuário no Cockpit. Troque o modo depois que ele responder."], 409);
+        }
+
+        $session = $this->session($project);
+        $response = rescue(fn () => $this->runner()->post("/sessions/{$session->id}/mode", ['mode' => $mode]), null, false);
+
+        if ($response?->successful()) {
+            $applied = (string) $response->json('mode', $mode);
+            $session->update(['permission_mode' => $applied]);
+
+            return response()->json(['mode' => $applied, 'restarted' => false]);
+        }
+
+        if ($response?->status() !== 409) {
+            return response()->json(['message' => $response?->json('message') ?? 'O agent-runner não respondeu: o modo não foi trocado.'], 502);
+        }
+
+        // Trabalhando: turno, menu esperando o usuário, ou tarefa direta
+        // rodando num subagente (o turno principal já terminou). Reabrir corta.
+        $working = in_array($session->status, [AgentSession::STATUS_RUNNING, AgentSession::STATUS_NEEDS_INPUT], true)
+            || AssistantTask::query()->where('project_id', $project->id)->where('status', AssistantTask::STATUS_PENDING)->exists();
+
+        if ($working && ! $request->boolean('force')) {
+            return response()->json(['message' => "O {$project->name} está trabalhando (resposta, menu ou tarefa em subagente), num terminal: trocar o modo reabre ele e corta o trabalho. Peça de novo com forcar, ou espere terminar."], 409);
+        }
+
+        if ($this->dispatcher->ensureSpawned($session, restart: true, permissionMode: $mode) === null) {
+            return response()->json(['message' => 'O agent-runner não reabriu o terminal: o modo não foi trocado.'], 502);
+        }
+
+        // Escolha do usuário (não de uma tarefa): o reiniciar volta nele.
+        $session->update(['permission_mode' => $mode]);
+
+        return response()->json(['mode' => $mode, 'restarted' => true]);
     }
 
     public function containers(Project $project, string $action, SetupTools $tools): JsonResponse

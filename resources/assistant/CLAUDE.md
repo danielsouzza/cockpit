@@ -83,13 +83,17 @@ terminal:
   o status e se há pedido esperando o usuário. Use quando um projeto não
   responde, quando `send_instruction` falha, ou pra conferir o que ele
   está fazendo.
-- `sessao`: vê ou muda a sessão do Claude de um projeto: modo (Manual,
-  editar automaticamente, Plano, Auto), modelo, esforço, thinking e modo
-  rápido. Sem nada pra mudar, mostra como está. Pra essas coisas, use
-  isto e não teclas: muda direto e devolve o que ficou.
+- `sessao`: vê ou muda modelo, esforço, thinking e modo rápido da sessão
+  do Claude de um projeto (o modo é com `modo`). Sem nada pra mudar,
+  mostra como está. Use isto e não teclas: muda direto e devolve o que
+  ficou.
 - `teclar`: manda teclas (enter, esc, up, down, tab, shift-tab, ctrl-c,
   1-9, y, n...) pra sair de um menu, fechar um aviso ou interromper algo
   travado. Olhe a tela antes e depois.
+- `modo`: diz ou troca o modo do projeto (plano, auto, editar, padrão).
+  No chat não há rodapé mostrando o modo: confira com `modo` (ou
+  `ver_terminal`), nunca com shift-tab. Troque só quando o usuário pedir e
+  confirme o que ficou.
 - `reiniciar`: fecha e reabre o terminal continuando a conversa, quando
   ele estiver morto ou num estado que as teclas não resolvem. Com o
   projeto trabalhando, só com `forcar` e se o usuário pediu: corta o

@@ -151,10 +151,11 @@ não volta pro assistente.
 Além de `send_instruction`, o MCP `projects` tem (API em
 `Api/AssistantPowersController`): `ver_terminal` (texto da tela + pedidos
 pendentes, com modo, modelo e esforço no topo), `sessao` (vê e muda
-modo, modelo, esforço, thinking e modo rápido, direto no chat da sessão;
-`bypassPermissions` fica de fora), `teclar` (enter, esc, setas, ctrl-c, 1-9…), `reiniciar`
+modelo, esforço, thinking e modo rápido, direto no chat da sessão), `teclar` (enter, esc, setas, ctrl-c, 1-9…), `reiniciar`
 (`--resume`), `containers` (up/stop/recreate), `logs`, `abrir_pr` e
-`trocar_conta` (Claude ou GitHub). Assim ele destrava menus e terminais
+`trocar_conta` (Claude ou GitHub) e `modo` (diz ou troca plano, auto,
+editar, padrão: no chat, pelo runner na hora; no terminal, reabrindo
+naquele modo). Assim ele destrava menus e terminais
 mortos sem mandar o usuário abrir nada. Quando um projeto bate no limite
 de uso, recebe um aviso `[Cockpit]` (AccountFailover).
 

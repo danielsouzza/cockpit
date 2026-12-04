@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\AgentSessionInterruptedController;
 use App\Http\Controllers\Api\AgentSessionLimitController;
 use App\Http\Controllers\Api\AgentSessionUsageController;
 use App\Http\Controllers\Api\AndroidDeviceController;
+use App\Http\Controllers\Api\AgentSessionModeController;
 use App\Http\Controllers\Api\ApprovalController;
 use App\Http\Controllers\Api\AssistantApprovalsController;
 use App\Http\Controllers\Api\AssistantAudioController;
@@ -25,6 +26,7 @@ Route::middleware('cockpit.hook')->group(function () {
     Route::post('/agent-sessions/{agentSession}/limit', AgentSessionLimitController::class);
     Route::post('/agent-sessions/{agentSession}/usage', AgentSessionUsageController::class);
     Route::post('/agent-sessions/{agentSession}/interrupted', AgentSessionInterruptedController::class);
+    Route::post('/agent-sessions/{agentSession}/mode', AgentSessionModeController::class);
 
     // Pedidos que esperam o usuário no modal (hook bloqueante — cockpit-hook.php).
     Route::post('/approvals', [ApprovalController::class, 'store']);
@@ -86,6 +88,8 @@ Route::middleware('cockpit.hook')->group(function () {
         Route::get('/settings', 'settings');
         Route::post('/settings', 'configure');
         Route::post('/restart', 'restart');
+        Route::get('/mode', 'mode');
+        Route::post('/mode', 'setMode');
         Route::post('/containers/{action}', 'containers');
         Route::get('/logs', 'logs');
         Route::post('/pull-request', 'pullRequest');
