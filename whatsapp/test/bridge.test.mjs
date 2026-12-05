@@ -556,6 +556,22 @@ test("mensagem do próprio celular que não deu pra decifrar: conta no status po
     assert.equal(bridge.status().decryptFailures, 0);
 });
 
+test("falha de decifrar em grupo não conta (o chat com o assistente não foi afetado); no próprio LID conta", async () => {
+    const { bridge, sessions } = setup({ saved: { active: true } });
+    await bridge.connect();
+    const session = sessions.at(-1);
+    session.events.onState({ state: "connected", me: ME, lid: "151595367018632:27@lid" });
+
+    await session.events.onMessages("append", [
+        { key: { id: "G1", fromMe: true, remoteJid: "120363401408686936@g.us", participant: "151595367018632@lid" }, messageStubType: 2 },
+        { key: { id: "O1", fromMe: true, remoteJid: "5511888887777@s.whatsapp.net" }, messageStubType: 2 },
+    ]);
+    assert.equal(bridge.status().decryptFailures, 0);
+
+    await session.events.onMessages("append", [{ key: { id: "L1", fromMe: true, remoteJid: "151595367018632@lid" }, messageStubType: 2 }]);
+    assert.equal(bridge.status().decryptFailures, 1);
+});
+
 test("desconectar zera as falhas de decifrar (eram do aparelho anterior)", async () => {
     const { bridge, connected } = setup({ saved: { active: true } });
     const session = await connected();

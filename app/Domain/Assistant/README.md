@@ -232,6 +232,17 @@ Conversa com o assistente pelo WhatsApp, no chat da pessoa consigo mesma
 ("Mensagem para mim"). É a API **não oficial** (Baileys), então o número
 corre risco de bloqueio pelo WhatsApp; use por sua conta.
 
+A lib é a `libzapitu-rf`, o fork do Baileys que o Ticketz usa, na mesma versão
+e com o mesmo `shouldIgnoreJid` (status, transmissão e canal ignorados). O
+servidor manda o status dos contatos como `<status>` e segura toda a fila
+(inclusive as mensagens do próprio chat) até ele ser confirmado; o Baileys
+7.0.0-rc14 não tratava essa etiqueta, e o canal ficava "conectado" sem
+receber nada. Ao trocar a lib, conferir que ela confirma o `<status>`.
+A versão do WhatsApp Web também segue o Ticketz: a publicada em
+`https://waversion.ticke.tz` ou a fixa (`WA_VERSION` em
+`whatsapp/src/sessionRules.mjs`), a maior; versão velha o servidor recusa com
+405, em loop.
+
 ### Como usar
 
 1. Em **Configurações → WhatsApp do assistente**, clique em **Conectar**
@@ -261,7 +272,7 @@ aparelho no celular) apaga o login.
 ### Como funciona
 
 ```
-celular, chat consigo mesmo ─► container whatsapp (whatsapp/, Baileys)
+celular, chat consigo mesmo ─► container whatsapp (whatsapp/, libzapitu-rf)
   └─ conversa ligada ─► POST /api/assistant/inbound ─► "(WhatsApp) <texto>" no assistente
   └─ nota de voz ─► POST /api/assistant/inbound-audio (o OGG) ─► AssistantAudioController
        └─ agent-runner POST /transcribe ─► OGG/Opus → PCM 16 kHz ─► voice_stream do Claude (o do ditado)

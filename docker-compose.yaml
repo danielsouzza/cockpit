@@ -145,7 +145,7 @@ services:
       - "127.0.0.1:8090:8090"
     restart: always
 
-  # Canal WhatsApp do assistente (não oficial, Baileys): a pessoa conversa
+  # Canal WhatsApp do assistente (não oficial, libzapitu-rf/Baileys): a pessoa conversa
   # com o assistente no chat consigo mesma. O login do WhatsApp fica em
   # ~/.cockpit/whatsapp/auth. Fala com o app por HTTP com o hook_token
   # (~/.cockpit/hook_token). Ver app/Domain/Assistant/README.md.
