@@ -2,14 +2,19 @@
 // propósito: a regra fica no selfChat.mjs/bridge.mjs, testada; aqui é só
 // abrir, reconectar e avisar o bridge.
 //
-// - Login salvo em `authDir` (equivale ao login do WhatsApp: não compartilhar).
-// - Até MAX_QR QRs por pedido de conexão; depois para e espera outro pedido.
+// - Login salvo em `authDir` (equivale ao login do WhatsApp: não compartilhar),
+//   com gravação atômica (authState.mjs).
+// - Até MAX_QR QRs por pedido de conexão; depois para e espera outro pedido
+//   (apaga só se nunca houve login aqui).
 // - Deslogado pelo celular (401/403): apaga o login e para.
-// - Qualquer outra queda (inclusive o 515 logo depois de ler o QR): reconecta.
+// - Qualquer outra queda (inclusive o 515 logo depois de ler o QR): reconecta,
+//   com o socket anterior desmontado e as gravações dele terminadas.
+// As decisões ficam no sessionRules.mjs, testadas.
 import fs from "node:fs";
-import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, isJidBroadcast, isJidNewsletter, useMultiFileAuthState } from "baileys";
+import makeWASocket, { Browsers, downloadMediaMessage, fetchLatestBaileysVersion } from "baileys";
+import { useAtomicAuthState } from "./authState.mjs";
+import { afterClose, afterQr, createRetryCounter, createSentMessages, ignoreJid } from "./sessionRules.mjs";
 
-const MAX_QR = 3;
 const MAX_BACKOFF_MS = 30_000;
 
 export function sessionFactory({ authDir, logger, log = console }) {
@@ -29,6 +34,10 @@ export function sessionFactory({ authDir, logger, log = console }) {
         let closed = false;
         let qrCount = 0;
         let retries = 0;
+        let hadLogin = false;
+        // Entre conexões: o que foi enviado (pro celular pedir reenvio) e o contador de reenvios.
+        const sent = createSentMessages();
+        const retryCounter = createRetryCounter();
 
         const finish = ({ forget }) => {
             closed = true;
@@ -45,7 +54,8 @@ export function sessionFactory({ authDir, logger, log = console }) {
         };
 
         async function start() {
-            const { state, saveCreds } = await useMultiFileAuthState(authDir);
+            const { state, saveCreds, hadLogin: saved } = await useAtomicAuthState(authDir, { log });
+            hadLogin ||= saved;
             const setKeys = state.keys.set.bind(state.keys);
             state.keys.set = (data) => track(setKeys(data));
             keys = state.keys;
@@ -60,7 +70,9 @@ export function sessionFactory({ authDir, logger, log = console }) {
                 browser: Browsers.ubuntu("Cockpit"),
                 markOnlineOnConnect: false,
                 syncFullHistory: false,
-                shouldIgnoreJid: (jid) => Boolean(isJidBroadcast(jid) || isJidNewsletter(jid)),
+                shouldIgnoreJid: ignoreJid,
+                getMessage: async (key) => sent.get(key),
+                msgRetryCounterCache: retryCounter,
             });
 
             sock.ev.on("creds.update", () => saveCredsNow());
@@ -70,7 +82,12 @@ export function sessionFactory({ authDir, logger, log = console }) {
 
                 if (qr) {
                     qrCount += 1;
-                    if (qrCount > MAX_QR) return finish({ forget: true });
+                    const next = afterQr(qrCount, { hadLogin });
+                    if (next === "forget") return finish({ forget: true });
+                    if (next === "stop") {
+                        log.warn?.("whatsapp: o login salvo pediu QR e ninguém leu; parei sem apagar o login.");
+                        return finish({ forget: false });
+                    }
                     events.onState({ state: "qr", qr });
                 }
 
@@ -82,11 +99,18 @@ export function sessionFactory({ authDir, logger, log = console }) {
 
                 if (connection === "close") {
                     const code = lastDisconnect?.error?.output?.statusCode;
-                    if (code === DisconnectReason.loggedOut || code === 403) return finish({ forget: true });
+                    const reason = lastDisconnect?.error?.message ?? "sem motivo";
+                    if (afterClose(code) === "forget") {
+                        log.warn?.(`whatsapp: desconectado pelo celular (${code}: ${reason}); login apagado.`);
+                        return finish({ forget: true });
+                    }
 
                     retries += 1;
+                    const wait = Math.min(MAX_BACKOFF_MS, 2000 * retries);
+                    log.warn?.(`whatsapp: conexão caiu (${code ?? "sem código"}: ${reason}); reconectando em ${wait / 1000}s.`);
                     events.onState({ state: "connecting" });
-                    setTimeout(() => !closed && start().catch(fail), Math.min(MAX_BACKOFF_MS, 2000 * retries));
+                    const old = sock;
+                    setTimeout(() => !closed && reconnect(old).catch(fail), wait);
                 }
             });
 
@@ -101,13 +125,28 @@ export function sessionFactory({ authDir, logger, log = console }) {
             });
         }
 
+        /**
+         * Como o Ticketz: desmonta o socket que caiu (listeners e conexão) e
+         * espera as gravações de chave dele antes de reler o login, pra o
+         * novo não abrir com sessão de criptografia atrasada.
+         */
+        async function reconnect(old) {
+            try {
+                old?.ev.removeAllListeners();
+                old?.end(undefined);
+            } catch {}
+            await Promise.allSettled([...pending]);
+            if (!closed) await start();
+        }
+
         start().catch(fail);
 
         return {
             async send(jid, text) {
                 if (!sock) throw new Error("WhatsApp não conectado.");
-                const sent = await sock.sendMessage(jid, { text });
-                return sent?.key?.id ?? null;
+                const message = await sock.sendMessage(jid, { text });
+                sent.add(message);
+                return message?.key?.id ?? null;
             },
             /** Primeira forma do número que existe no WhatsApp, na ordem dada; o jid dele ou null. */
             async lookup(numbers) {
