@@ -5,6 +5,7 @@ use App\Domain\Assistant\AssistantTasks;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Projects\Presenters\SpaceTree;
 use App\Events\AgentSessionUpdated;
+use App\Jobs\CollectOpenCodeTask;
 use App\Jobs\FlushAssistantNotices;
 use App\Jobs\NotifyAssistant;
 use App\Models\AgentSession;
@@ -178,6 +179,63 @@ describe('api do MCP', function () {
 
         ($this->api)()->postJson("/api/assistant/projects/{$this->project->id}/instructions", ['text' => 'x'])->assertStatus(502);
         expect(AssistantTask::count())->toBe(0);
+        Http::assertNotSent(fn (Request $request) => str_contains($request->url(), '/opencode'));
+    });
+
+    it('recusa OpenCode explícito quando a chave não está configurada', function () {
+        Http::fake(['runner/settings/opencode' => Http::response(['configured' => false])]);
+
+        ($this->api)()->postJson("/api/assistant/projects/{$this->project->id}/instructions", [
+            'text' => 'roda os testes', 'agent' => 'opencode',
+        ])->assertConflict();
+
+        Http::assertNotSent(fn (Request $request) => $request->method() === 'POST');
+        expect(AssistantTask::count())->toBe(0);
+    });
+
+    it('envia a tarefa ao OpenCode quando ele é escolhido', function () {
+        Queue::fake();
+        Http::fake([
+            'runner/settings/opencode' => Http::response(['configured' => true]),
+            'runner/opencode/tasks' => Http::response(['message_id' => 'msg_test'], 202),
+        ]);
+
+        ($this->api)()->postJson("/api/assistant/projects/{$this->project->id}/instructions", [
+            'text' => 'analisa a pasta', 'agent' => 'opencode', 'mode' => 'plan',
+        ])->assertOk()->assertJson(['agent' => 'opencode', 'mode' => 'plan']);
+
+        $task = AssistantTask::sole();
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/opencode/tasks')
+            && $request['directory'] === $this->project->path
+            && $request['plan'] === true
+            && str_contains($request['text'], $task->marker()));
+        Queue::assertPushed(CollectOpenCodeTask::class, fn ($job) => $job->taskId === $task->id && $job->messageId === 'msg_test');
+    });
+
+    it('mantém a recusa por cota do Claude mesmo com OpenCode ativado', function () {
+        Http::fake(['runner/settings/opencode' => Http::response(['configured' => true])]);
+        $this->project->claudeAccount()->update(['limited_until' => now()->addHour()]);
+
+        ($this->api)()->postJson("/api/assistant/projects/{$this->project->id}/instructions", [
+            'text' => 'analisa a pasta',
+        ])->assertConflict();
+
+        Http::assertNothingSent();
+        expect(AssistantTask::count())->toBe(0);
+    });
+
+    it('prefere Claude quando os dois agentes estão disponíveis', function () {
+        Http::fake([
+            'runner/settings/opencode' => Http::response(['configured' => true]),
+            'runner/sessions/*/spawn' => Http::response(['status' => 'already_running']),
+            'runner/sessions/*/prompt' => Http::response(['ok' => true]),
+        ]);
+
+        ($this->api)()->postJson("/api/assistant/projects/{$this->project->id}/instructions", [
+            'text' => 'roda os testes',
+        ])->assertOk()->assertJsonPath('agent', 'claude');
+
+        Http::assertNotSent(fn (Request $request) => str_contains($request->url(), '/opencode'));
     });
 
     it('devolve a resposta da tarefa em partes', function () {

@@ -113,12 +113,13 @@ server.registerTool(
     {
         title: "Mandar instrução para um projeto",
         description:
-            "Cria uma tarefa numerada (#id) e manda pro Claude daquele projeto (abre o terminal se estiver fechado). O Cockpit já pede pra ele rodar num subagente em segundo plano — o terminal fica livre pro usuário — e responder com a marca da tarefa. A instrução deve ser completa e autossuficiente: o Claude do projeto não ouviu a conversa. Quando a tarefa terminar, chega um aviso [Cockpit] com o número dela e a resposta (ou, se for grande, a indicação de ler com get_task). Se o usuário pediu algo pra fazer com a resposta (ex.: repassar pra outro projeto), descreva em `then`: volta junto no aviso pra você executar. " +
+            "Cria uma tarefa numerada (#id) e a manda para o projeto. Use Claude por padrão. Se o Claude estiver indisponível, informe o usuário. Só use agente: \"opencode\" se o usuário pedir expressamente o OpenCode, com chave configurada. A instrução deve ser completa e autossuficiente. Quando a tarefa terminar, chega um aviso [Cockpit] com o número dela e a resposta (ou, se for grande, a indicação de ler com get_task). Se o usuário pediu algo pra fazer com a resposta (ex.: repassar pra outro projeto), descreva em `then`: volta junto no aviso pra você executar. " +
             "Modo plano: quando o usuário pedir pra planejar, fazer um plano ou pensar antes de mexer, use modo: \"plano\". O projeto reabre em modo plano de verdade (mesma conversa), o plano abre no Cockpit pro usuário aprovar ou comentar e, aprovado, ele executa no modo auto; a tarefa volta pra você no fim. " +
             "Se o projeto estiver ocupado, a resposta diz o que ele está fazendo: decida pelo que o usuário falou (pediu pra parar ou é urgente = se_ocupado: \"interromper\"; 'depois', 'quando terminar' ou continuação do que ele já faz = \"fila\"). Na dúvida, pergunte \"interrompo ou coloco na fila?\" e chame de novo.",
         inputSchema: {
             project: z.string().describe("id (de list_projects) ou nome do projeto"),
-            instruction: z.string().min(1).describe("o que o Claude do projeto deve fazer"),
+            instruction: z.string().min(1).describe("o que o agente do projeto deve fazer"),
+            agente: z.enum(["claude", "opencode"]).optional().describe("Agente escolhido explicitamente pelo usuário. Se omitido, usa Claude."),
             then: z
                 .string()
                 .optional()
@@ -132,12 +133,16 @@ server.registerTool(
                 .describe("número de uma tarefa já respondida: o Cockpit anexa a resposta inteira dela à instrução (pra repassar um contrato ou relatório sem você copiar)"),
         },
     },
-    async ({ project, instruction, then, modo, se_ocupado, com_resposta_da_tarefa }) => {
+    async ({ project, instruction, then, modo, se_ocupado, com_resposta_da_tarefa, agente }) => {
         try {
             const match = await resolveProject(project);
-            const body = { text: instruction, then, mode: modo === "plano" ? "plan" : undefined, if_busy: { fila: "queue", interromper: "interrupt" }[se_ocupado], with_task_reply: com_resposta_da_tarefa };
+            const body = { text: instruction, then, agent: agente, mode: modo === "plano" ? "plan" : undefined, if_busy: { fila: "queue", interromper: "interrupt" }[se_ocupado], with_task_reply: com_resposta_da_tarefa };
             const result = await api(`projects/${match.id}/instructions`, { method: "POST", body: JSON.stringify(body) }, 2 * MINUTES);
             const plan = result.mode === "plan";
+            if (result.agent === "opencode") {
+                return text(`Tarefa #${result.task} enviada ao OpenCode de ${match.name}`
+                    + (plan ? " em modo Plano. O plano volta como resposta da tarefa." : "."));
+            }
             return text(
                 `Tarefa #${result.task} enviada para ${match.name}` +
                     (plan

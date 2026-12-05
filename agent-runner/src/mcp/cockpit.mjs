@@ -62,6 +62,18 @@ const server = new McpServer(
 );
 
 server.registerTool(
+    "enviar_para_opencode",
+    {
+        description: "Envia uma tarefa ao chat OpenCode deste projeto somente quando o usuário pedir expressamente. Inclua o plano, o contexto e os critérios de entrega na instrução. Requer uma chave do OpenCode configurada no Cockpit.",
+        inputSchema: {
+            text: z.string().min(1).max(100000).describe("Instrução completa para o OpenCode"),
+            mode: z.enum(["direct", "plan"]).optional().describe("Use plan quando o usuário pedir somente um plano"),
+        },
+    },
+    (args) => call("POST", "/api/assistant/opencode/instructions", args),
+);
+
+server.registerTool(
     "status",
     {
         description:

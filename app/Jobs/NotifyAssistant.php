@@ -6,6 +6,7 @@ use App\Domain\Agents\Services\SessionLiveness;
 use App\Domain\Assistant\ApprovalRelay;
 use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\ProjectNotices;
 use App\Models\AgentSession;
 use App\Models\Approval;
 use App\Models\AssistantTask;
@@ -44,6 +45,11 @@ class NotifyAssistant implements ShouldQueue
         }
 
         $task = $this->taskId ? AssistantTask::find($this->taskId) : null;
+
+        // Sino desligado no dock: só o resultado das tarefas que ele mandou.
+        if ($task === null && ! ProjectNotices::enabled()) {
+            return;
+        }
 
         // Esperando o usuário ou conversa grande numa sessão que o Cockpit
         // não abriu (ex.: Claude no VSCode na pasta do projeto, que os hooks

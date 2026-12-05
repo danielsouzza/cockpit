@@ -26,8 +26,8 @@ import { useChatSession } from './useChatSession';
  * do VS Code (menu /, modos, esforço, permissões, rewind, MCP…), com a
  * cara do Cockpit. Conta: a do Cockpit (projects.claude-account).
  */
-export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, project, claudeAccounts, claudeAccount, onAccountSwitched, header }) {
-    const { history, state, pending, draft, error, setError, send, rpc } = useChatSession(wsUrl, { onExit, onNotRunning });
+export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onReady, onDisconnected, project, claudeAccounts, claudeAccount, onAccountSwitched, header }) {
+    const { history, state, pending, draft, error, setError, send, rpc } = useChatSession(wsUrl, { onExit, onNotRunning, onReady, onDisconnected });
     const [panel, setPanel] = useState(null); // { id, ...props }
     const [focus, setFocus] = useState(() => readPref('cc-focus') === '1');
     const inputRef = useRef(null);

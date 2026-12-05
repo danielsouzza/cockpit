@@ -1343,6 +1343,14 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .cc-q-steps span[data-active] { background: var(--color-accent-900); color: var(--color-accent-300); }
 .cc-q-steps span[data-done] { color: var(--cc-add); }
 
+.cc-opencode-question .cc-q-steps { flex-wrap: wrap; }
+.cc-opencode-question .cc-choices { max-height: min(38vh, 360px); overflow: auto; }
+.cc-opencode-question .cc-prompt-foot { padding-top: 8px; }
+.cc-question-check { display: grid; flex: 0 0 18px; height: 18px; place-items: center; border: 1px solid var(--cc-line); border-radius: 4px; }
+.cc-choice[data-selected] .cc-question-check { background: var(--color-accent-900); color: var(--color-accent-300); border-color: currentColor; }
+.cc-question-other { margin-top: 4px; border: 1px solid var(--cc-line); }
+.cc-question-other:focus-within { border-color: var(--color-accent); background: var(--cc-sel); }
+
 .cc-overlay { position: absolute; inset: 0; z-index: 30; background: var(--color-surface); display: flex; }
 .cc-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cc-panel-head { flex: none; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px; border-bottom: 1px solid var(--color-divider); }

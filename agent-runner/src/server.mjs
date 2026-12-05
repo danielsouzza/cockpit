@@ -48,6 +48,7 @@ import {
 } from "./chatRegistry.mjs";
 import { sessionUi, setSessionUi, defaultUi, setDefaultUi } from "./sessionUi.mjs";
 import { interruptSession, interrupts } from "./interrupt.mjs";
+import { attachOpenCodeChat, delegateToOpenCode, openCodeDelegationResult, openCodeKeyStatus, updateOpenCodeKey } from "./openCodeChat.mjs";
 
 const PORT = process.env.COCKPIT_AGENT_RUNNER_PORT ?? 8090;
 const token = loadToken();
@@ -154,6 +155,45 @@ app.use((req, res, next) => {
     }
 
     next();
+});
+
+app.get("/settings/opencode", async (_req, res) => {
+    try {
+        res.json(await openCodeKeyStatus());
+    } catch {
+        res.status(500).json({ message: "Não foi possível consultar a chave do OpenCode." });
+    }
+});
+
+app.put("/settings/opencode", async (req, res) => {
+    const key = req.body?.key;
+    if (key !== null && (typeof key !== "string" || !/^\S{1,512}$/.test(key))) {
+        return res.status(422).json({ message: "Informe uma chave de API válida." });
+    }
+    try {
+        res.json(await updateOpenCodeKey(key));
+    } catch {
+        res.status(502).json({ message: "Não foi possível atualizar a configuração do OpenCode." });
+    }
+});
+
+app.post("/opencode/tasks", async (req, res) => {
+    const { directory, text, plan } = req.body ?? {};
+    if (typeof directory !== "string" || typeof text !== "string" || !text.trim()) return res.sendStatus(422);
+    try {
+        res.status(202).json(await delegateToOpenCode(directory, text, plan === true));
+    } catch (error) {
+        res.status(error.status ?? 502).json({ message: error.status ? error.message : "Não foi possível iniciar a tarefa no OpenCode." });
+    }
+});
+
+app.get("/opencode/tasks/:message", async (req, res) => {
+    if (typeof req.query.directory !== "string" || !/^msg_[a-zA-Z0-9]+$/.test(req.params.message)) return res.sendStatus(422);
+    try {
+        res.json(await openCodeDelegationResult(req.query.directory, req.params.message));
+    } catch {
+        res.status(502).json({ message: "Não foi possível consultar a tarefa no OpenCode." });
+    }
 });
 
 // Sessions with a live `claude` process — Cockpit's source of truth for
@@ -465,6 +505,11 @@ server.on("upgrade", (req, socket, head) => {
         return;
     }
 
+    if (url.pathname === "/ws/chat/opencode" && url.searchParams.has("directory")) {
+        wss.handleUpgrade(req, socket, head, (ws) => attachOpenCodeChat(ws, url.searchParams.get("directory")));
+        return;
+    }
+
     const sessionMatch = url.pathname.match(/^\/ws\/sessions\/(\d+|login|login-[a-z0-9-]+)$/);
     if (sessionMatch) {
         wss.handleUpgrade(req, socket, head, (ws) => {
@@ -535,11 +580,15 @@ server.on("upgrade", (req, socket, head) => {
 
     // Ditado do dock pelo reconhecimento do Claude (dictate.mjs), com o
     // login da conta do terminal do assistente.
-    const dictateMatch = url.pathname.match(/^\/ws\/dictate\/(\d+)$/);
+    const dictateMatch = url.pathname.match(/^\/ws\/dictate\/(\d+|opencode)$/);
     if (dictateMatch) {
-        const configDir = (getSession(dictateMatch[1]) ?? getChat(dictateMatch[1]))?.configDir ?? claudeConfigDir(null);
+        const id = dictateMatch[1];
+        const configDir = (getSession(id) ?? getChat(id))?.configDir ?? claudeConfigDir(null);
+        const accessToken = id === "opencode"
+            ? findAccessToken([configDir, ...accountDirs()])
+            : readAccessToken(configDir);
         wss.handleUpgrade(req, socket, head, (ws) =>
-            attachDictation(ws, { token: readAccessToken(configDir), language: url.searchParams.get("language") || "pt" }),
+            attachDictation(ws, { token: accessToken, language: url.searchParams.get("language") || "pt" }),
         );
         return;
     }

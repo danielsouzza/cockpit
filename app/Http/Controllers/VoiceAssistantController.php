@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\ProjectNotices;
 use App\Domain\Assistant\VoiceSettings;
 use App\Events\AgentSessionUpdated;
 use App\Jobs\FlushAssistantNotices;
@@ -72,6 +73,14 @@ class VoiceAssistantController extends Controller
     }
 
     /** Esc no terminal do assistente: para o que ele estiver fazendo. */
+    /** Sino do dock: avisos dos projetos pro assistente (ProjectNotices). */
+    public function notices(Request $request): JsonResponse
+    {
+        ProjectNotices::setEnabled($request->validate(['on' => ['required', 'boolean']])['on']);
+
+        return response()->json(['on' => ProjectNotices::enabled()]);
+    }
+
     public function interrupt(): JsonResponse
     {
         try {

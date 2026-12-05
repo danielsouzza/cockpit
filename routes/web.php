@@ -10,6 +10,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\IntegrationController;
 use App\Http\Controllers\KeepAwakeController;
 use App\Http\Controllers\NewProjectController;
+use App\Http\Controllers\OpenCodeSettingsController;
 use App\Http\Controllers\ProjectAndroidController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectDockerController;
@@ -89,6 +90,7 @@ Route::post('/assistant/start', [VoiceAssistantController::class, 'start'])->nam
 Route::post('/assistant/message', [VoiceAssistantController::class, 'message'])->name('assistant.message');
 Route::post('/assistant/speech', [VoiceAssistantController::class, 'speech'])->name('assistant.speech');
 Route::post('/assistant/interrupt', [VoiceAssistantController::class, 'interrupt'])->name('assistant.interrupt');
+Route::post('/assistant/notices', [VoiceAssistantController::class, 'notices'])->name('assistant.notices');
 Route::get('/assistant/tasks', [VoiceAssistantController::class, 'tasks'])->name('assistant.tasks');
 Route::get('/assistant/state', [VoiceAssistantController::class, 'state'])->name('assistant.state');
 Route::post('/assistant/crons/{id}/stop', [VoiceAssistantController::class, 'stopCron'])->name('assistant.crons.stop');
@@ -104,6 +106,8 @@ Route::post('/assistant/telegram/notices', [AssistantTelegramController::class, 
 Route::post('/assistant/telegram/disconnect', [AssistantTelegramController::class, 'disconnect'])->name('assistant.telegram.disconnect');
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+Route::get('/settings/opencode', [OpenCodeSettingsController::class, 'show'])->name('settings.opencode');
+Route::put('/settings/opencode', [OpenCodeSettingsController::class, 'update'])->name('settings.opencode.update');
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');
 Route::put('/settings/assistant', [SettingsController::class, 'updateAssistant'])->name('settings.assistant.update');
 Route::get('/settings/keep-awake', [KeepAwakeController::class, 'status'])->name('settings.keep-awake');

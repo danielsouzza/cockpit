@@ -46,7 +46,10 @@ function modelChipName(state) {
     return (m.displayName ?? m.value).replace(/\s*\(.*\)$/, '');
 }
 
-export default function Composer({ state, send, rpc, sections, busy, disabled, dictateUrl, inputRef: externalRef, onEscape }) {
+export default function Composer({
+    state, send, rpc, sections = [], busy, disabled, submitDisabled, dictateUrl, inputRef: externalRef, onEscape,
+    placeholder = 'Peça ao Claude…', modes = MODES, claudeControls = true, onDictationError,
+}) {
     const [text, setText] = useState('');
     const [attachments, setAttachments] = useState([]);
     const [menu, setMenu] = useState(null); // { kind: 'slash' | 'mention', query }
@@ -59,16 +62,16 @@ export default function Composer({ state, send, rpc, sections, busy, disabled, d
     const dictation = useClaudeDictation({
         url: dictateUrl,
         onFinal: (t) => setText((cur) => (cur ? `${cur.replace(/\s+$/, '')} ${t}` : t)),
-        onError: () => {},
+        onError: onDictationError,
     });
 
     // Menu "/" e "@" a partir do texto antes do cursor.
     const syncMenu = (value, caret) => {
         const before = value.slice(0, caret);
         const slash = before.match(/^\/([^\s]*)$/);
-        if (slash) return setMenu({ kind: 'slash', query: slash[1].toLowerCase() });
+        if (slash && sections.length) return setMenu({ kind: 'slash', query: slash[1].toLowerCase() });
         const at = before.match(/(?:^|\s)@([^\s]*)$/);
-        if (at) return setMenu({ kind: 'mention', query: at[1] });
+        if (at && claudeControls) return setMenu({ kind: 'mention', query: at[1] });
         setMenu(null);
     };
 
@@ -118,12 +121,13 @@ export default function Composer({ state, send, rpc, sections, busy, disabled, d
         });
     };
 
-    const submit = () => {
+    const submit = async () => {
         const value = text.trim();
-        if ((!value && !attachments.length) || disabled) return;
-        send({ type: 'prompt', text: value, attachments: attachments.map(({ kind, mime, data, name }) => ({ kind, mime, data, name })) });
-        setText('');
-        setAttachments([]);
+        if ((!value && !attachments.length) || disabled || submitDisabled) return;
+        const result = send({ type: 'prompt', text: value, attachments: attachments.map(({ kind, mime, data, name }) => ({ kind, mime, data, name })) });
+        if (result === false || (result?.then && !await result)) return;
+        setText((current) => current === text ? '' : current);
+        setAttachments((current) => current.filter((attachment) => !attachments.includes(attachment)));
         closeMenu();
     };
 
@@ -143,8 +147,8 @@ export default function Composer({ state, send, rpc, sections, busy, disabled, d
         }
         if (e.key === 'Tab' && e.shiftKey) {
             e.preventDefault();
-            const i = MODES.findIndex((m) => m.value === state?.permissionMode);
-            rpc('set_mode', { mode: MODES[(i + 1) % MODES.length].value }).catch(() => {});
+            const i = modes.findIndex((m) => m.value === state?.permissionMode);
+            rpc('set_mode', { mode: modes[(i + 1) % modes.length].value }).catch(() => {});
             return;
         }
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -168,10 +172,18 @@ export default function Composer({ state, send, rpc, sections, busy, disabled, d
     };
 
     const onPaste = (e) => {
-        const items = Array.from(e.clipboardData?.items ?? []).filter((i) => i.kind === 'file');
-        if (!items.length) return;
+        const pasted = Array.from(e.clipboardData?.files ?? []);
+        if (!pasted.length) {
+            for (const item of e.clipboardData?.items ?? []) {
+                if (item.kind === 'file') {
+                    const file = item.getAsFile();
+                    if (file) pasted.push(file);
+                }
+            }
+        }
+        if (!pasted.length) return;
         e.preventDefault();
-        addFiles(items.map((i) => i.getAsFile()).filter(Boolean));
+        addFiles(pasted);
     };
 
     // Altura acompanha o texto. Quadro escondido (scrollHeight 0) não mede:
@@ -199,7 +211,7 @@ export default function Composer({ state, send, rpc, sections, busy, disabled, d
     // Ações do menu que precisam do composer.
     useEffect(() => {
         const el = inputRef.current;
-        if (!el) return undefined;
+        if (!el || !claudeControls) return undefined;
         const attach = () => fileRef.current?.click();
         const mention = () => {
             setText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}@`);
@@ -212,9 +224,9 @@ export default function Composer({ state, send, rpc, sections, busy, disabled, d
             el.removeEventListener('cc:attach', attach);
             el.removeEventListener('cc:mention', mention);
         };
-    }, [inputRef]);
+    }, [inputRef, claudeControls]);
 
-    const mode = MODES.find((m) => m.value === state?.permissionMode) ?? MODES[0];
+    const mode = modes.find((m) => m.value === state?.permissionMode) ?? modes[0];
     let flatIndex = -1;
 
     return (
@@ -275,7 +287,7 @@ export default function Composer({ state, send, rpc, sections, busy, disabled, d
                     rows={1}
                     value={text}
                     disabled={disabled}
-                    placeholder={disabled ? 'Conectando…' : 'Peça ao Claude…'}
+                    placeholder={disabled ? 'Conectando…' : placeholder}
                     onChange={(e) => {
                         setText(e.target.value);
                         syncMenu(e.target.value, e.target.selectionStart);
@@ -296,15 +308,15 @@ export default function Composer({ state, send, rpc, sections, busy, disabled, d
                                 <Popover.Close asChild>
                                     <button type="button" className="cc-pop-item" onClick={() => fileRef.current?.click()}><IconFile size={15} /> Anexar arquivo</button>
                                 </Popover.Close>
-                                <Popover.Close asChild>
+                                {claudeControls && <Popover.Close asChild>
                                     <button type="button" className="cc-pop-item" onClick={() => inputRef.current?.dispatchEvent(new Event('cc:mention'))}><IconAt size={15} /> Mencionar arquivo do projeto</button>
-                                </Popover.Close>
+                                </Popover.Close>}
                             </Popover.Content>
                         </Popover.Portal>
                     </Popover.Root>
-                    <button type="button" className="cc-icon-btn" title="Comandos" onClick={startSlash}><IconSlash /></button>
+                    {sections.length > 0 && <button type="button" className="cc-icon-btn" title="Comandos" onClick={startSlash}><IconSlash /></button>}
 
-                    <ModelPopover state={state} rpc={rpc} />
+                    <ModelPopover state={state} rpc={rpc} claudeControls={claudeControls} />
 
                     <span className="cc-grow" />
 
@@ -320,12 +332,12 @@ export default function Composer({ state, send, rpc, sections, busy, disabled, d
                         </button>
                     )}
 
-                    <ModePopover state={state} rpc={rpc} mode={mode} />
+                    <ModePopover state={state} rpc={rpc} mode={mode} modes={modes} claudeControls={claudeControls} />
 
                     {busy && !text.trim() ? (
                         <button type="button" className="cc-send" data-stop="" title="Parar (Esc)" onClick={() => send({ type: 'interrupt' })}><IconStop /></button>
                     ) : (
-                        <button type="button" className="cc-send" title="Enviar (Enter)" disabled={disabled || (!text.trim() && !attachments.length)} onClick={submit}><IconSend /></button>
+                        <button type="button" className="cc-send" title="Enviar (Enter)" disabled={disabled || submitDisabled || (!text.trim() && !attachments.length)} onClick={submit}><IconSend /></button>
                     )}
                 </div>
             </div>
@@ -443,21 +455,22 @@ export function EffortSlider({ value, levels, onChange }) {
     );
 }
 
-function ModelPopover({ state, rpc }) {
+function ModelPopover({ state, rpc, claudeControls }) {
     const model = currentModel(state);
     const levels = model?.supportedEffortLevels;
     return (
         <Popover.Root>
             <Popover.Trigger asChild>
-                <button type="button" className="cc-chip" title="Modelo e esforço">
+                <button type="button" className="cc-chip" title={claudeControls ? 'Modelo e esforço' : 'Modelo'}>
                     <span>{modelChipName(state)}</span>
-                    {model?.supportsEffort !== false && <span className="cc-dim">{effortLabel(state?.effort)}</span>}
+                    {claudeControls && model?.supportsEffort !== false && <span className="cc-dim">{effortLabel(state?.effort)}</span>}
                 </button>
             </Popover.Trigger>
             <Popover.Portal>
                 <Popover.Content className="cc-pop cc-pop-wide cc-pop-models" side="top" align="start" sideOffset={8} collisionPadding={8}>
                     <div className="cc-pop-title">Modelo</div>
                     <div className="cc-pop-scroll">
+                    {!claudeControls && !state?.models?.length && <div className="cc-menu-empty">Nenhum modelo disponível</div>}
                     {(state?.models ?? []).map((m) => (
                         <Popover.Close asChild key={m.value}>
                             <button type="button" className="cc-pop-item cc-pop-rich" onClick={() => rpc('set_model', { model: m.value === 'default' ? null : m.value }).catch(() => {})}>
@@ -470,18 +483,20 @@ function ModelPopover({ state, rpc }) {
                         </Popover.Close>
                     ))}
                     </div>
-                    <div className="cc-pop-sep" />
-                    <div className="cc-pop-row">
-                        <span>Esforço <span className="cc-dim">({effortLabel(state?.effort)})</span></span>
-                        <EffortSlider value={state?.effort} levels={levels} onChange={(level) => rpc('set_effort', { level }).catch(() => {})} />
-                    </div>
+                    {claudeControls && <>
+                        <div className="cc-pop-sep" />
+                        <div className="cc-pop-row">
+                            <span>Esforço <span className="cc-dim">({effortLabel(state?.effort)})</span></span>
+                            <EffortSlider value={state?.effort} levels={levels} onChange={(level) => rpc('set_effort', { level }).catch(() => {})} />
+                        </div>
+                    </>}
                 </Popover.Content>
             </Popover.Portal>
         </Popover.Root>
     );
 }
 
-function ModePopover({ state, rpc, mode }) {
+function ModePopover({ state, rpc, mode, modes, claudeControls }) {
     const Icon = mode.icon;
     return (
         <Popover.Root>
@@ -495,7 +510,7 @@ function ModePopover({ state, rpc, mode }) {
                     <div className="cc-pop-title">
                         Modos <span className="cc-kbd-hint"><kbd>⇧</kbd> + <kbd>tab</kbd> pra alternar</span>
                     </div>
-                    {MODES.map((m) => {
+                    {modes.map((m) => {
                         const MIcon = m.icon;
                         return (
                             <Popover.Close asChild key={m.value}>
@@ -510,19 +525,21 @@ function ModePopover({ state, rpc, mode }) {
                             </Popover.Close>
                         );
                     })}
-                    <div className="cc-pop-sep" />
-                    <div className="cc-pop-row">
-                        <span><IconBrain size={16} /> Esforço <span className="cc-dim">({effortLabel(state?.effort)})</span></span>
-                        <EffortSlider value={state?.effort} levels={currentModel(state)?.supportedEffortLevels} onChange={(level) => rpc('set_effort', { level }).catch(() => {})} />
-                    </div>
-                    <div className="cc-pop-row">
-                        <span><IconBrain size={16} /> Thinking</span>
-                        <Switch on={state?.thinking !== false} onChange={(on) => rpc('set_thinking', { on }).catch(() => {})} />
-                    </div>
-                    <div className="cc-pop-row">
-                        <span><IconRocket size={16} /> Ultracode</span>
-                        <Switch on={Boolean(state?.ultracode)} onChange={(on) => rpc('set_ultracode', { on }).catch(() => {})} />
-                    </div>
+                    {claudeControls && <>
+                        <div className="cc-pop-sep" />
+                        <div className="cc-pop-row">
+                            <span><IconBrain size={16} /> Esforço <span className="cc-dim">({effortLabel(state?.effort)})</span></span>
+                            <EffortSlider value={state?.effort} levels={currentModel(state)?.supportedEffortLevels} onChange={(level) => rpc('set_effort', { level }).catch(() => {})} />
+                        </div>
+                        <div className="cc-pop-row">
+                            <span><IconBrain size={16} /> Thinking</span>
+                            <Switch on={state?.thinking !== false} onChange={(on) => rpc('set_thinking', { on }).catch(() => {})} />
+                        </div>
+                        <div className="cc-pop-row">
+                            <span><IconRocket size={16} /> Ultracode</span>
+                            <Switch on={Boolean(state?.ultracode)} onChange={(on) => rpc('set_ultracode', { on }).catch(() => {})} />
+                        </div>
+                    </>}
                 </Popover.Content>
             </Popover.Portal>
         </Popover.Root>

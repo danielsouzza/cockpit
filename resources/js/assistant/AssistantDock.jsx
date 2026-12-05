@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { useDockSlot } from './dockSlot';
 import { currentSpeechAnalyser, setBrowserVoice, speak, unlockAudio } from './speak';
 import { lostDictationMessage, speechDecision, transientDictationError } from './voiceLogic';
-import Turn, { SpeakerIcon, TasksMenu } from './Turn';
+import Turn, { BellIcon, SpeakerIcon, TasksMenu } from './Turn';
 import { elapsed, LIVE, useAssistantTasks, useConversation, useNow } from './useConversation';
 import { speechControls, useSpeech } from './useSpeech';
 import { claudeDictationSupported, useClaudeDictation } from './useClaudeDictation';
@@ -514,6 +514,31 @@ export default function AssistantDock() {
         </span>
     );
 
+    // Avisos dos projetos pro assistente (servidor, vale pra todas as abas).
+    const [notices, setNotices] = useState(assistant?.project_notices !== false);
+    const toggleNotices = async () => {
+        const on = !notices;
+        setNotices(on);
+        try {
+            await getJson(route('assistant.notices'), { method: 'POST', headers: { 'Content-Type': 'application/json', ...xsrfHeader() }, body: JSON.stringify({ on }) });
+        } catch {
+            setNotices(!on);
+        }
+    };
+    const noticesButton = (
+        <button
+            type="button"
+            className="assistant-icon-btn"
+            data-active={notices ? undefined : ''}
+            onClick={toggleNotices}
+            title={notices ? 'Avisos dos projetos: ligados' : 'Avisos dos projetos: desligados'}
+            aria-label={notices ? 'Desligar avisos dos projetos' : 'Ligar avisos dos projetos'}
+            aria-pressed={!notices}
+        >
+            <BellIcon off={!notices} />
+        </button>
+    );
+
     const muteButton = (
         <button
             type="button"
@@ -589,6 +614,7 @@ export default function AssistantDock() {
                         <strong>{name}</strong>
                         <span className="assistant-phase">{phase === 'idle' ? '' : PHASE_LABEL[phase]}</span>
                         <span className="assistant-spacer" />
+                        {noticesButton}
                         {muteButton}
                         <button type="button" className="assistant-icon-btn" onClick={() => setOpen(true)} title="Abrir a conversa" aria-label="Abrir a conversa">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
@@ -641,6 +667,7 @@ export default function AssistantDock() {
                         <TelegramControl active={open} />
                         <WhatsAppControl active={open} />
                         {controls}
+                        {noticesButton}
                         {muteButton}
                         <button type="button" className="assistant-head-btn" onClick={() => setOpen(false)} title="Esconder">×</button>
                     </header>

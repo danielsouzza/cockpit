@@ -321,3 +321,33 @@ describe('canais não engolem falha', function () {
         Log::shouldNotHaveReceived('warning');
     });
 });
+
+describe('sino do dock: avisos dos projetos desligados', function () {
+    beforeEach(function () {
+        Queue::fake([FlushAssistantNotices::class]);
+        $this->live = [(string) $this->assistant->id];
+        $this->notify = fn (string $status, ?int $taskId = null, ?string $notice = null) => (new NotifyAssistant($this->session->id, $status, $taskId, $notice))->handle(app(AssistantWorkspace::class), app(SessionLiveness::class));
+        $this->flush = fn () => (new FlushAssistantNotices)->handle(app(AssistantWorkspace::class), app(SessionLiveness::class));
+        $this->texts = fn () => array_column(array_column(runnerCalls('/prompt'), 1), 'text');
+    });
+
+    it('ligado por padrão: o aviso chega', function () {
+        ($this->notify)('limit', null, 'Loja parou no limite.');
+        ($this->flush)();
+
+        expect(($this->texts)())->toBe(['[Cockpit] Loja parou no limite.']);
+    });
+
+    it('desligado: aviso que ele não pediu não chega; resultado de tarefa dele chega', function () {
+        $this->withoutMiddleware()->postJson('/assistant/notices', ['on' => false])->assertOk()->assertJson(['on' => false]);
+        $task = AssistantTask::create(['project_id' => $this->project->id, 'instruction' => 'faz X', 'status' => AssistantTask::STATUS_DONE, 'reply' => 'feito']);
+
+        ($this->notify)('limit', null, 'Loja parou no limite.');
+        ($this->notify)(AgentSession::STATUS_NEEDS_INPUT);
+        ($this->notify)(AgentSession::STATUS_AWAITING_REVIEW, $task->id);
+        ($this->flush)();
+
+        expect(($this->texts)())->toHaveCount(1)
+            ->and(($this->texts)()[0])->toContain("Tarefa #{$task->id}")->not->toContain('limite');
+    });
+});

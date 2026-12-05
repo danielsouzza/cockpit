@@ -1,5 +1,6 @@
 import AccountUsage from '@/Components/AccountUsage';
 import MarkdownView from '@/Components/MarkdownView';
+import OpenCodeSettings from '@/Components/OpenCodeSettings';
 import Spinner from '@/Components/Spinner';
 import Terminal from '@/Components/Terminal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -619,6 +620,7 @@ export default function Settings({ voice, providers }) {
                 </header>
                 <div className="stack" style={{ gap: '16px' }}>
                     <ClaudeAccountsSection />
+                    <OpenCodeSettings />
                     <InstructionsSection />
                     <AssistantSection />
                     <TelegramSection />

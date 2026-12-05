@@ -4,18 +4,22 @@ namespace App\Http\Controllers\Api;
 
 use App\Domain\Agents\Approvals;
 use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Agents\Services\OpenCodeDispatch;
 use App\Domain\Agents\Services\SessionLiveness;
 use App\Domain\Assistant\AssistantTasks;
 use App\Domain\Assistant\AssistantTurn;
 use App\Domain\Projects\Services\MonorepoService;
 use App\Http\Controllers\Controller;
+use App\Jobs\CollectOpenCodeTask;
 use App\Models\AgentSession;
 use App\Models\Approval;
 use App\Models\AssistantTask;
 use App\Models\Project;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * What the voice assistant's `projects` MCP server talks to
@@ -28,6 +32,7 @@ class AssistantController extends Controller
         private readonly DispatchSessionService $dispatcher,
         private readonly SessionLiveness $liveness,
         private readonly AssistantTasks $tasks,
+        private readonly OpenCodeDispatch $openCode,
     ) {}
 
     public function index(): JsonResponse
@@ -89,6 +94,7 @@ class AssistantController extends Controller
             'then' => ['nullable', 'string', 'max:5000'],
             // plan = reabre o projeto em modo plano; o plano passa pelo modal.
             'mode' => ['nullable', 'in:direct,plan'],
+            'agent' => ['nullable', 'in:claude,opencode'],
             // Modo plano com o projeto no meio de um turno: espera ou corta.
             'if_busy' => ['nullable', 'in:queue,interrupt'],
             // Resposta de outra tarefa, anexada inteira aqui (o assistente
@@ -105,6 +111,17 @@ class AssistantController extends Controller
 
             $data['text'] .= "\n\nResposta da tarefa #{$source->id} (projeto {$source->project?->name}):\n{$source->reply}";
         }
+
+        $agent = $data['agent'] ?? null;
+        $plan = ($data['mode'] ?? null) === 'plan';
+        if ($agent === 'opencode') {
+            if (! $this->openCode->enabled()) {
+                return response()->json(['message' => 'Ative o OpenCode com uma chave de API em Configurações.'], 409);
+            }
+
+            return $this->sendToOpenCode($this->tasks->create($project, $data['text'], $data['then'] ?? null), $plan);
+        }
+
         // Pedido esperando o usuário (permissão/pergunta/plano): o texto cairia
         // em cima do prompt. A decisão é dele, no modal do Cockpit.
         if (Approval::query()->pending()->where('project_id', $project->id)->exists()) {
@@ -115,8 +132,7 @@ class AssistantController extends Controller
             return response()->json(['message' => AssistantPowersController::expiredMessage($project)], 409);
         }
 
-        // Conta no limite: a instrução bateria no limite de novo e a tarefa
-        // ficaria parada. Troca antes (ou espera o horário).
+        // A conta em uso precisa ter cota antes de receber uma nova tarefa.
         $account = $project->claudeAccount();
         if ($account->isLimited()) {
             $until = $account->limited_until->setTimezone(config('app.timezone'))->format('H:i');
@@ -129,7 +145,7 @@ class AssistantController extends Controller
 
         $queued = $agentSession->status === AgentSession::STATUS_RUNNING;
 
-        if (($data['mode'] ?? null) === 'plan') {
+        if ($plan) {
             return $this->instructPlan($project, $agentSession, $data);
         }
 
@@ -141,7 +157,40 @@ class AssistantController extends Controller
             return response()->json(['message' => 'Não consegui abrir o terminal desse projeto (agent-runner fora do ar?).'], 502);
         }
 
-        return response()->json(['ok' => true, 'queued' => $queued, 'task' => $task->id]);
+        return response()->json(['ok' => true, 'queued' => $queued, 'task' => $task->id, 'agent' => 'claude']);
+    }
+
+    public function instructOpenCodeForPath(Request $request): JsonResponse
+    {
+        $data = $request->validate(['path' => ['required', 'string']]);
+        $project = Project::query()->userProjects()->where('path', $data['path'])->firstOrFail();
+        $request->merge(['agent' => 'opencode']);
+
+        return $this->instruct($request, $project);
+    }
+
+    private function sendToOpenCode(AssistantTask $task, bool $plan): JsonResponse
+    {
+        try {
+            $message = $this->openCode->send($task, $plan);
+        } catch (ConnectionException|RuntimeException $error) {
+            $task->delete();
+            $busy = $error->getCode() === 409;
+
+            return response()->json([
+                'message' => $busy ? $error->getMessage() : 'Não consegui enviar a tarefa ao OpenCode.',
+            ], $busy ? 409 : 502);
+        }
+
+        CollectOpenCodeTask::dispatch($task->id, $message, now()->addHour()->timestamp)->delay(now()->addSeconds(5));
+
+        return response()->json([
+            'ok' => true,
+            'task' => $task->id,
+            'queued' => false,
+            'agent' => 'opencode',
+            'mode' => $plan ? 'plan' : 'direct',
+        ]);
     }
 
     /**

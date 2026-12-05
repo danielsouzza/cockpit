@@ -17,7 +17,7 @@ class AndroidImages
     private const BUILD_TIMEOUT = 3000;
 
     /** Sobe quando docker/android/emulator muda de forma incompatível. */
-    private const EMULATOR_REV = 2;
+    private const EMULATOR_REV = 3;
 
     /** Onde a system image fica no volume do SDK compartilhado. */
     public static function systemImagePath(int $api): string

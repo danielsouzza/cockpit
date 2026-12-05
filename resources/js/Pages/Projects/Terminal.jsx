@@ -1,5 +1,6 @@
 import Spinner from '@/Components/Spinner';
 import AgentView from '@/Components/AgentView';
+import OpenCodeView from '@/Components/chat/OpenCodeView';
 import AndroidPreview from '@/Components/preview/AndroidPreview';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import Dialog from '@/Components/ui/Dialog';
@@ -1061,7 +1062,8 @@ export default function Terminal({
     const [agentSession, setAgentSession] = useState(initialAgentSession);
     // Troca de conta sobe outro `claude` na mesma sessão: remonta o terminal.
     const [reconnect, setReconnect] = useState(0);
-    const [terminalState, setTerminalState] = useState('connecting'); // connecting | not_running | exited
+    const [terminalState, setTerminalState] = useState('connecting');
+    const triedAutoResume = useRef(false);
     const [newInstanceOpen, setNewInstanceOpen] = useState(false);
     // Gerar PR: null = fechado; { repo } = aberto (repo só no espaço monorepo).
     const [pullRequest, setPullRequest] = useState(null);
@@ -1130,6 +1132,23 @@ export default function Terminal({
     };
     const [dockerBusy, setDockerBusy] = useState(false);
     const [mode, setMode] = useState('claude'); // claude | tasks | editor | logs | env
+    const [openCodeEnabled, setOpenCodeEnabled] = useState(false);
+    useEffect(() => {
+        const controller = new AbortController();
+        const load = () => getJson(route('settings.opencode'), { signal: controller.signal })
+            .then(({ configured }) => {
+                setOpenCodeEnabled(configured === true);
+                if (!configured) setMode((active) => active === 'opencode' ? 'claude' : active);
+            })
+            .catch(() => {});
+        load();
+        window.addEventListener('focus', load);
+        return () => {
+            controller.abort();
+            window.removeEventListener('focus', load);
+        };
+    }, []);
+    const [editorOpened, setEditorOpened] = useState(false);
     const [startingTerminal, setStartingTerminal] = useState(false);
     const splitRef = useRef(null);
 
@@ -1153,6 +1172,7 @@ export default function Terminal({
     const agentRunnerHttpUrl = agentRunnerWsUrl.replace(/^ws/, 'http');
 
     useEffect(() => {
+        triedAutoResume.current = false;
         setAgentSession(initialAgentSession);
         setTerminalState('connecting');
     }, [initialAgentSession?.id]);
@@ -1233,6 +1253,13 @@ export default function Terminal({
         });
     };
 
+    const resumeStoppedTerminal = () => {
+        setTerminalState('not_running');
+        if (triedAutoResume.current) return;
+        triedAutoResume.current = true;
+        startTerminal();
+    };
+
     const toggleDocker = () => {
         setDockerBusy(true);
         const routeName = dockerRunning ? 'projects.docker.stop' : 'projects.docker.start';
@@ -1245,7 +1272,7 @@ export default function Terminal({
         });
     };
 
-    const notConnected = terminalState === 'not_running' || terminalState === 'exited';
+    const notConnected = terminalState !== 'connecting';
 
     // Frente e branch entram no breadcrumb do topo, depois do espaço.
     const crumbs = (
@@ -1278,6 +1305,7 @@ export default function Terminal({
                             <div className="segmented" role="tablist">
                                 {[
                                     ['claude', 'Claude'],
+                                    ...(openCodeEnabled ? [['opencode', 'OpenCode']] : []),
                                     ['tasks', 'Tarefas'],
                                     ['editor', 'Editor'],
                                     ['logs', 'Logs'],
@@ -1290,7 +1318,10 @@ export default function Terminal({
                                         aria-selected={mode === value}
                                         className="segmented-item"
                                         data-active={mode === value}
-                                        onClick={() => setMode(value)}
+                                        onClick={() => {
+                                            if (value === 'editor') setEditorOpened(true);
+                                            setMode(value);
+                                        }}
                                     >
                                         {label}
                                     </button>
@@ -1317,12 +1348,8 @@ export default function Terminal({
                             </div>
                         </div>
 
-                        {mode === 'env' ? (
-                            <EnvironmentPanel project={project} />
-                        ) : mode === 'logs' ? (
-                            <ContainerLogs project={project} />
-                        ) : mode === 'editor' ? (
-                            <div className="frame-box">
+                        {editorOpened && (
+                            <div className="frame-box" hidden={mode !== 'editor'}>
                                 <iframe
                                     src={`${codeServerUrl}/?folder=${encodeURIComponent(project.path)}`}
                                     title="Editor"
@@ -1330,6 +1357,14 @@ export default function Terminal({
                                     style={{ width: '100%', height: '100%', border: 'none', background: '#1e1e1e' }}
                                 />
                             </div>
+                        )}
+
+                        {mode === 'editor' ? null : mode === 'opencode' ? (
+                            <OpenCodeView key={project.path} wsBase={agentRunnerWsUrl} hookToken={hookToken} directory={project.path} />
+                        ) : mode === 'env' ? (
+                            <EnvironmentPanel project={project} />
+                        ) : mode === 'logs' ? (
+                            <ContainerLogs project={project} />
                         ) : mode === 'tasks' ? (
                             <TasksPanel project={project} integrations={integrations} workBoards={workBoards} onItemStarted={() => setMode('claude')} />
                         ) : (
@@ -1377,16 +1412,22 @@ export default function Terminal({
                                                     agentRunnerHttpUrl={agentRunnerHttpUrl}
                                                     hookToken={hookToken}
                                                     projectPath={project.path}
-                                                    onNotRunning={() => setTerminalState('not_running')}
+                                                    onNotRunning={resumeStoppedTerminal}
                                                     onExit={() => setTerminalState('exited')}
+                                                    onReady={() => { triedAutoResume.current = false; }}
+                                                    onDisconnected={() => setTerminalState('disconnected')}
                                                 />
                                             )}
                                             {notConnected && (
                                                 <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', padding: '0 24px', textAlign: 'center' }} className="text-muted">
-                                                    {terminalState === 'exited'
-                                                        ? 'A sessão do Claude terminou.'
-                                                        : 'Não achei um processo rodando pra essa pasta.'}{' '}
-                                                    Clica em "Reconectar" pra continuar de onde parou.
+                                                    {startingTerminal ? 'Retomando a sessão do Claude…' : (
+                                                        <>
+                                                            {terminalState === 'exited' && 'A sessão do Claude terminou. '}
+                                                            {terminalState === 'disconnected' && 'A conexão com o runner caiu. '}
+                                                            {terminalState === 'not_running' && 'Não consegui retomar a sessão do Claude. '}
+                                                            Clica em "Reconectar" pra continuar de onde parou.
+                                                        </>
+                                                    )}
                                                 </div>
                                             )}
                                         </div>

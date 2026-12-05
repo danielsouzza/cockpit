@@ -92,9 +92,11 @@ trap stop TERM INT
 (
     adb wait-for-device
     until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do sleep 2; done
-    # Sem animações: renderização por CPU fica bem mais leve.
+    # Animações normais (1, como num aparelho): o app é preview, as
+    # animações dele fazem parte do que se vê. Explícito porque o snapshot
+    # pode trazer 0 de uma versão anterior deste script.
     for k in window_animation_scale transition_animation_scale animator_duration_scale; do
-        adb shell settings put global "$k" 0 || true
+        adb shell settings put global "$k" 1 || true
     done
     echo "cockpit-emulator: pronto"
 ) &

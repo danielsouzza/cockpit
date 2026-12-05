@@ -205,6 +205,11 @@ do modal: o plano aprovado reabre no modo auto, a permissão aceita "permitir
 sempre", e o modal fecha sozinho. Ele nunca decide por conta própria; com a
 chave desligada, a API recusa (403) e ele só avisa.
 
+**Avisos dos projetos** (sino no dock, `ProjectNotices`, ligado por padrão).
+Desligado, `NotifyAssistant` descarta o que o assistente não pediu (projeto
+esperando decisão, limite de conta); resultado de tarefa que ele mandou
+chega sempre.
+
 **Merge pelo assistente** (outra chave em Configurações → Assistente,
 `MergePermission`, desligada por padrão). Pedido repassado pelo assistente
 não foi digitado pelo usuário no terminal do projeto, então o modo auto do
