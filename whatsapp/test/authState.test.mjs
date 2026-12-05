@@ -6,9 +6,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { BufferJSON, initAuthCreds, useMultiFileAuthState } from "baileys";
+import wa from "libzapitu-rf";
 import { useAtomicAuthState } from "../src/authState.mjs";
 
+const { BufferJSON, initAuthCreds, useMultiFileAuthState } = wa;
 const quiet = { warn: () => {} };
 
 function tmpDir() {

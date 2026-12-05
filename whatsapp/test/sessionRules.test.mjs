@@ -3,11 +3,25 @@
 // celular pedir de novo).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterClose, afterQr, createRetryCounter, createSentMessages, ignoreJid, MAX_QR } from "../src/sessionRules.mjs";
+import { afterClose, afterQr, createRetryCounter, createSentMessages, ignoreJid, MAX_QR, WA_VERSION, waVersion } from "../src/sessionRules.mjs";
 
-test("status e transmissão não são ignorados (ignorar dá NACK, e o servidor derruba a conexão); canal é", () => {
-    assert.equal(ignoreJid("status@broadcast"), false);
-    assert.equal(ignoreJid("123456@broadcast"), false);
+test("versão do WhatsApp Web (igual ao Ticketz): a maior entre a publicada e a fixa; publicada ruim ou fora do ar fica a fixa", async () => {
+    const newer = [WA_VERSION[0], WA_VERSION[1], WA_VERSION[2] + 1];
+    const older = [WA_VERSION[0], WA_VERSION[1], WA_VERSION[2] - 1];
+    assert.deepEqual(await waVersion(async () => newer), newer);
+    assert.deepEqual(await waVersion(async () => [WA_VERSION[0], WA_VERSION[1] + 1, 0]), [WA_VERSION[0], WA_VERSION[1] + 1, 0]);
+    assert.deepEqual(await waVersion(async () => older), WA_VERSION);
+    assert.deepEqual(await waVersion(async () => [WA_VERSION[0], WA_VERSION[1] - 1, WA_VERSION[2] + 9]), WA_VERSION);
+    assert.deepEqual(await waVersion(async () => { throw new Error("fora do ar"); }), WA_VERSION);
+    const major = WA_VERSION[0] + 1;
+    for (const bad of [null, "2.3000.1", [2, 3000], [major, 0], [major, 0, 0, 0], [major, "0", 0], [major, 0, 1.5], { version: newer }]) {
+        assert.deepEqual(await waVersion(async () => bad), WA_VERSION, JSON.stringify(bad));
+    }
+});
+
+test("status, transmissão e canal são ignorados (igual ao Ticketz); grupo e conversa não", () => {
+    assert.equal(ignoreJid("status@broadcast"), true);
+    assert.equal(ignoreJid("123456@broadcast"), true);
     assert.equal(ignoreJid("120363401408686936@g.us"), false);
     assert.equal(ignoreJid("5511999990000@s.whatsapp.net"), false);
     assert.equal(ignoreJid("120363000000000000@newsletter"), true);

@@ -1,4 +1,5 @@
-// A sessão de verdade do WhatsApp (Baileys, não oficial). Fina de
+// A sessão de verdade do WhatsApp (libzapitu-rf, fork do Baileys usado pelo
+// Ticketz; não oficial). Fina de
 // propósito: a regra fica no selfChat.mjs/bridge.mjs, testada; aqui é só
 // abrir, reconectar e avisar o bridge.
 //
@@ -11,10 +12,12 @@
 //   com o socket anterior desmontado e as gravações dele terminadas.
 // As decisões ficam no sessionRules.mjs, testadas.
 import fs from "node:fs";
-import makeWASocket, { Browsers, downloadMediaMessage, fetchLatestBaileysVersion } from "baileys";
+// A lib é CommonJS: tudo vem do objeto padrão.
+import wa from "libzapitu-rf";
 import { useAtomicAuthState } from "./authState.mjs";
-import { afterClose, afterQr, createRetryCounter, createSentMessages, ignoreJid } from "./sessionRules.mjs";
+import { afterClose, afterQr, createRetryCounter, createSentMessages, ignoreJid, WA_VERSION_URL, waVersion } from "./sessionRules.mjs";
 
+const { makeWASocket, Browsers, downloadMediaMessage } = wa;
 const MAX_BACKOFF_MS = 30_000;
 
 export function sessionFactory({ authDir, logger, log = console }) {
@@ -60,12 +63,12 @@ export function sessionFactory({ authDir, logger, log = console }) {
             state.keys.set = (data) => track(setKeys(data));
             keys = state.keys;
             saveCredsNow = () => track(saveCreds());
-            const { version } = await fetchLatestBaileysVersion().catch(() => ({}));
+            const version = await waVersion(async () => (await fetch(WA_VERSION_URL, { signal: AbortSignal.timeout(10_000) })).json());
             if (closed) return;
 
             sock = makeWASocket({
                 auth: state,
-                ...(version && { version }),
+                version,
                 logger,
                 browser: Browsers.ubuntu("Cockpit"),
                 markOnlineOnConnect: false,

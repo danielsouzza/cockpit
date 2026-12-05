@@ -10,7 +10,9 @@
 //   sem ela, é erro.
 import fs from "node:fs/promises";
 import path from "node:path";
-import { BufferJSON, initAuthCreds, proto } from "baileys";
+import wa from "libzapitu-rf";
+
+const { BufferJSON, initAuthCreds, proto } = wa;
 
 const CREDS = "creds.json";
 const BACKUP = "creds.json.bak";

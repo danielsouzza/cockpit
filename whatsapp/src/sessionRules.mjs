@@ -3,13 +3,37 @@
 export const MAX_QR = 3;
 
 /**
- * O que o Baileys deve ignorar. Só canal (newsletter): o Baileys responde
- * jid ignorado com NACK, e NACK de status (`status@broadcast`) faz o
- * servidor derrubar a conexão e reentregar o mesmo status na volta, numa
- * queda a cada ~50 min. Status e grupo passam e o selfChat descarta.
+ * O que a lib deve ignorar, igual ao Ticketz: status, transmissão e canal.
+ * O servidor manda o status dos contatos como `<status>` e segura toda a
+ * fila (offline e ao vivo) até ele ser confirmado; a libzapitu-rf confirma o
+ * status ignorado sem decifrar. Grupo passa e o selfChat descarta.
  */
 export function ignoreJid(jid) {
-    return typeof jid === "string" && jid.endsWith("@newsletter");
+    return typeof jid === "string" && (jid.endsWith("@broadcast") || jid.endsWith("@newsletter"));
+}
+
+/**
+ * Versão do WhatsApp Web que a sessão anuncia, igual ao Ticketz: a publicada
+ * pelo projeto Ticketz (`WA_VERSION_URL`) ou esta fixa, a maior das duas.
+ * Versão velha o servidor recusa com 405, em loop. Atualizar a fixa quando a
+ * publicada passar dela.
+ */
+export const WA_VERSION = [2, 3000, 1056109635];
+export const WA_VERSION_URL = "https://waversion.ticke.tz";
+
+const isVersion = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isInteger);
+
+function newer(a, b) {
+    for (let i = 0; i < 3; i += 1) {
+        if (a[i] !== b[i]) return a[i] > b[i];
+    }
+    return false;
+}
+
+/** @param {() => Promise<unknown>} fetchPublished */
+export async function waVersion(fetchPublished) {
+    const published = await fetchPublished().catch(() => null);
+    return isVersion(published) && newer(published, WA_VERSION) ? published : WA_VERSION;
 }
 
 /** Conexão caiu: 401 (deslogado pelo celular) e 403 apagam o login; o resto reconecta. */
