@@ -302,7 +302,7 @@ export default function Composer({ state, send, rpc, sections, busy, disabled, d
                             </Popover.Content>
                         </Popover.Portal>
                     </Popover.Root>
-                    <button type="button" className="cc-icon-btn" title="Comandos" onClick={startSlash}><IconSlash /></button>
+                    <button type="button" className="cc-icon-btn cc-hide-narrow" title="Comandos" onClick={startSlash}><IconSlash /></button>
 
                     <ModelPopover state={state} rpc={rpc} />
 
@@ -486,8 +486,8 @@ function ModePopover({ state, rpc, mode }) {
     return (
         <Popover.Root>
             <Popover.Trigger asChild>
-                <button type="button" className="cc-mode-btn" data-mode={mode.value} title="Modo (Shift+Tab)">
-                    <Icon size={15} /> {mode.label === 'Editar automaticamente' ? 'Editar' : mode.label}
+                <button type="button" className="cc-mode-btn" data-mode={mode.value} title={`${mode.label} (Shift+Tab)`}>
+                    <Icon size={15} /> <span className="cc-mode-label">{mode.label === 'Editar automaticamente' ? 'Editar' : mode.label}</span>
                 </button>
             </Popover.Trigger>
             <Popover.Portal>
