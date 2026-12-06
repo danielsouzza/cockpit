@@ -22,6 +22,7 @@ import { answerApproval, describeApprovals } from "./approvals.mjs";
 import { apiError, pickProject } from "./pickProject.mjs";
 import { closeTasks, listTasks } from "./tasks.mjs";
 import { MODE_NAMES, sessionMode } from "./sessionMode.mjs";
+import { describeConversations } from "./conversations.mjs";
 
 const token = loadToken();
 // Same env agent-runner already has (http://app/api/agent-events): only
@@ -302,6 +303,39 @@ projectTool(
     { titulo: z.string().min(1), corpo: z.string().optional(), base: z.string().optional(), rascunho: z.boolean().optional() },
     (p, { titulo, corpo, base, rascunho }) =>
         api(`projects/${p.id}/pull-request`, { method: "POST", body: JSON.stringify({ title: titulo, body: corpo, base, draft: rascunho ?? false }) }, 5 * MINUTES),
+);
+
+projectTool(
+    "frente",
+    "Criar ou encerrar uma frente",
+    "Cria (nome; no monorepo, repos) uma frente do projeto ou encerra a frente dada. Encerrar só quando o usuário mandar; branch não mergeada: pergunte e chame com confirmar.",
+    {
+        acao: z.enum(["criar", "encerrar"]),
+        nome: z.string().optional(),
+        repos: z.array(z.string()).optional(),
+        base: z.string().optional(),
+        confirmar: z.boolean().optional(),
+        forcar: z.boolean().optional(),
+    },
+    async (p, { acao, nome, repos, base, confirmar, forcar }) => {
+        if (acao === "encerrar") {
+            return (await api(`projects/${p.id}/front`, { method: "DELETE", body: JSON.stringify({ confirmed: confirmar ?? false, force: forcar ?? false }) }, 5 * MINUTES)).message;
+        }
+        const front = await api(`projects/${p.id}/front`, { method: "POST", body: JSON.stringify({ name: nome, repos, base }) }, 15 * MINUTES);
+        return `Frente ${front.name} criada (${front.branch}, id ${front.id}).`;
+    },
+);
+
+projectTool(
+    "chat",
+    "Fechar o chat ou trocar de conversa",
+    "Fecha o chat do projeto, lista as conversas da pasta ou troca de conversa (id da lista ou \"nova\"). Fechar e trocar só quando o usuário pedir.",
+    { acao: z.enum(["fechar", "conversas", "trocar"]), conversa: z.string().optional(), forcar: z.boolean().optional() },
+    async (p, { acao, conversa, forcar }) => {
+        if (acao === "conversas") return describeConversations((await api(`projects/${p.id}/conversations`)).conversations);
+        const [path, body] = acao === "fechar" ? ["stop", { force: forcar ?? false }] : ["conversation", { id: conversa ?? "", force: forcar ?? false }];
+        return (await api(`projects/${p.id}/${path}`, { method: "POST", body: JSON.stringify(body) }, 2 * MINUTES)).message;
+    },
 );
 
 projectTool(

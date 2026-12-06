@@ -147,6 +147,11 @@ com o `CLAUDE.md` dela, e enxerga todos os repositórios.
   então mostra os repositórios e abre PR por repositório. Encerrar confere
   o merge em cada repositório (pede confirmação listando os pendentes),
   remove os worktrees e a pasta; a branch fica. Branch existente ainda não.
+- **Criar e encerrar frente** passam pelo `FrontService`, igual pela tela
+  e pelo assistente (ferramenta `frente`): ele escolhe entre o serviço do
+  monorepo e o do worktree. Encerrar também fecha o `claude` da frente no
+  agent-runner, já que a pasta sumiu; se o encerrar recusar (branch não
+  mergeada sem confirmação), o `claude` continua aberto.
 - **Agrupamento**: projetos cadastrados dentro da pasta saem do nível de
   cima do `SpaceTree` e vêm em `members` (pelo caminho, sem coluna nova);
   cada um fica com o monorepo mais próximo, e monorepo nunca é membro.

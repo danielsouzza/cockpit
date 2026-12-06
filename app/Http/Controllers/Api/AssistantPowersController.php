@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Domain\Agents\Accounts\ClaudeAccounts;
 use App\Domain\Agents\Approvals;
 use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Agents\Services\SwitchConversationService;
 use App\Domain\Assistant\AssistantTurn;
 use App\Domain\Integrations\Services\GitHubAccounts;
+use App\Domain\Projects\Services\FrontService;
+use App\Domain\Projects\Services\MonorepoService;
 use App\Domain\Projects\Services\PullRequestService;
 use App\Domain\Projects\Setup\SetupTools;
 use App\Http\Controllers\Controller;
@@ -23,13 +26,15 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 /**
  * O que o orquestrador (MCP `projects`) faz sozinho num projeto, além de
  * mandar instrução: ver a tela do terminal e teclar (destravar menus e
  * telas), ver e mudar a sessão (modo, modelo, esforço), reiniciar o
- * terminal, containers, abrir PR e trocar contas.
+ * terminal, containers, abrir PR, trocar contas, criar e encerrar frente,
+ * fechar o chat e trocar de conversa.
  * Mesmo token dos hooks. A regra que fica com o usuário: pedido de
  * permissão/pergunta/plano pendente (Approvals) se responde no modal —
  * com um desses aberto, teclar é recusado.
@@ -156,6 +161,175 @@ class AssistantPowersController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /** Frente nova do projeto, pelo mesmo serviço da tela. */
+    public function createFront(Request $request, Project $project, FrontService $fronts, MonorepoService $monorepo): JsonResponse
+    {
+        abort_if($project->isAssistant(), 404);
+
+        // Nome vira pasta e branch; base vira argumento do git (sem "-" no começo).
+        $validator = Validator::make($request->all(), [
+            'name' => ['required', 'string', 'max:40', 'regex:/^[a-zA-Z0-9 _-]+$/'],
+            'repos' => ['array'],
+            'repos.*' => ['string'],
+            'base' => ['nullable', 'string', 'max:255', 'not_regex:/^-/'],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['message' => 'Nome da frente: até 40 letras, números, espaço, _ ou -. Base: nome de branch.'], 422);
+        }
+        $data = $validator->validated();
+
+        if (empty($data['repos']) && $monorepo->isMonorepo($project)) {
+            return response()->json(['message' => 'Diga os repositórios da frente: '.implode(', ', $monorepo->sourceRepos($project)).'.'], 422);
+        }
+
+        try {
+            $front = $fronts->create($project, $data['name'], array_values($data['repos'] ?? []), $data['base'] ?? null);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['id' => $front->id, 'name' => $front->name, 'branch' => $front->branch]);
+    }
+
+    /**
+     * Encerra a frente (pasta, worktree, chat). Branch não mergeada: 409
+     * com a mensagem do serviço, pro assistente perguntar e voltar com
+     * `confirmed`.
+     */
+    public function destroyFront(Request $request, Project $project, FrontService $fronts): JsonResponse
+    {
+        abort_if($project->isAssistant(), 404);
+
+        if (! $project->is_worktree) {
+            return response()->json(['message' => "O {$project->name} não é uma frente: só frente se encerra."], 422);
+        }
+
+        if ($refused = $this->refuse($request, $project, $project->agentSessions()->latest('id')->first(), 'encerrar a frente')) {
+            return $refused;
+        }
+
+        try {
+            $fronts->destroy($project, $request->boolean('confirmed'));
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        }
+
+        return response()->json(['message' => "Frente {$project->name} encerrada."]);
+    }
+
+    /** Fecha o chat (o `claude`) do projeto sem reabrir. */
+    public function stop(Request $request, Project $project): JsonResponse
+    {
+        abort_if($project->isAssistant(), 404);
+        $session = $project->agentSessions()->latest('id')->first();
+
+        if ($refused = $this->refuse($request, $project, $session, 'fechar o chat')) {
+            return $refused;
+        }
+
+        $wasLive = $session ? $this->dispatcher->stop($session) : false;
+
+        return match ($wasLive) {
+            null => response()->json(['message' => 'O agent-runner não respondeu: o chat não foi fechado.'], 502),
+            false => response()->json(['message' => "O chat do {$project->name} já estava fechado."]),
+            true => response()->json(['message' => "Chat do {$project->name} fechado."]),
+        };
+    }
+
+    /** As últimas conversas da pasta (8, título curto), com a atual marcada. */
+    public function conversations(Project $project): JsonResponse
+    {
+        abort_if($project->isAssistant(), 404);
+
+        $list = $this->conversationList($project);
+        if ($list === null) {
+            return response()->json(['message' => 'O agent-runner não respondeu.'], 502);
+        }
+
+        $current = $project->agentSessions()->latest('id')->value('claude_session_id');
+
+        return response()->json(['conversations' => array_map(fn (array $c) => [
+            'id' => $c['id'],
+            'title' => Str::limit((string) $c['title'], 59, '…'),
+            'modified' => $c['modified'] ?? null,
+            'current' => $c['id'] === $current,
+        ], array_slice($list, 0, 8))]);
+    }
+
+    /**
+     * Troca de conversa (id da lista, inteiro ou o começo) ou começa outra
+     * ("nova"), pelo mesmo caminho da tela. Só id que a pasta tem: o modelo
+     * não inventa um --resume.
+     */
+    public function switchConversation(Request $request, Project $project, SwitchConversationService $switcher): JsonResponse
+    {
+        abort_if($project->isAssistant(), 404);
+
+        $wanted = Str::lower(trim((string) $request->input('id')));
+        $new = $wanted === 'nova';
+        if (! $new && ! preg_match('/\A[0-9a-f]{8}[0-9a-f-]{0,28}\z/', $wanted)) {
+            return response()->json(['message' => 'Diga o id da conversa (8+ caracteres, da lista) ou "nova".'], 422);
+        }
+
+        $session = $project->agentSessions()->latest('id')->first();
+        if ($refused = $this->refuse($request, $project, $session, 'trocar de conversa')) {
+            return $refused;
+        }
+
+        $target = null;
+        if (! $new) {
+            $list = $this->conversationList($project);
+            if ($list === null) {
+                return response()->json(['message' => 'O agent-runner não respondeu.'], 502);
+            }
+
+            $matches = array_values(array_filter($list, fn (array $c) => str_starts_with(Str::lower($c['id']), $wanted)));
+            if (count($matches) !== 1) {
+                return response()->json(['message' => $matches === []
+                    ? "Conversa não encontrada no {$project->name}: veja a lista (chat conversas)."
+                    : "Mais de uma conversa começa com {$wanted}: use mais caracteres do id."], 422);
+            }
+            $target = $matches[0];
+
+            if ($target['id'] === $session?->claude_session_id) {
+                return response()->json(['message' => "{$project->name} já está nessa conversa."]);
+            }
+        }
+
+        if (! $switcher->switch($project, $target['id'] ?? null)) {
+            return response()->json(['message' => 'O agent-runner não reabriu o chat: a conversa fica gravada pro próximo Iniciar.'], 502);
+        }
+
+        return response()->json(['message' => $target
+            ? "{$project->name} agora na conversa \"".Str::limit((string) $target['title'], 59, '…').'".'
+            : "{$project->name} numa conversa nova."]);
+    }
+
+    /** Conversas da pasta, pelo runner (lê os arquivos do Claude; não precisa do chat aberto). */
+    private function conversationList(Project $project): ?array
+    {
+        $list = rescue(fn () => $this->runner()->get('/conversations', ['path' => $project->path, 'limit' => 60])->throw()->json('conversations'), null, false);
+
+        return is_array($list) ? $list : null;
+    }
+
+    /**
+     * As guardas do reiniciar, pra quem fecha ou troca o `claude`: não por
+     * cima de um pedido do usuário; trabalhando, só com `force`.
+     */
+    private function refuse(Request $request, Project $project, ?AgentSession $session, string $action): ?JsonResponse
+    {
+        if (Approval::query()->pending()->where('project_id', $project->id)->exists()) {
+            return response()->json(['message' => "O {$project->name} está esperando uma decisão do usuário no Cockpit. Não dá pra {$action} por cima; avise o usuário."], 409);
+        }
+
+        if (AssistantTurn::projectBusy($project, $session) && ! $request->boolean('force')) {
+            return response()->json(['busy' => true, 'message' => "O {$project->name} está trabalhando: {$action} corta o que ele faz. Pergunte ao usuário; pra seguir mesmo assim, chame com forcar."], 409);
+        }
+
+        return null;
     }
 
     public static function expiredMessage(Project $project): string

@@ -95,6 +95,11 @@ Route::middleware('cockpit.hook')->group(function () {
         Route::post('/pull-request', 'pullRequest');
         Route::post('/claude-account', 'claudeAccount');
         Route::post('/github-account', 'githubAccount');
+        Route::post('/front', 'createFront');
+        Route::delete('/front', 'destroyFront');
+        Route::post('/stop', 'stop');
+        Route::get('/conversations', 'conversations');
+        Route::post('/conversation', 'switchConversation');
     });
 
     // Servidores MCP do próprio assistente (ver AssistantMcpController).

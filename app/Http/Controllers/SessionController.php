@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Agents\Services\SwitchConversationService;
 use App\Domain\Projects\Android\AndroidDeviceProfile;
 use App\Domain\Projects\Provisioning\AndroidStack;
 use App\Domain\Projects\Services\MonorepoService;
@@ -236,14 +237,8 @@ class SessionController extends Controller
         return back();
     }
 
-    /**
-     * Voltar numa conversa anterior da pasta ou começar uma nova (null).
-     * Grava na linha antes de reabrir: o hook só traz o id no primeiro
-     * prompt, e qualquer reabertura antes disso (troca de conta, plano
-     * aprovado, "Iniciar") voltaria pra conversa antiga. O restart é o da
-     * troca de conta: o chat aberto continua conectado.
-     */
-    public function conversation(Request $request, Project $project): JsonResponse
+    /** Voltar numa conversa anterior da pasta ou começar uma nova (null). */
+    public function conversation(Request $request, Project $project, SwitchConversationService $conversations): JsonResponse
     {
         // Vira --resume e nome de arquivo no runner: só uuid, sem sobra.
         // O campo tem que vir: ausente não é "nova".
@@ -255,17 +250,7 @@ class SessionController extends Controller
             return response()->json(['message' => $validator->errors()->first()], 422);
         }
 
-        $agentSession = $project->agentSessions()->latest('id')->first()
-            ?? $project->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
-
-        // Tamanho e última resposta eram da conversa anterior.
-        $agentSession->update([
-            'claude_session_id' => $validator->validated()['claude_session_id'],
-            'context_tokens' => null,
-            'last_message' => null,
-        ]);
-
-        if ($this->dispatcher->ensureSpawned($agentSession, restart: true) === null) {
+        if (! $conversations->switch($project, $validator->validated()['claude_session_id'])) {
             return response()->json(['message' => 'Não foi possível abrir a conversa agora.'], 409);
         }
 

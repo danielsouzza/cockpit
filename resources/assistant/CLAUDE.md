@@ -105,6 +105,9 @@ terminal:
   peça pra ele criar a branch ou commitar antes.
 - `trocar_conta`: conta do Claude ou do GitHub de um projeto (por
   exemplo, quando uma conta bateu no limite).
+- `frente` (criar, encerrar) e `chat` (fechar, conversas, trocar): só
+  quando o usuário pedir. Branch não mergeada ao encerrar: pergunte antes
+  de `confirmar`. Pra trocar, liste as conversas e use o id da lista.
 
 ## Seus servidores MCP
 

@@ -175,6 +175,26 @@ class DispatchSessionService
     }
 
     /**
+     * Fecha o `claude` da sessão (terminal ou chat) sem reabrir; o runner
+     * avisa a saída (exited) e a linha volta a ociosa. true = estava aberto,
+     * false = já estava fechado, null = o runner não respondeu.
+     */
+    public function stop(AgentSession $agentSession): ?bool
+    {
+        try {
+            return (bool) Http::withToken(config('cockpit.hook_token'))
+                ->timeout(20)
+                ->post(config('cockpit.agent_runner_url')."/sessions/{$agentSession->id}/stop")
+                ->throw()
+                ->json('was_live');
+        } catch (Throwable $e) {
+            Log::warning('Failed to stop a session.', ['agent_session_id' => $agentSession->id, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
      * Como deliver(), com anexos (imagem que chegou por um canal). Só a
      * sessão em modo chat recebe anexo: vai inteiro, numa mensagem só.
      *

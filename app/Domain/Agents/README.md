@@ -98,7 +98,9 @@ runner na RPC `list_sessions`) e **Nova conversa**; o menu "/" e o
 de conversa: chats em paralelo continuam sendo frentes.
 
 `POST /projects/{project}/sessions/conversation` (`SessionController::
-conversation()`), com `claude_session_id` (uuid, ou null pra nova):
+conversation()`, miolo em `SwitchConversationService`, o mesmo da
+ferramenta `chat` do assistente), com `claude_session_id` (uuid, ou null
+pra nova):
 
 1. Grava o id na linha atual da pasta (cria se não houver) e zera
    `context_tokens` e `last_message`, que eram da conversa anterior.

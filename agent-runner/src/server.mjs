@@ -1,6 +1,7 @@
 import express from "express";
 import fs from "node:fs";
 import http from "node:http";
+import { isAbsolute } from "node:path";
 import { WebSocketServer } from "ws";
 import { loadToken } from "./token.mjs";
 import { accountDirs, accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
@@ -48,6 +49,7 @@ import {
 } from "./chatRegistry.mjs";
 import { sessionUi, setSessionUi, defaultUi, setDefaultUi } from "./sessionUi.mjs";
 import { interruptSession, interrupts } from "./interrupt.mjs";
+import { listConversations } from "./conversations.mjs";
 
 const PORT = process.env.COCKPIT_AGENT_RUNNER_PORT ?? 8090;
 const token = loadToken();
@@ -389,6 +391,30 @@ app.post("/sessions/:id/mode", async (req, res) => {
 // terminal, Esc. ok:false = sem processo.
 app.post("/sessions/:id/interrupt", async (req, res) => {
     res.json({ ok: await interruptSession(req.params.id, interruptDeps) });
+});
+
+// Fecha o `claude` da sessão (terminal ou chat) sem reabrir: ferramenta
+// `chat` do assistente e frente encerrada. O onExit avisa o Cockpit.
+app.post("/sessions/:id/stop", async (req, res) => {
+    const id = req.params.id;
+    const wasLive = Boolean(getSession(id) || getChat(id));
+    await stopSessionAndWait(id);
+    await stopChatAndWait(id);
+    res.json({ was_live: wasLive });
+});
+
+// Conversas de uma pasta, com o chat aberto ou não (ferramenta `chat`).
+app.get("/conversations", async (req, res) => {
+    const dir = String(req.query.path ?? "");
+    if (!isAbsolute(dir)) return res.status(422).json({ message: "path is required." });
+
+    try {
+        const limit = Math.min(Math.max(Number(req.query.limit) || 60, 1), 200);
+        res.json({ conversations: await listConversations(dir, limit) });
+    } catch (err) {
+        console.error(`[conversations] ${dir} failed:`, err);
+        res.status(500).json({ message: err.message });
+    }
 });
 
 // Modelos que o Claude Code oferece à conta desta sessão (Configurações →
