@@ -47,7 +47,7 @@ export default function OpenCodeSettings() {
             }}>
                 <div>
                     <h2 className="font-semibold">OpenCode</h2>
-                    <p className="text-muted">A chave ativa a aba OpenCode nos projetos. O Claude é o agente padrão. Crie a chave no <a className="underline" href="https://opencode.ai/console" target="_blank" rel="noreferrer">OpenCode Console</a>.</p>
+                    <p className="text-muted">Chave do <a className="underline" href="https://opencode.ai/console" target="_blank" rel="noreferrer">OpenCode Console</a></p>
                 </div>
                 <label className="stack" style={{ gap: '6px' }}>
                     Chave de API

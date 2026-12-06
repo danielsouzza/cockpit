@@ -72,7 +72,6 @@ class VoiceAssistantController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    /** Esc no terminal do assistente: para o que ele estiver fazendo. */
     /** Sino do dock: avisos dos projetos pro assistente (ProjectNotices). */
     public function notices(Request $request): JsonResponse
     {
@@ -81,6 +80,7 @@ class VoiceAssistantController extends Controller
         return response()->json(['on' => ProjectNotices::enabled()]);
     }
 
+    /** Esc no terminal do assistente: para o que ele estiver fazendo. */
     public function interrupt(): JsonResponse
     {
         try {
