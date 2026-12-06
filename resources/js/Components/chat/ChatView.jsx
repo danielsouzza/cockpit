@@ -1,6 +1,7 @@
+import { getJson, xsrfHeader } from '@/lib/http';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import Composer, { EffortSlider, Switch, currentModel, effortLabel } from './Composer';
-import { IconCheck } from './icons';
+import { IconCheck, IconHistory, IconNew } from './icons';
 import {
     AccountPanel,
     CockpitAccountPanel,
@@ -16,6 +17,7 @@ import {
     RewindPanel,
     SessionsPanel,
     StatusPanel,
+    SwitchConfirm,
 } from './Panels';
 import PermissionPrompt from './PermissionPrompt';
 import Timeline, { buildTimeline } from './Timeline';
@@ -29,6 +31,7 @@ import { useChatSession } from './useChatSession';
 export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, project, claudeAccounts, claudeAccount, onAccountSwitched, header }) {
     const { history, state, pending, draft, error, setError, send, rpc } = useChatSession(wsUrl, { onExit, onNotRunning });
     const [panel, setPanel] = useState(null); // { id, ...props }
+    const [starting, setStarting] = useState(false); // nova conversa a caminho
     const [focus, setFocus] = useState(() => readPref('cc-focus') === '1');
     const inputRef = useRef(null);
 
@@ -43,6 +46,31 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, proj
 
     const prompt = (text) => send({ type: 'prompt', text, attachments: [] });
     const open = (id, props = {}) => setPanel({ id, ...props });
+
+    // Trocar de conversa (id) ou começar outra (null) passa pelo Cockpit,
+    // que grava a escolhida antes de reabrir: a próxima reabertura (troca
+    // de conta, plano aprovado) cai nela. O chat continua conectado e
+    // recebe o histórico da conversa nova. Sem projeto (assistente), o
+    // `/clear` segue direto no CLI.
+    const switchConversation = (id) =>
+        getJson(route('sessions.conversation', project.id), {
+            method: 'POST',
+            headers: { ...xsrfHeader(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ claude_session_id: id }),
+        }).then(() => setPanel(null));
+    const newConversation = (confirmed = false) => {
+        if (starting) return;
+        if (busy && !confirmed) return open('new-confirm');
+        setPanel(null);
+        setStarting(true);
+        switchConversation(null)
+            .catch((e) => setError(e.message))
+            .finally(() => setStarting(false));
+    };
+    const sendOrSwitch = (msg) => {
+        if (project && msg.type === 'prompt' && msg.text.trim() === '/clear' && !msg.attachments?.length) return newConversation();
+        return send(msg);
+    };
     const composerEvent = (name) => inputRef.current?.dispatchEvent(new Event(name));
 
     const model = currentModel(state);
@@ -62,9 +90,9 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, proj
                 items: [
                     { id: 'attach-file', label: 'Anexar arquivo', run: () => composerEvent('cc:attach') },
                     { id: 'mention-file', label: 'Mencionar arquivo do projeto', run: () => composerEvent('cc:mention') },
-                    { id: 'clear', label: 'Limpar sessão', hint: 'nova conversa', run: () => prompt('/clear') },
+                    { id: 'clear', label: 'Nova conversa', hint: '/clear', run: () => (project ? newConversation() : prompt('/clear')) },
                     { id: 'rewind', label: 'Rewind', hint: 'voltar código e conversa', run: () => open('rewind') },
-                    { id: 'resume', label: 'Retomar sessão', run: () => open('sessions') },
+                    ...(project ? [{ id: 'resume', label: 'Conversas', hint: 'voltar numa anterior', run: () => open('sessions') }] : []),
                     { id: 'compact', label: 'Compactar conversa', run: () => prompt('/compact') },
                     { id: 'export', label: 'Exportar sessão', run: () => open('export') },
                 ],
@@ -112,7 +140,7 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, proj
                 items: [{ id: 'docs', label: 'Documentação', run: () => window.open('https://code.claude.com/docs', '_blank', 'noopener') }],
             },
         ];
-    }, [state, model, focus, claudeAccounts, claudeAccount, call]);
+    }, [state, model, focus, claudeAccounts, claudeAccount, call, project]);
 
     const closePanel = () => {
         setPanel(null);
@@ -122,6 +150,16 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, proj
     return (
         <div className="cc">
             {header}
+            {project && (
+                <div className="cc-topbar">
+                    <button type="button" className="cc-icon-btn" title="Conversas" aria-label="Conversas" onClick={() => open('sessions')}>
+                        <IconHistory />
+                    </button>
+                    <button type="button" className="cc-icon-btn" title="Nova conversa" aria-label="Nova conversa" disabled={starting} onClick={() => newConversation()}>
+                        <IconNew />
+                    </button>
+                </div>
+            )}
 
             <Timeline items={items} draft={draft} busy={busy} focus={focus} onRewind={(item) => open('rewind', { target: item })} empty={<Empty ready={state?.ready} />} />
 
@@ -137,7 +175,7 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, proj
                 ) : (
                     <Composer
                         state={state}
-                        send={send}
+                        send={sendOrSwitch}
                         rpc={rpc}
                         sections={sections}
                         busy={busy}
@@ -158,7 +196,8 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, proj
                     {panel.id === 'output' && <OutputStylePanel state={state} rpc={rpc} onClose={closePanel} />}
                     {panel.id === 'memory' && <MemoryPanel rpc={rpc} onClose={closePanel} />}
                     {panel.id === 'instructions' && <InstructionsPanel rpc={rpc} onClose={closePanel} />}
-                    {panel.id === 'sessions' && <SessionsPanel rpc={rpc} onClose={closePanel} />}
+                    {panel.id === 'sessions' && <SessionsPanel rpc={rpc} onPick={switchConversation} onClose={closePanel} turnBusy={busy} />}
+                    {panel.id === 'new-confirm' && <SwitchConfirm title="Nova conversa" onConfirm={() => newConversation(true)} onClose={closePanel} />}
                     {panel.id === 'rewind' && <RewindPanel items={items} rpc={rpc} target={panel.target} onClose={closePanel} />}
                     {panel.id === 'export' && <ExportPanel items={items} onClose={closePanel} />}
                     {panel.id === 'commands' && (
