@@ -135,8 +135,18 @@ com o `CLAUDE.md` dela, e enxerga todos os repositórios.
   `PullRequestService` recebe `Project::forRepo()` (cópia não salva com a
   pasta do repositório e a conta do GitHub do projeto cadastrado nela, ou
   a do espaço).
-- **Sem frente**: worktree é de um repositório; a instância é recusada no
-  monorepo e criada no espaço do repositório.
+- **Frente de monorepo** (`MonorepoInstanceService`): pasta nova
+  `{slug}-{nome}` ao lado da raiz com um `git worktree` de cada
+  repositório marcado no formulário (só os de `.git` diretório,
+  `sourceRepos()`), todos em `feature/{nome}` saindo do padrão do remoto
+  (`origin/HEAD`, depois de um `fetch`; sem remoto, o HEAD do repositório).
+  Leva os `.env*` fora do git e o `vendor/` de cada um, e da raiz os
+  arquivos soltos e o `.claude/` inteiro, com os hooks do Cockpit; o
+  `node_modules/` e as outras pastas da raiz não. Sem container nem porta.
+  Falha no meio desfaz tudo. A frente também é monorepo (pasta sem `.git`),
+  então mostra os repositórios e abre PR por repositório. Encerrar confere
+  o merge em cada repositório (pede confirmação listando os pendentes),
+  remove os worktrees e a pasta; a branch fica. Branch existente ainda não.
 - **Agrupamento**: projetos cadastrados dentro da pasta saem do nível de
   cima do `SpaceTree` e vêm em `members` (pelo caminho, sem coluna nova);
   cada um fica com o monorepo mais próximo, e monorepo nunca é membro.

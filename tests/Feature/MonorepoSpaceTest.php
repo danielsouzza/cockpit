@@ -69,9 +69,9 @@ describe('repositórios do espaço', function () {
         expect(collect($this->service->repos($this->mono))->firstWhere('name', 'api')['project_id'])->toBe($api->id);
     });
 
-    it('pasta que é repositório, instância ou o assistente não é monorepo', function () {
+    it('pasta que é repositório, frente de repositório ou o assistente não é monorepo', function () {
         $api = Project::create(['name' => 'API', 'slug' => 'api', 'path' => $this->api]);
-        $instance = Project::create(['name' => 'docs', 'slug' => 'docs', 'path' => "{$this->root}/docs", 'is_worktree' => true, 'parent_project_id' => $api->id]);
+        $instance = Project::create(['name' => 'hotfix', 'slug' => 'api-hotfix', 'path' => "{$this->root}/api-hotfix", 'is_worktree' => true, 'parent_project_id' => $api->id]);
         $assistant = Project::create(['name' => 'J', 'slug' => '_assistant', 'path' => "{$this->root}/docs", 'kind' => Project::KIND_ASSISTANT]);
 
         expect($this->service->isMonorepo($api))->toBeFalse()
@@ -88,16 +88,12 @@ describe('repositórios do espaço', function () {
 });
 
 describe('tela do espaço', function () {
-    it('monorepo traz a marca e os repositórios; não tem frente', function () {
+    it('monorepo traz a marca e os repositórios', function () {
         $this->get(route('projects.show', $this->mono))->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('project.monorepo', true)
                 ->where('repos.2.name', 'front')
                 ->where('repos.2.branch', 'feat/login'));
-
-        $this->post(route('instances.store', $this->mono), ['name' => 'nova', 'base' => 'main'])
-            ->assertSessionHasErrors(['name' => 'Espaço monorepo não tem frente: crie a frente no projeto do repositório.']);
-        expect(Project::count())->toBe(1);
     });
 
     it('projeto comum não muda', function () {
