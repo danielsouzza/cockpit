@@ -9,7 +9,8 @@
  * alternar terminal ↔ chat na mesma conversa. Hooks, CLAUDE.md, skills e
  * MCP funcionam igual: é o CLI de verdade por baixo.
  */
-import { listSessions, query } from "@anthropic-ai/claude-agent-sdk";
+import { query } from "@anthropic-ai/claude-agent-sdk";
+import { listConversations } from "./conversations.mjs";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { limitOnce } from "./contextBudget.mjs";
@@ -652,12 +653,12 @@ export async function chatRpc(agentSessionId, op, args = {}) {
             return q.stopTask(args.taskId);
 
         case "list_sessions": {
-            const sessions = await listSessions({ dir: entry.projectPath, limit: 60 });
-            return sessions.filter((s) => !s.archived).map((s) => ({ id: s.sessionId, title: s.customTitle || s.summary || s.firstPrompt || s.sessionId, modified: s.lastModified, branch: s.gitBranch, current: s.sessionId === entry.state.sessionId }));
+            const conversations = await listConversations(entry.projectPath);
+            return conversations.map((c) => ({ ...c, current: c.id === entry.state.sessionId }));
         }
-        case "resume_session":
-            await restartChat(entry, { resumeSessionId: args.sessionId });
-            return { ok: true };
+        // Trocar pra uma delas (ou começar outra) não é daqui: passa pelo
+        // Cockpit (sessions.conversation), que grava a escolhida e reabre
+        // por /spawn com restart.
 
         case "rewind": {
             // Volta pra antes da mensagem `uuid`: arquivos (checkpoint) e conversa.

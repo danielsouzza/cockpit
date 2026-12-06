@@ -63,6 +63,12 @@ class AssistantSteps
             'logs' => ["Lendo os logs do {$project}", null],
             'abrir_pr' => ["Abrindo PR do {$project}", $input['titulo'] ?? null],
             'trocar_conta' => ["Trocando a conta do {$project}", isset($input['tipo'], $input['conta']) ? "{$input['tipo']}: {$input['conta']}" : null],
+            'frente' => [($input['acao'] ?? '') === 'encerrar' ? "Encerrando a frente {$project}" : "Criando frente no {$project}", $input['nome'] ?? null],
+            'chat' => [match ($input['acao'] ?? '') {
+                'fechar' => "Fechando o chat do {$project}",
+                'trocar' => "Trocando a conversa do {$project}",
+                default => "Vendo as conversas do {$project}",
+            }, null],
             default => [$this->mcpName("mcp__projects__{$name}"), null],
         };
 

@@ -155,7 +155,13 @@ modelo, esforço, thinking e modo rápido, direto no chat da sessão), `teclar` 
 (`--resume`), `containers` (up/stop/recreate), `logs`, `abrir_pr` e
 `trocar_conta` (Claude ou GitHub) e `modo` (diz ou troca plano, auto,
 editar, padrão: no chat, pelo runner na hora; no terminal, reabrindo
-naquele modo). Assim ele destrava menus e terminais
+naquele modo), `frente` (cria ou encerra, pelo `FrontService` da tela;
+branch não mergeada volta 409 pra ele perguntar e chamar com `confirmar`)
+e `chat` (fecha o `claude` sem reabrir; lista as conversas da pasta, 8,
+uma por linha; troca por id da lista, ou o começo dele, ou "nova", pelo
+`SwitchConversationService` da tela). Fechar, encerrar e trocar têm as
+guardas do `reiniciar`: pedido do usuário pendente recusa; trabalhando,
+só com `forcar`. Respostas em uma linha, pra gastar pouco contexto. Assim ele destrava menus e terminais
 mortos sem mandar o usuário abrir nada. Quando um projeto bate no limite
 de uso, recebe um aviso `[Cockpit]` (AccountFailover).
 

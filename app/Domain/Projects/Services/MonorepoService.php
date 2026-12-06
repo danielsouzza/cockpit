@@ -22,10 +22,14 @@ class MonorepoService
     /** Pastas que nunca são repositório do espaço (dependências). */
     private const SKIP = ['node_modules', 'vendor'];
 
+    /**
+     * Frente de monorepo também é monorepo (pasta sem `.git` com um
+     * worktree de cada repositório); a frente de repositório comum tem o
+     * arquivo `.git` do worktree na raiz e fica de fora.
+     */
     public function isMonorepo(Project $project): bool
     {
         return $project->kind !== Project::KIND_ASSISTANT
-            && ! $project->is_worktree
             && is_dir($project->path)
             && ! file_exists(rtrim($project->path, '/').'/.git');
     }
@@ -58,6 +62,19 @@ class MonorepoService
         sort($names);
 
         return $names;
+    }
+
+    /**
+     * Repositórios que podem ir pra uma frente: só os de verdade (`.git`
+     * diretório). Worktree solto na raiz (`.git` arquivo) já é uma cópia.
+     *
+     * @return list<string>
+     */
+    public function sourceRepos(Project $project): array
+    {
+        $root = rtrim($project->path, '/');
+
+        return array_values(array_filter($this->repoNames($project), fn (string $name) => is_dir("{$root}/{$name}/.git")));
     }
 
     /**

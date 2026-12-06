@@ -48,7 +48,13 @@ describe('passos legíveis', function () {
             ->and($this->steps->describe('mcp__projects__abrir_pr', ['project' => $id, 'titulo' => 'Corrige login']))
             ->toBe(['label' => 'Abrindo PR do TechRios', 'detail' => 'Corrige login'])
             ->and($this->steps->describe('mcp__projects__trocar_conta', ['project' => $id, 'tipo' => 'claude', 'conta' => 'aguia']))
-            ->toBe(['label' => 'Trocando a conta do TechRios', 'detail' => 'claude: aguia']);
+            ->toBe(['label' => 'Trocando a conta do TechRios', 'detail' => 'claude: aguia'])
+            ->and($this->steps->describe('mcp__projects__frente', ['project' => $id, 'acao' => 'criar', 'nome' => 'pix']))
+            ->toBe(['label' => 'Criando frente no TechRios', 'detail' => 'pix'])
+            ->and($this->steps->describe('mcp__projects__frente', ['project' => $id, 'acao' => 'encerrar'])['label'])->toBe('Encerrando a frente TechRios')
+            ->and($this->steps->describe('mcp__projects__chat', ['project' => $id, 'acao' => 'fechar'])['label'])->toBe('Fechando o chat do TechRios')
+            ->and($this->steps->describe('mcp__projects__chat', ['project' => $id, 'acao' => 'conversas'])['label'])->toBe('Vendo as conversas do TechRios')
+            ->and($this->steps->describe('mcp__projects__chat', ['project' => $id, 'acao' => 'trocar', 'conversa' => 'nova'])['label'])->toBe('Trocando a conversa do TechRios');
     });
 
     it('acha o projeto também pelo slug (nome da pasta), mostrando o nome cadastrado', function () {

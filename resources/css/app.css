@@ -771,7 +771,6 @@ body.is-col-resizing .resize-handle > div { width: 2px; background: var(--color-
 .front-item-branch { font-family: ui-monospace, monospace; font-size: 11px; color: var(--color-neutral-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .front-new { width: 100%; text-align: left; background: transparent; border-left: none; border-right: none; border-bottom: none; font: inherit; font-size: 12.5px; cursor: pointer; }
 /* — espaço monorepo: repositórios de dentro, PR escolhendo o repositório, projetos aninhados — */
-.front-new-hint { margin: 0; color: var(--color-neutral-500); font-size: 12px; cursor: default; }
 .repo-dirty { width: 7px; height: 7px; border-radius: 50%; background: #e0a86a; flex: none; }
 .repo-flyout { width: 360px; max-width: calc(100vw - 24px); }
 .repo-item { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 7px; }
@@ -1174,6 +1173,8 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .cc-icon-btn:disabled { opacity: .4; cursor: default; }
 .cc-icon-btn[data-on] { color: #ec8f8f !important; background: rgba(236,143,143,.12); animation: cc-pulse 1.4s ease-in-out infinite; }
 
+/* Conversas e Nova conversa, no topo à direita (como a extensão do VS Code). */
+.cc-topbar { flex: none; display: flex; justify-content: flex-end; gap: 2px; padding: 4px 8px 0; }
 .cc-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 16px 12px; }
 .cc-thread { max-width: var(--cc-max); margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .cc-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }

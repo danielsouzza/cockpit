@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Agents\Services\DispatchSessionService;
+use App\Domain\Agents\Services\SwitchConversationService;
 use App\Domain\Projects\Android\AndroidDeviceProfile;
 use App\Domain\Projects\Provisioning\AndroidStack;
 use App\Domain\Projects\Services\MonorepoService;
@@ -17,6 +18,7 @@ use App\Models\Project;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -24,11 +26,9 @@ use RuntimeException;
 
 /**
  * One physical folder (a project, or a git-worktree instance of one) has
- * exactly one terminal — the CLI itself already handles multiple
- * conversations within a folder (`/resume`, starting fresh, etc.), so
- * there's no "pick a session" concept here anymore. `agent_sessions` is
- * just this folder's most recent terminal — see
- * app/Domain/Agents/README.md.
+ * exactly one terminal, in one conversation at a time. `agent_sessions` is
+ * just this folder's most recent terminal; switching conversations
+ * (conversation()) reuses that row — see app/Domain/Agents/README.md.
  */
 class SessionController extends Controller
 {
@@ -86,6 +86,13 @@ class SessionController extends Controller
             // Feeds both the "Nova instância" dialog and the header's
             // branch switcher (instances have the latter too).
             'baseBranches' => fn () => $monorepo ? null : $this->worktrees->baseBranches($project),
+            // "Nova frente" no monorepo: os repositórios que podem ir pra ela,
+            // sempre os da raiz (na página de uma frente também). null = espaço comum.
+            'frontRepos' => function () use ($project) {
+                $root = $project->is_worktree && $project->parent ? $project->parent : $project;
+
+                return $this->monorepo->isMonorepo($root) ? $this->monorepo->sourceRepos($root) : null;
+            },
             'permissionModes' => AgentSession::PERMISSION_MODES,
             // Conta do Claude: lista curta (sem consultar login) + a do projeto.
             'claudeAccounts' => fn () => ClaudeAccount::query()->orderByDesc('is_primary')->orderBy('name')->get(['id', 'name', 'is_primary']),
@@ -228,5 +235,25 @@ class SessionController extends Controller
         $this->dispatcher->spawn($agentSession);
 
         return back();
+    }
+
+    /** Voltar numa conversa anterior da pasta ou começar uma nova (null). */
+    public function conversation(Request $request, Project $project, SwitchConversationService $conversations): JsonResponse
+    {
+        // Vira --resume e nome de arquivo no runner: só uuid, sem sobra.
+        // O campo tem que vir: ausente não é "nova".
+        $validator = Validator::make($request->all(), [
+            'claude_session_id' => ['present', 'nullable', 'string', 'regex:/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i'],
+        ], ['claude_session_id' => 'Conversa inválida.']);
+
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first()], 422);
+        }
+
+        if (! $conversations->switch($project, $validator->validated()['claude_session_id'])) {
+            return response()->json(['message' => 'Não foi possível abrir a conversa agora.'], 409);
+        }
+
+        return response()->json(['ok' => true]);
     }
 }

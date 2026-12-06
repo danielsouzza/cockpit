@@ -44,7 +44,7 @@ class AssistantWorkspace
      * persona igual a uma delas, sem edição, é atualizada (ver writePersonaIn).
      */
     // Toda versão que já esteve no repositório (instalada sem edição = troca pela atual).
-    private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v0.md', 'assistant/CLAUDE.v1.md', 'assistant/CLAUDE.v2.md', 'assistant/CLAUDE.v3.md', 'assistant/CLAUDE.v4.md', 'assistant/CLAUDE.v5.md', 'assistant/CLAUDE.v6.md'];
+    private const PREVIOUS_PERSONAS = ['assistant/CLAUDE.v0.md', 'assistant/CLAUDE.v1.md', 'assistant/CLAUDE.v2.md', 'assistant/CLAUDE.v3.md', 'assistant/CLAUDE.v4.md', 'assistant/CLAUDE.v5.md', 'assistant/CLAUDE.v6.md', 'assistant/CLAUDE.v7.md'];
 
     // Agent/Task: subagente (o nome mudou; os dois). Cron fica liberado: o
     // Cockpit acompanha cada um (AssistantCrons) e o hook recusa o recorrente
