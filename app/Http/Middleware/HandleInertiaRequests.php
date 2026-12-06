@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Domain\Agents\ContextCompaction;
 use App\Domain\Assistant\ApprovalRelay;
 use App\Domain\Assistant\AssistantModel;
 use App\Domain\Assistant\AssistantWorkspace;
@@ -43,7 +44,7 @@ class HandleInertiaRequests extends Middleware
             // só roda quando a página é renderizada, e `only: [...]` em
             // reloads parciais pula.
             'spaces' => fn () => app(SpaceTree::class)->all(),
-            'assistant' => fn () => ['name' => AssistantWorkspace::name(), 'voice' => app(VoiceSettings::class)->current(), 'answer_approvals' => ApprovalRelay::enabled(), 'model' => AssistantModel::current(), 'allow_merge' => MergePermission::enabled(), 'project_notices' => ProjectNotices::enabled()],
+            'assistant' => fn () => ['name' => AssistantWorkspace::name(), 'voice' => app(VoiceSettings::class)->current(), 'answer_approvals' => ApprovalRelay::enabled(), 'model' => AssistantModel::current(), 'allow_merge' => MergePermission::enabled(), 'project_notices' => ProjectNotices::enabled(), 'auto_compaction' => ContextCompaction::enabled()],
             // Contas do Claude na barra do topo: só o banco (login de cada
             // uma é consulta ao agent-runner — o painel busca ao abrir).
             'claudeAccountsNav' => fn () => $this->claudeAccounts(),

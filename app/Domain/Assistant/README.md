@@ -416,6 +416,12 @@ ApprovalChanged ─► SendApprovalToChannels ─► TelegramChannel ─► mens
 
 ## Gasto de tokens
 
+Em **Configurações → Assistente**, a opção **Compactação automática do Claude**
+vale para o assistente e os projetos. Desmarcar a opção desativa o envio de
+`/compact` antes da troca de conta. Encerre e reabra as sessões do Claude
+para desligar a compactação automática e por ociosidade nelas. O comando
+manual `/compact` continua disponível.
+
 Cada turno relê a conversa inteira (do cache: 0,1x a entrada; cache frio,
 depois de 1h parada ou ao trocar de conta, regrava tudo a 2x). O tamanho da
 conversa multiplica o gasto: sem limite, o assistente chegou a 431 mil

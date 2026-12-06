@@ -2,6 +2,7 @@
 
 namespace App\Domain\Agents\Accounts;
 
+use App\Domain\Agents\ContextCompaction;
 use App\Jobs\CompactSession;
 use App\Models\AgentSession;
 use App\Models\ClaudeAccount;
@@ -43,6 +44,10 @@ class AccountUsage
     /** Sessões vivas desta conta com conversa grande: compacta agora (ociosa) ou no fim do turno. */
     public function compactBeforeSwitch(ClaudeAccount $account): void
     {
+        if (! ContextCompaction::enabled()) {
+            return;
+        }
+
         $window = $account->nearEndWindow();
         if ($window === null) {
             return;
@@ -78,7 +83,7 @@ class AccountUsage
     /** Fim de turno (hook Stop): a compactação que esperava o turno acabar sai agora. */
     public static function afterTurn(AgentSession $session): void
     {
-        if (! self::busy($session) && Cache::pull(self::pendingKey($session))) {
+        if (! self::busy($session) && Cache::pull(self::pendingKey($session)) && ContextCompaction::enabled()) {
             CompactSession::dispatch($session->id);
         }
     }

@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Domain\Agents\ContextCompaction;
 use App\Domain\Agents\Accounts\AccountUsage;
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Models\AgentSession;
@@ -23,6 +24,10 @@ class CompactSession implements ShouldQueue
 
     public function handle(DispatchSessionService $dispatcher): void
     {
+        if (! ContextCompaction::enabled()) {
+            return;
+        }
+
         $session = AgentSession::find($this->agentSessionId);
 
         // Começou outro turno até a fila rodar: no meio dele, nunca.

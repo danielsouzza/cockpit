@@ -20,6 +20,13 @@ test("assistente: ferramentas carregadas na abertura (sem ToolSearch)", () => {
     assert.equal("ENABLE_TOOL_SEARCH" in contextEnv({ window: 200000 }), false);
 });
 
+test("compactação desabilitada preserva a configuração das ferramentas", () => {
+    assert.deepEqual(contextEnv({ enabled: false, window: 100000, pct: 60, sleep: true, min_tokens: 30000, tool_search: false }), {
+        DISABLE_AUTO_COMPACT: "1",
+        ENABLE_TOOL_SEARCH: "false",
+    });
+});
+
 test("projeto: sem % (o padrão do Claude Code)", () => {
     assert.deepEqual(contextEnv({ window: 200000, pct: null, sleep: true, min_tokens: 60000 }), {
         CLAUDE_CODE_AUTO_COMPACT_WINDOW: "200000",

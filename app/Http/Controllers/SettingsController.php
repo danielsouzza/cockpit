@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Agents\ContextCompaction;
 use App\Domain\Assistant\ApprovalRelay;
 use App\Domain\Assistant\AssistantModel;
 use App\Domain\Assistant\AssistantWorkspace;
@@ -46,6 +47,7 @@ class SettingsController extends Controller
             'name' => ['required', 'string', 'max:30', 'regex:/^[\pL\pN][\pL\pN \'-]*$/u'],
             'answer_approvals' => ['sometimes', 'boolean'],
             'allow_merge' => ['sometimes', 'boolean'],
+            'auto_compaction' => ['sometimes', 'boolean'],
             'model' => ['sometimes', 'nullable', Rule::in(AssistantModel::values())],
         ], [
             'name.regex' => 'Use letras, números, espaço, hífen ou apóstrofo.',
@@ -64,7 +66,11 @@ class SettingsController extends Controller
             $model->change($data['model']);
         }
 
-        if (array_key_exists('allow_merge', $data)) {
+        if (array_key_exists('auto_compaction', $data)) {
+            ContextCompaction::setEnabled((bool) $data['auto_compaction']);
+        }
+
+        if (array_key_exists('allow_merge', $data) && (bool) $data['allow_merge'] !== MergePermission::enabled()) {
             MergePermission::setEnabled((bool) $data['allow_merge']);
             $this->applyToProjects($onboarding);
         }

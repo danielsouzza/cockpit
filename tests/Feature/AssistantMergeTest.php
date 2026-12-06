@@ -44,7 +44,11 @@ it('desligada por padrão; Configurações liga e desliga e grava já nos projet
 it('salvar sem mexer na flag não toca nos projetos', function () {
     $mentor = ($this->make)('mentor');
 
-    $this->put(route('settings.assistant.update'), ['name' => AssistantWorkspace::name()])->assertRedirect();
+    $this->put(route('settings.assistant.update'), [
+        'name' => AssistantWorkspace::name(),
+        'allow_merge' => false,
+        'auto_compaction' => false,
+    ])->assertRedirect();
 
     expect(file_exists($mentor->path.'/.claude/settings.json'))->toBeFalse();
 });

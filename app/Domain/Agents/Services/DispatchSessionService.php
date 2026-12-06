@@ -2,6 +2,7 @@
 
 namespace App\Domain\Agents\Services;
 
+use App\Domain\Agents\ContextCompaction;
 use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantModel;
 use App\Domain\Projects\Services\ProjectOnboardingService;
@@ -79,7 +80,7 @@ class DispatchSessionService
                     // $permissionMode: só este processo (modo plano/auto das tarefas do assistente).
                     'permission_mode' => $permissionMode ?? $agentSession->permission_mode,
                     // Tamanho da conversa: quando o Claude Code compacta (config cockpit.context).
-                    'context' => config('cockpit.context.'.($agentSession->project->isAssistant() ? 'assistant' : 'project')),
+                    'context' => ContextCompaction::forSession($agentSession->project->isAssistant()),
                     // Modelo do assistente (Configurações); projetos: o padrão da conta.
                     'model' => $agentSession->project->isAssistant() ? AssistantModel::current() : null,
                     'initial_prompt' => $initialPrompt,

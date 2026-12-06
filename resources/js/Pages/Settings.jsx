@@ -337,8 +337,8 @@ function AssistantSection() {
     const { assistant, assistantModels } = usePage().props;
     // Do Claude Code (AssistantModel::options): família + a versão de hoje.
     const models = assistantModels?.length ? assistantModels : [{ value: null, label: 'Padrão da conta', resolved: null }];
-    const { data, setData, transform, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '', answer_approvals: Boolean(assistant?.answer_approvals), model: assistant?.model ?? '', allow_merge: Boolean(assistant?.allow_merge) });
-    const changed = data.name.trim() !== assistant?.name || data.answer_approvals !== Boolean(assistant?.answer_approvals) || data.model !== (assistant?.model ?? '') || data.allow_merge !== Boolean(assistant?.allow_merge);
+    const { data, setData, transform, put, processing, errors, recentlySuccessful } = useForm({ name: assistant?.name ?? '', answer_approvals: Boolean(assistant?.answer_approvals), model: assistant?.model ?? '', allow_merge: Boolean(assistant?.allow_merge), auto_compaction: assistant?.auto_compaction ?? true });
+    const changed = data.name.trim() !== assistant?.name || data.answer_approvals !== Boolean(assistant?.answer_approvals) || data.model !== (assistant?.model ?? '') || data.allow_merge !== Boolean(assistant?.allow_merge) || data.auto_compaction !== (assistant?.auto_compaction ?? true);
     transform((d) => ({ ...d, model: d.model || null }));
 
     const submit = (e) => {
@@ -386,6 +386,15 @@ function AssistantSection() {
                     Deixar os projetos fazerem merge de PR quando você pedir pelo assistente
                     <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
                         Libera o <code>gh pr merge</code> no .claude/settings.json de cada projeto, sem a trava do modo auto. Vale para qualquer merge que o terminal do projeto rodar, e merge na main pode publicar. Terminal já aberto pode precisar reabrir para valer.
+                    </span>
+                </span>
+            </label>
+            <label className="row" style={{ gap: '8px', alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input type="checkbox" checked={data.auto_compaction} onChange={(e) => setData('auto_compaction', e.target.checked)} style={{ marginTop: '3px' }} />
+                <span>
+                    Compactação automática do Claude
+                    <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
+                        Reabra as sessões após salvar.
                     </span>
                 </span>
             </label>

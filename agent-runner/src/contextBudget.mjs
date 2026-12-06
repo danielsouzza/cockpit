@@ -19,11 +19,16 @@ export function contextEnv(budget) {
     const env = {};
     if (!budget) return env;
 
+    if (budget.tool_search === false) env.ENABLE_TOOL_SEARCH = "false";
+    if (budget.enabled === false) {
+        env.DISABLE_AUTO_COMPACT = "1";
+        return env;
+    }
+
     if (budget.window) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(Math.max(MIN_WINDOW, Math.round(budget.window)));
     if (budget.pct > 0 && budget.pct <= 100) env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = String(budget.pct);
     if (budget.sleep) env.CLAUDE_CODE_SLEEP_COMPACT = "1";
     if (budget.min_tokens) env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = String(Math.round(budget.min_tokens));
-    if (budget.tool_search === false) env.ENABLE_TOOL_SEARCH = "false";
 
     return env;
 }

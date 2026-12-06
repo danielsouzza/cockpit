@@ -2,6 +2,7 @@
 
 namespace App\Domain\Agents\Services;
 
+use App\Domain\Agents\ContextCompaction;
 use App\Domain\Agents\Accounts\AccountUsage;
 use App\Domain\Agents\Approvals;
 use App\Domain\Agents\DTOs\AgentEventData;
@@ -156,6 +157,10 @@ class IngestAgentEventService
      */
     private function warnIfContextRunsAway(AgentSession $agentSession, ?int $tokens): void
     {
+        if (! ContextCompaction::enabled()) {
+            return;
+        }
+
         $limit = (int) config('cockpit.context.project.window') * (float) config('cockpit.context.warn_ratio');
 
         if ($tokens === null || $tokens <= $limit || $agentSession->project->isAssistant()) {
