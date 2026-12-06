@@ -40,9 +40,9 @@ português (`AssistantSteps`) pro dock do assistente.
 
 Um projeto (ou instância — ver `app/Domain/Projects/README.md`) é uma
 pasta física, e uma pasta física tem **um** `agent_session` "atual", não
-uma lista pra escolher. O CLI já resolve múltiplas conversas dentro da
-mesma pasta sozinho (`/resume`, começar do zero) — o Cockpit não
-reconstrói isso.
+uma lista pra escolher. Conversas da pasta são outra coisa: a linha
+aponta pra uma (`claude_session_id`), e dá pra trocar (ver "Trocar de
+conversa", abaixo).
 
 ```
 Browser → SessionController → DispatchSessionService::spawn()
@@ -89,6 +89,30 @@ restarts não tinha nenhum consumidor na UI ainda, e complicava a lógica
 de resume sem ganho imediato. Se precisar de histórico de execuções de
 verdade depois, é trocar `start()` pra sempre criar uma linha nova
 carregando `claude_session_id` da anterior.
+
+## Trocar de conversa na mesma pasta
+
+O chat tem, no topo à direita, **Conversas** (as desta pasta, lidas pelo
+runner na RPC `list_sessions`) e **Nova conversa**; o menu "/" e o
+`/clear` digitado vão pro mesmo caminho. Um processo por pasta, trocando
+de conversa: chats em paralelo continuam sendo frentes.
+
+`POST /projects/{project}/sessions/conversation` (`SessionController::
+conversation()`), com `claude_session_id` (uuid, ou null pra nova):
+
+1. Grava o id na linha atual da pasta (cria se não houver) e zera
+   `context_tokens` e `last_message`, que eram da conversa anterior.
+2. `DispatchSessionService::ensureSpawned(restart: true)` — o mesmo
+   restart da troca de conta: o runner encerra o `claude` e sobe de novo
+   com `--resume` (ou do zero), e o navegador continua conectado e recebe
+   o histórico da conversa nova. Runner recusou ou fora: 409; a linha fica
+   gravada e o próximo "Iniciar" abre a escolhida.
+
+Por que pelo Cockpit, e não só no runner: o hook só traz o id da conversa
+no primeiro prompt. Trocando só no runner, qualquer reabertura antes disso
+(troca de conta, plano aprovado, "Iniciar") voltava pra conversa antiga.
+O assistente (sem projeto no chat) não tem esses botões; o `/clear` dele
+segue direto no CLI.
 
 ## Por que terminal embutido, não chat customizado
 

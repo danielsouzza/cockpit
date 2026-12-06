@@ -17,6 +17,7 @@ use App\Models\Project;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -24,11 +25,9 @@ use RuntimeException;
 
 /**
  * One physical folder (a project, or a git-worktree instance of one) has
- * exactly one terminal — the CLI itself already handles multiple
- * conversations within a folder (`/resume`, starting fresh, etc.), so
- * there's no "pick a session" concept here anymore. `agent_sessions` is
- * just this folder's most recent terminal — see
- * app/Domain/Agents/README.md.
+ * exactly one terminal, in one conversation at a time. `agent_sessions` is
+ * just this folder's most recent terminal; switching conversations
+ * (conversation()) reuses that row — see app/Domain/Agents/README.md.
  */
 class SessionController extends Controller
 {
@@ -228,5 +227,41 @@ class SessionController extends Controller
         $this->dispatcher->spawn($agentSession);
 
         return back();
+    }
+
+    /**
+     * Voltar numa conversa anterior da pasta ou começar uma nova (null).
+     * Grava na linha antes de reabrir: o hook só traz o id no primeiro
+     * prompt, e qualquer reabertura antes disso (troca de conta, plano
+     * aprovado, "Iniciar") voltaria pra conversa antiga. O restart é o da
+     * troca de conta: o chat aberto continua conectado.
+     */
+    public function conversation(Request $request, Project $project): JsonResponse
+    {
+        // Vira --resume e nome de arquivo no runner: só uuid, sem sobra.
+        // O campo tem que vir: ausente não é "nova".
+        $validator = Validator::make($request->all(), [
+            'claude_session_id' => ['present', 'nullable', 'string', 'regex:/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i'],
+        ], ['claude_session_id' => 'Conversa inválida.']);
+
+        if ($validator->fails()) {
+            return response()->json(['message' => $validator->errors()->first()], 422);
+        }
+
+        $agentSession = $project->agentSessions()->latest('id')->first()
+            ?? $project->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
+
+        // Tamanho e última resposta eram da conversa anterior.
+        $agentSession->update([
+            'claude_session_id' => $validator->validated()['claude_session_id'],
+            'context_tokens' => null,
+            'last_message' => null,
+        ]);
+
+        if ($this->dispatcher->ensureSpawned($agentSession, restart: true) === null) {
+            return response()->json(['message' => 'Não foi possível abrir a conversa agora.'], 409);
+        }
+
+        return response()->json(['ok' => true]);
     }
 }

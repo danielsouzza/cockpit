@@ -655,9 +655,9 @@ export async function chatRpc(agentSessionId, op, args = {}) {
             const sessions = await listSessions({ dir: entry.projectPath, limit: 60 });
             return sessions.filter((s) => !s.archived).map((s) => ({ id: s.sessionId, title: s.customTitle || s.summary || s.firstPrompt || s.sessionId, modified: s.lastModified, branch: s.gitBranch, current: s.sessionId === entry.state.sessionId }));
         }
-        case "resume_session":
-            await restartChat(entry, { resumeSessionId: args.sessionId });
-            return { ok: true };
+        // Trocar pra uma delas (ou começar outra) não é daqui: passa pelo
+        // Cockpit (sessions.conversation), que grava a escolhida e reabre
+        // por /spawn com restart.
 
         case "rewind": {
             // Volta pra antes da mensagem `uuid`: arquivos (checkpoint) e conversa.
