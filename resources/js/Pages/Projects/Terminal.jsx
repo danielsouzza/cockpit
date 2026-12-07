@@ -109,6 +109,64 @@ function NewInstanceDialog({ project, baseBranches, open, onClose }) {
     );
 }
 
+// Espaço monorepo: um worktree de cada repositório marcado, numa pasta
+// nova, todos na mesma branch saindo do padrão do remoto.
+function NewMonorepoFrontDialog({ project, repos, open, onClose }) {
+    const { data, setData, post, processing, errors, reset } = useForm({ name: '', repos });
+
+    const toggle = (repo, on) => setData('repos', on ? repos.filter((r) => r === repo || data.repos.includes(r)) : data.repos.filter((r) => r !== repo));
+
+    const submit = (e) => {
+        e.preventDefault();
+        post(route('instances.store', project.id), {
+            onSuccess: () => {
+                reset();
+                onClose();
+            },
+        });
+    };
+
+    if (!open) return null;
+
+    const slug = data.name.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || '…';
+
+    return (
+        <Dialog title="Nova frente de trabalho" onClose={onClose}>
+            <p className="dialog-body">Worktree de cada repo marcado, numa pasta nova. Leva .env, vendor e as configs do Claude; node_modules não.</p>
+            <form onSubmit={submit} className="stack">
+                <div className="field">
+                    <label>Nome da frente</label>
+                    <input className="input" autoFocus placeholder="ex: checkout-v2" value={data.name} onChange={(e) => setData('name', e.target.value)} />
+                    {errors.name && <p className="form-error">{errors.name}</p>}
+                </div>
+                <div className="field">
+                    <label>Repositórios</label>
+                    {repos.map((repo) => (
+                        <label key={repo} className="check">
+                            <input type="checkbox" checked={data.repos.includes(repo)} onChange={(e) => toggle(repo, e.target.checked)} />
+                            <span className="mono">{repo}</span>
+                        </label>
+                    ))}
+                    {errors.repos && <p className="form-error">{errors.repos}</p>}
+                </div>
+                <p className="form-hint mono" style={{ margin: 0 }}>{`branch: feature/${slug} ← origin/main em cada repo`}</p>
+                {processing && (
+                    <div className="callout callout-accent" style={{ fontSize: '12.5px', alignItems: 'center' }}>
+                        <Spinner />
+                        <span className="callout-body">Criando a frente — worktrees, .env e vendor de cada repo… pode levar um minuto.</span>
+                    </div>
+                )}
+                <div className="dialog-actions">
+                    <button type="button" className="btn btn-secondary" onClick={onClose} disabled={processing}>Cancelar</button>
+                    <button type="submit" className="btn btn-primary" disabled={processing || !data.name.trim() || data.repos.length === 0}>
+                        {processing ? <Spinner /> : 'Criar frente'}
+                    </button>
+                </div>
+            </form>
+        </Dialog>
+    );
+}
+
 function NewBoardForm({ project, integrations, onDone }) {
     const { data, setData, post, processing, errors } = useForm({
         integration_id: integrations[0]?.id ?? '',
@@ -1046,6 +1104,7 @@ export default function Terminal({
     project,
     tabs,
     baseBranches,
+    frontRepos = null,
     repos = [],
     agentSession: initialAgentSession,
     agentRunnerWsUrl,
@@ -1278,7 +1337,7 @@ export default function Terminal({
     const crumbs = (
         <>
             <span className="crumb-sep">/</span>
-            <FrontPicker tabs={tabs} currentId={project.id} onNew={project.monorepo ? undefined : () => setNewInstanceOpen(true)} />
+            <FrontPicker tabs={tabs} currentId={project.id} onNew={() => setNewInstanceOpen(true)} />
             {project.monorepo && (
                 <>
                     <span className="crumb-sep">/</span>
@@ -1459,7 +1518,9 @@ export default function Terminal({
             </div>
 
             {pullRequest && <PullRequestEntry project={project} repos={repos} repo={pullRequest.repo} onClose={() => setPullRequest(null)} />}
-            <NewInstanceDialog project={{ id: tabs.rootId }} baseBranches={baseBranches} open={newInstanceOpen} onClose={() => setNewInstanceOpen(false)} />
+            {frontRepos
+                ? <NewMonorepoFrontDialog key={tabs.rootId} project={{ id: tabs.rootId }} repos={frontRepos} open={newInstanceOpen} onClose={() => setNewInstanceOpen(false)} />
+                : <NewInstanceDialog project={{ id: tabs.rootId }} baseBranches={baseBranches} open={newInstanceOpen} onClose={() => setNewInstanceOpen(false)} />}
         </AuthenticatedLayout>
     );
 }

@@ -10,8 +10,8 @@ const label = (tab) => (tab.is_worktree ? tab.label : 'Principal');
 /**
  * Frentes de trabalho do espaço (principal + worktrees) num dropdown,
  * igual ao seletor de espaços do topo: o botão mostra a frente atual,
- * a lista troca entre elas e o + cria uma nova (git worktree). Sem
- * `onNew` (espaço monorepo), não há como criar frente aqui.
+ * a lista troca entre elas e o + cria uma nova (git worktree; no espaço
+ * monorepo, um worktree de cada repositório marcado).
  */
 export default function FrontPicker({ tabs, currentId, onNew }) {
     const [open, setOpen] = useState(false);
@@ -31,14 +31,12 @@ export default function FrontPicker({ tabs, currentId, onNew }) {
                 <Popover.Content side="bottom" align="start" sideOffset={8} collisionPadding={12} className="flyout">
                     <div className="flyout-head">
                         <span className="flyout-title">Frentes de trabalho</span>
-                        {onNew && (
-                            <button
-                                type="button" className="flyout-icon-btn" title="Nova frente (git worktree)"
-                                onClick={() => { setOpen(false); onNew(); }}
-                            >
-                                <PlusIcon />
-                            </button>
-                        )}
+                        <button
+                            type="button" className="flyout-icon-btn" title="Nova frente (git worktree)"
+                            onClick={() => { setOpen(false); onNew(); }}
+                        >
+                            <PlusIcon />
+                        </button>
                     </div>
 
                     <div className="flyout-body">
@@ -62,14 +60,9 @@ export default function FrontPicker({ tabs, currentId, onNew }) {
                         ))}
                     </div>
 
-                    {onNew ? (
-                        <button type="button" className="flyout-foot front-new" onClick={() => { setOpen(false); onNew(); }}>
-                            + Nova frente
-                        </button>
-                    ) : (
-                        // Espaço monorepo: a frente é de cada repositório, não da raiz.
-                        <p className="flyout-foot front-new-hint">Frentes: crie no espaço de cada repositório.</p>
-                    )}
+                    <button type="button" className="flyout-foot front-new" onClick={() => { setOpen(false); onNew(); }}>
+                        + Nova frente
+                    </button>
                 </Popover.Content>
             </Popover.Portal>
         </Popover.Root>

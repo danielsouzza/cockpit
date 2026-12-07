@@ -771,7 +771,6 @@ body.is-col-resizing .resize-handle > div { width: 2px; background: var(--color-
 .front-item-branch { font-family: ui-monospace, monospace; font-size: 11px; color: var(--color-neutral-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .front-new { width: 100%; text-align: left; background: transparent; border-left: none; border-right: none; border-bottom: none; font: inherit; font-size: 12.5px; cursor: pointer; }
 /* — espaço monorepo: repositórios de dentro, PR escolhendo o repositório, projetos aninhados — */
-.front-new-hint { margin: 0; color: var(--color-neutral-500); font-size: 12px; cursor: default; }
 .repo-dirty { width: 7px; height: 7px; border-radius: 50%; background: #e0a86a; flex: none; }
 .repo-flyout { width: 360px; max-width: calc(100vw - 24px); }
 .repo-item { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 7px; }

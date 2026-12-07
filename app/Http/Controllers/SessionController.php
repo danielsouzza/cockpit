@@ -86,6 +86,13 @@ class SessionController extends Controller
             // Feeds both the "Nova instância" dialog and the header's
             // branch switcher (instances have the latter too).
             'baseBranches' => fn () => $monorepo ? null : $this->worktrees->baseBranches($project),
+            // "Nova frente" no monorepo: os repositórios que podem ir pra ela,
+            // sempre os da raiz (na página de uma frente também). null = espaço comum.
+            'frontRepos' => function () use ($project) {
+                $root = $project->is_worktree && $project->parent ? $project->parent : $project;
+
+                return $this->monorepo->isMonorepo($root) ? $this->monorepo->sourceRepos($root) : null;
+            },
             'permissionModes' => AgentSession::PERMISSION_MODES,
             // Conta do Claude: lista curta (sem consultar login) + a do projeto.
             'claudeAccounts' => fn () => ClaudeAccount::query()->orderByDesc('is_primary')->orderBy('name')->get(['id', 'name', 'is_primary']),
