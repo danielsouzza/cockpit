@@ -2,14 +2,15 @@
 // guarda se a conversa está ligada, repassa o que a pessoa escreve e
 // manda as respostas do assistente pro próprio número, com o prefixo.
 import { phoneCandidates } from "./contacts.mjs";
-import { bareJid, decide } from "./selfChat.mjs";
+import { bareJid, decide, isOwnChat } from "./selfChat.mjs";
 
 const SENT_IDS_LIMIT = 200;
 // "Ouvi" de nota de voz espera a resposta do assistente pra ir junto;
 // sem resposta nesse prazo, sai sozinho.
 const HEARD_FLUSH_MS = 180_000;
-// Mensagem do próprio celular que chegou sem dar pra decifrar (stub
-// CIPHERTEXT): a tela avisa enquanto houver alguma nessa janela.
+// Mensagem do próprio celular, no chat com o assistente, que chegou sem dar
+// pra decifrar (stub CIPHERTEXT): a tela avisa enquanto houver alguma nessa
+// janela. Grupo não conta: lá a falha não afeta o canal.
 const CIPHERTEXT = 2;
 const DECRYPT_WINDOW_MS = 10 * 60_000;
 // "Digitando…" antes de cada mensagem, pra não parecer robô: proporcional
@@ -74,7 +75,7 @@ export function createBridge({
         },
         async onMessages(type, messages) {
             for (const msg of messages) {
-                if (msg?.key?.fromMe && msg.messageStubType === CIPHERTEXT) {
+                if (msg?.key?.fromMe && msg.messageStubType === CIPHERTEXT && isOwnChat(msg.key, conn)) {
                     decryptFailures.push(now());
                     log.warn?.("whatsapp: mensagem do seu celular chegou sem dar pra decifrar (sessão de criptografia com o celular).");
                 }
