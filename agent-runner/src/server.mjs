@@ -4,6 +4,7 @@ import http from "node:http";
 import { WebSocketServer } from "ws";
 import { loadToken } from "./token.mjs";
 import { accountDirs, accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
+import { clearGhConfigs, removeGhConfig, writeGhConfig } from "./githubAccounts.mjs";
 import { attachPage, attachPreview, sendPreviewCommand } from "./previewBridge.mjs";
 import { attachDictation, readAccessToken } from "./dictate.mjs";
 import { readInstructions, writeInstructions } from "./instructions.mjs";
@@ -312,12 +313,13 @@ app.delete("/accounts/:slug", (req, res) => {
 });
 
 app.post("/sessions/:id/spawn", async (req, res) => {
-    const { project_path, resume_session_id, permission_mode, model, initial_prompt, account, github_token, restart, context } = req.body ?? {};
+    const { project_path, resume_session_id, permission_mode, model, initial_prompt, account, github_token, github_accounts, github_login, restart, context } = req.body ?? {};
 
     if (!project_path) {
         return res.status(422).json({ message: "project_path is required." });
     }
 
+    let ghConfigDir = null;
     try {
         const configDir = account ? ensureAccountDir(account) : null;
 
@@ -332,10 +334,15 @@ app.post("/sessions/:id/spawn", async (req, res) => {
         if (restart && ui === "chat") clients = await stopChatKeepingClients(req.params.id);
         else if (restart || ui === "terminal") await stopChatAndWait(req.params.id);
 
+        // Todas as contas do GitHub (githubAccounts.mjs), a do projeto ativa.
+        ghConfigDir = writeGhConfig(req.params.id, github_accounts, github_login);
+
         const result = (ui === "chat" ? spawnChat : spawnSession)({
             agentSessionId: req.params.id,
             configDir,
-            // Conta do GitHub do projeto; campo ausente = conta padrão (arquivo).
+            ghConfigDir,
+            // Laravel antigo, sem a lista: o token da conta do projeto; campo
+            // ausente = conta padrão (arquivo).
             githubToken: github_token === undefined ? undefined : github_token || null,
             projectPath: project_path,
             resumeSessionId: resume_session_id || undefined,
@@ -346,13 +353,17 @@ app.post("/sessions/:id/spawn", async (req, res) => {
             context: context || undefined,
             onLimit: reportLimit,
             onUsage: reportUsage,
-            onExit: reportExit,
+            onExit: (id) => {
+                removeGhConfig(ghConfigDir);
+                reportExit(id);
+            },
             onMode: reportMode,
             clients,
         });
 
         res.json({ status: result.status, transcript_path: result.transcriptPath ?? null, ui });
     } catch (err) {
+        removeGhConfig(ghConfigDir);
         if (err.code === "PATH_BUSY") {
             return res.status(409).json({ message: err.message });
         }
@@ -618,6 +629,8 @@ server.on("upgrade", (req, socket, head) => {
 // Já na subida: o status da conta default (Configurações, topo) lê o
 // .claude.json de ~/.claude antes de qualquer terminal abrir.
 seedDefaultConfig();
+// Pastas de contas do GitHub de `claude` que não existem mais.
+clearGhConfigs();
 
 server.listen(PORT, "0.0.0.0", () => {
     console.log(`agent-runner listening on http://0.0.0.0:${PORT}`);

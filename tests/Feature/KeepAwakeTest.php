@@ -41,13 +41,15 @@ function waitAwake(string $dir, Closure $check, float $seconds = 6): array
     throw new RuntimeException('status.json não chegou no estado esperado: '.json_encode($status));
 }
 
-function startHelper(string $dir): Process
+function startHelper(string $dir, array $env = []): Process
 {
     File::ensureDirectoryExists($dir);
     $process = new Process([base_path('bin/cockpit-awake')], null, [
         'COCKPIT_AWAKE_DIR' => $dir,
         'COCKPIT_AWAKE_COMMAND' => 'sleep 300',
         'COCKPIT_AWAKE_INTERVAL' => '0.1',
+        'COCKPIT_GITHUB_SYNC_DIR' => "{$dir}/sync",
+        ...$env,
     ]);
     $process->start();
 
@@ -112,6 +114,64 @@ describe('ajudante do host (bin/cockpit-awake)', function () {
         expect(alive($on['pid']))->toBeFalse()
             ->and(awakeStatus($this->dir)['helper'])->toBe('stopped')
             ->and(awakeStatus($this->dir)['active'])->toBeFalse();
+    });
+});
+
+describe('ajudante do host: contas do gh (Sincronizar)', function () {
+    // `gh` falso: anota os argumentos e responde como o `gh auth status --json hosts --show-token`.
+    function fakeGh(string $dir, string $body): string
+    {
+        File::ensureDirectoryExists($dir);
+        File::put("{$dir}/gh", "#!/usr/bin/env bash\necho \"\$*\" >> {$dir}/gh-calls\n{$body}\n");
+        chmod("{$dir}/gh", 0755);
+
+        return "{$dir}/gh";
+    }
+
+    function waitFile(string $path, float $seconds = 6): string
+    {
+        $until = microtime(true) + $seconds;
+        while (! file_exists($path) && microtime(true) < $until) {
+            usleep(50_000);
+        }
+
+        return (string) @file_get_contents($path);
+    }
+
+    it('com pedido: grava a saída do gh só pro dono, depois o status, e apaga o pedido', function () {
+        $json = '{"hosts":{"github.com":[{"login":"eu","token":"tok-eu","active":true}]}}';
+        $gh = fakeGh($this->dir, "echo '{$json}'");
+        File::ensureDirectoryExists("{$this->dir}/sync");
+        File::put("{$this->dir}/sync/request", '');
+        $this->helper = startHelper($this->dir, ['COCKPIT_GH_COMMAND' => $gh]);
+
+        expect(trim(waitFile("{$this->dir}/sync/status")))->toBe('ok')
+            ->and(trim(File::get("{$this->dir}/sync/accounts.json")))->toBe($json)
+            ->and(fileperms("{$this->dir}/sync/accounts.json") & 0777)->toBe(0600)
+            ->and(file_exists("{$this->dir}/sync/request"))->toBeFalse()
+            ->and(trim(File::get("{$this->dir}/gh-calls")))->toBe('auth status --json hosts --show-token');
+    });
+
+    it('sem pedido: não chama o gh', function () {
+        $gh = fakeGh($this->dir, 'echo {}');
+        File::ensureDirectoryExists("{$this->dir}/sync");
+        $this->helper = startHelper($this->dir, ['COCKPIT_GH_COMMAND' => $gh]);
+
+        waitAwake($this->dir, fn ($s) => ($s['helper'] ?? null) === 'running');
+        usleep(300_000);
+        expect(file_exists("{$this->dir}/gh-calls"))->toBeFalse()
+            ->and(file_exists("{$this->dir}/sync/accounts.json"))->toBeFalse();
+    });
+
+    it('gh falhou: status com o erro, sem accounts.json', function () {
+        $gh = fakeGh($this->dir, 'echo "not logged in" >&2; exit 1');
+        File::ensureDirectoryExists("{$this->dir}/sync");
+        File::put("{$this->dir}/sync/request", '');
+        $this->helper = startHelper($this->dir, ['COCKPIT_GH_COMMAND' => $gh]);
+
+        expect(trim(waitFile("{$this->dir}/sync/status")))->toBe('erro: not logged in')
+            ->and(file_exists("{$this->dir}/sync/accounts.json"))->toBeFalse()
+            ->and(file_exists("{$this->dir}/sync/request"))->toBeFalse();
     });
 });
 

@@ -95,7 +95,7 @@ class SessionController extends Controller
                 'session_id' => $project->agentSessions()->latest('id')->value('claude_account_id'),
                 'inherited' => $project->claude_account_id === null && $project->parent?->claude_account_id !== null,
             ],
-            // Conta do GitHub (GH_TOKEN e git https do `claude`, PR pela tela).
+            // Conta do GitHub (ativa no `gh` e git https do `claude`, PR pela tela).
             'githubAccounts' => fn () => Integration::query()->github()->get()->map(fn (Integration $a) => [
                 'id' => $a->id,
                 'name' => '@'.$a->external_user_id,

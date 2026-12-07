@@ -5,6 +5,7 @@ namespace App\Domain\Integrations\Services;
 use App\Domain\Agents\Accounts\ClaudeAccounts;
 use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Assistant\AssistantTurn;
+use App\Domain\Projects\Services\MonorepoService;
 use App\Models\AgentSession;
 use App\Models\Integration;
 use App\Models\Project;
@@ -18,8 +19,9 @@ use Throwable;
  * trabalho), uma por login. Uma é a padrão (Integration::defaultGitHub)
  * — projetos sem conta fixa, o assistente e o editor embutido (um
  * processo pra todas as pastas, então uma conta só) usam ela. Cada
- * projeto pode fixar a sua: vira o GH_TOKEN e o helper de credencial do
- * git no `claude`, e o token do PR pela tela.
+ * projeto pode fixar a sua: vira a conta ativa do `gh` e o helper de
+ * credencial do git no `claude` (que recebe todas as contas), e o token
+ * do PR pela tela.
  */
 class GitHubAccounts
 {
@@ -28,6 +30,7 @@ class GitHubAccounts
         private GitHubClient $github,
         private DispatchSessionService $dispatcher,
         private ClaudeAccounts $claudeAccounts,
+        private MonorepoService $monorepo,
     ) {}
 
     /**
@@ -96,14 +99,13 @@ class GitHubAccounts
         $projects = Project::query()->userProjects()->whereNull('github_integration_id')->whereNull('parent_project_id')->get();
 
         foreach ($projects as $project) {
-            $remote = trim(rescue(fn () => Process::path($project->path)->run(['git', 'remote', 'get-url', 'origin'])->output(), '', false));
-            $parsed = str_contains($remote, 'github') ? GitHubClient::parse($remote) : null;
+            $repository = $this->githubRepository($project);
 
-            if (! $parsed) {
+            if (! $repository) {
                 continue;
             }
 
-            $account = rescue(fn () => $this->github->accountForRepository("{$parsed[0]}/{$parsed[1]}"), null, false);
+            $account = rescue(fn () => $this->github->accountForRepository($repository), null, false);
 
             if ($account && ! $account->is($default)) {
                 $project->update(['github_integration_id' => $account->id]);
@@ -112,6 +114,28 @@ class GitHubAccounts
         }
 
         return $pinned;
+    }
+
+    /**
+     * "owner/repo" do GitHub do `origin` do projeto. Espaço monorepo (sem
+     * `.git` na raiz): o do primeiro repositório de dentro que é do GitHub.
+     */
+    private function githubRepository(Project $project): ?string
+    {
+        $paths = $this->monorepo->isMonorepo($project)
+            ? array_map(fn ($name) => rtrim($project->path, '/')."/{$name}", $this->monorepo->repoNames($project))
+            : [$project->path];
+
+        foreach ($paths as $path) {
+            $remote = trim(rescue(fn () => Process::path($path)->run(['git', 'remote', 'get-url', 'origin'])->output(), '', false));
+            $parsed = str_contains($remote, 'github') ? GitHubClient::parse($remote) : null;
+
+            if ($parsed) {
+                return "{$parsed[0]}/{$parsed[1]}";
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -154,6 +178,31 @@ class GitHubAccounts
         }
 
         return $result;
+    }
+
+    /**
+     * Contas mudaram (Sincronizar): os `claude` abertos e parados sobem de
+     * novo, continuando a conversa, pra ver a lista nova. O que está
+     * respondendo e o do assistente pegam no próximo início.
+     *
+     * @return int quantos subiram de novo
+     */
+    public function refreshLiveSessions(): int
+    {
+        $restarted = 0;
+
+        foreach ($this->claudeAccounts->liveSessions() as $id) {
+            $session = AgentSession::with('project')->find($id);
+
+            if (! $session?->project || $session->project->isAssistant() || AssistantTurn::projectBusy($session->project, $session)) {
+                continue;
+            }
+
+            $this->dispatcher->spawn($session, null, restart: true);
+            $restarted++;
+        }
+
+        return $restarted;
     }
 
     /**

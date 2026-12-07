@@ -93,7 +93,7 @@ export function liveChatIds() {
  * sessão / rewind sem o navegador perder a conexão).
  */
 export function spawnChat(args) {
-    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit, onUsage, clients } = args;
+    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, ghConfigDir = null, context, onExit, onLimit, onUsage, clients } = args;
     const key = String(agentSessionId);
     if (chats.has(key)) return { status: "already_running" };
 
@@ -155,7 +155,7 @@ export function spawnChat(args) {
             permissionMode: permissionMode ?? "default",
             // O do assistente (Configurações); sem ele, o padrão da conta.
             model: model || undefined,
-            env: cleanEnv(configDir, githubToken, context),
+            env: cleanEnv(configDir, githubToken, context, ghConfigDir),
             pathToClaudeCodeExecutable: CLAUDE_BIN,
             abortController,
             systemPrompt: { type: "preset", preset: "claude_code" },

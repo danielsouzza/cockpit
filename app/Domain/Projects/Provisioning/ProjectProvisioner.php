@@ -277,8 +277,8 @@ class ProjectProvisioner
         $github = $provision->option('github.create')
             ? ['owner' => $provision->option('github.owner'), 'private' => (bool) $provision->option('github.private', true)]
             : null;
-        // O Claude cria o repo com `gh` — o GH_TOKEN da sessão tem de ser da
-        // conta dona do owner. Falha aqui (rede, token) só deixa a padrão.
+        // O Claude cria o repo com `gh` — a conta ativa da sessão tem de ser
+        // a dona do owner. Falha aqui (rede, token) só deixa a padrão.
         if ($github && $github['owner']) {
             $this->pinGitHubAccount($project, rescue(fn () => $this->github->accountForOwner($github['owner']), null));
         }

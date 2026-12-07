@@ -113,9 +113,9 @@ command and open `http://cockpit.localhost`.
   on its own, `bin/cockpit awake install`. See
   [app/Domain/Host/README.md](app/Domain/Host/README.md).
 - **Integrations.** ClickUp boards as a task list per project. You can
-  create GitHub pull requests from the workspace. The GitHub token is
-  also given to Claude as `GH_TOKEN`, and the `gh` CLI is installed, so
-  you can ask Claude to create a repository and push, or open a PR.
+  create GitHub pull requests from the workspace. Claude gets your
+  GitHub accounts in the `gh` CLI, so you can ask it to create a
+  repository and push, or open a PR.
   You can connect several GitHub accounts (personal and work, for
   example). See [Several GitHub accounts](#several-github-accounts).
 
@@ -124,8 +124,17 @@ command and open `http://cockpit.localhost`.
 - Each project uses one account: the one you pick in its terminal, or
   the default. When you connect a second account, projects whose
   `origin` only that account can see switch to it automatically.
-- Inside the project's terminal, the account's token is `GH_TOKEN` for
-  `gh` and the credential for `git` over HTTPS. `git` over SSH still
+- Inside the project's terminal, `gh` has every connected account,
+  with the project's one active: `gh auth status` lists them,
+  `gh auth switch -u <login>` switches for that session only, and
+  `gh auth token -u <login>` works. The active account is also the
+  credential for `git` over HTTPS.
+- **Settings → Contas do GitHub → Sincronizar com o gh do Mac** brings
+  in the accounts of the host's `gh` (the host helper runs `gh`, since
+  the containers can't read the keychain). New logins are added,
+  existing ones get the new token, and projects are pinned to the
+  account that can see their repository. A monorepo folder (no `.git`
+  at the root) is pinned by its first GitHub repository inside. `git` over SSH still
   uses your host's SSH keys, so per-account SSH needs host aliases in
   `~/.ssh/config` (`git@github.com-work:org/repo`). Repos that Cockpit
   clones or creates for a non-default account get an HTTPS `origin`.
