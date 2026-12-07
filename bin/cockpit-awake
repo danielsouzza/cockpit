@@ -12,7 +12,21 @@
 #   Linux  systemd-inhibit --what=idle:sleep ... sleep infinity
 #   WSL2   powershell.exe com SetThreadExecutionState (sistema + tela)
 # COCKPIT_AWAKE_COMMAND troca o comando (testes, ou outro de sua escolha).
+#
+# Também entrega as contas do `gh` do host ao Cockpit (Configurações →
+# Sincronizar com o gh), já que o container não lê o keychain. Pasta
+# ~/.cockpit/github/sync:
+#   request        gravado pelo Cockpit pra pedir as contas
+#   accounts.json  saída do `gh auth status --json hosts --show-token`, só
+#                  do dono; o Cockpit apaga logo depois de ler
+#   status         "ok" ou "erro: ...", gravado depois do accounts.json
+# COCKPIT_GH_COMMAND troca o `gh` (testes).
 set -uo pipefail
+
+# Serviço de login (launchd) não tem o PATH do shell: o `gh` do Homebrew fica fora.
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+SYNC="${COCKPIT_GITHUB_SYNC_DIR:-$HOME/.cockpit/github/sync}"
+GH="${COCKPIT_GH_COMMAND:-gh}"
 
 DIR="${COCKPIT_AWAKE_DIR:-$HOME/.cockpit/awake}"
 INTERVAL="${COCKPIT_AWAKE_INTERVAL:-2}"
@@ -71,6 +85,22 @@ write_status() {
     mv -f "$tmp" "$DIR/status.json"
 }
 
+sync_github() {
+    local out err
+    out="$(umask 077; "$GH" auth status --json hosts --show-token 2>"$SYNC/.err")"
+    local rc=$?
+    err="$(head -c 300 "$SYNC/.err" | tr '\n' ' ')"
+    rm -f "$SYNC/.err" "$SYNC/accounts.json"
+    if [ $rc -eq 0 ] && [ -n "$out" ]; then
+        (umask 077; printf '%s\n' "$out" > "$SYNC/.accounts.$$") && mv -f "$SYNC/.accounts.$$" "$SYNC/accounts.json"
+        printf 'ok\n' > "$SYNC/.status.$$"
+    else
+        printf 'erro: %s\n' "${err:-gh não respondeu (código $rc)}" > "$SYNC/.status.$$"
+    fi
+    rm -f "$SYNC/request"
+    mv -f "$SYNC/.status.$$" "$SYNC/status"
+}
+
 finish() {
     trap - INT TERM EXIT
     stop_child
@@ -87,6 +117,7 @@ while true; do
         stop_child
     fi
     write_status running
+    [ -f "$SYNC/request" ] && sync_github
     # sleep em segundo plano + wait: o trap roda na hora, sem esperar o sleep
     sleep "$INTERVAL" &
     wait $! 2>/dev/null

@@ -130,12 +130,27 @@ it('spawn manda o token da conta do projeto, senão o da padrão', function () {
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/spawn') && $r['github_token'] === 'tok-firma');
 });
 
+it('spawn manda todas as contas, com a do projeto como ativa', function () {
+    Integration::create(['driver' => 'github', 'name' => 'Eu', 'credentials' => 'tok-eu', 'external_user_id' => 'eu']);
+    $firma = Integration::create(['driver' => 'github', 'name' => 'Firma', 'credentials' => 'tok-firma', 'external_user_id' => 'firma']);
+    $this->project->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
+    $all = [['login' => 'eu', 'token' => 'tok-eu'], ['login' => 'firma', 'token' => 'tok-firma']];
+    $sent = fn ($login) => Http::assertSent(fn ($r) => str_ends_with($r->url(), '/spawn') && $r['github_accounts'] === $all && $r['github_login'] === $login);
+
+    $this->post(route('sessions.start', $this->project));
+    $sent('eu');
+
+    $this->project->update(['github_integration_id' => $firma->id]);
+    $this->post(route('sessions.start', $this->project));
+    $sent('firma');
+});
+
 it('spawn sem GitHub conectado manda token nulo', function () {
     $this->project->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
 
     $this->post(route('sessions.start', $this->project));
 
-    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/spawn') && array_key_exists('github_token', $r->data()) && $r['github_token'] === null);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/spawn') && array_key_exists('github_token', $r->data()) && $r['github_token'] === null && $r['github_accounts'] === [] && $r['github_login'] === null);
 });
 
 it('instância sem conta herda a conta do GitHub do projeto principal', function () {
@@ -250,6 +265,27 @@ it('conectar a segunda conta fixa os projetos cujo repo só ela enxerga', functi
 
     expect($site->fresh()->github_integration_id)->toBeNull()
         ->and($api->fresh()->github_integration_id)->toBe($firma->id);
+});
+
+it('espaço monorepo é fixado pelo primeiro repositório do GitHub de dentro', function () {
+    $root = sys_get_temp_dir().'/mono-'.uniqid();
+    foreach (['a-docs', 'b-api', 'c-site'] as $repo) {
+        mkdir("{$root}/{$repo}/.git", 0777, true);
+    }
+    $mono = Project::create(['name' => 'Mono', 'slug' => 'mono', 'path' => $root]);
+    // Raiz sem .git: o git nem roda lá (responderia por um repo de fora).
+    $this->remotes[$root] = 'git@github.com:eu/site.git';
+    $this->remotes["{$root}/a-docs"] = 'git@gitlab.com:acme/docs.git';
+    $this->remotes["{$root}/b-api"] = 'git@github.com-corp:acme/api.git';
+    $this->remotes["{$root}/c-site"] = 'git@github.com:eu/site.git';
+    $this->remotes[$this->project->path] = '';
+
+    connectGitHub($this, 'tok-eu');
+    connectGitHub($this, 'tok-firma')->assertSessionHasNoErrors();
+
+    expect($mono->fresh()->github_integration_id)->toBe(Integration::where('external_user_id', 'firma')->value('id'));
+    Process::assertNotRan(fn ($p) => $p->path === $root && str_contains(json_encode($p->command), 'get-url'));
+    exec('rm -rf '.escapeshellarg($root));
 });
 
 it('PR sem acesso pela conta do projeto troca para a conta que enxerga o repo e fixa', function () {

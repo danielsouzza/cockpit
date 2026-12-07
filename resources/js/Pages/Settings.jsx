@@ -512,6 +512,63 @@ function KeepAwakeSection() {
     );
 }
 
+/** Contas do GitHub: traz as do `gh` do computador (o ajudante do host roda o `gh`). */
+function GitHubSyncSection() {
+    const [busy, setBusy] = useState(false);
+    const [result, setResult] = useState(null);
+    const [error, setError] = useState(null);
+
+    const sync = async () => {
+        setBusy(true);
+        setError(null);
+        setResult(null);
+        try {
+            setResult(await getJson(route('settings.github.sync'), { method: 'POST', headers: xsrfHeader() }));
+        } catch (e) {
+            setError(e.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const logins = (list) => list.map((l) => `@${l}`).join(', ');
+    const lines = !result
+        ? []
+        : [
+              result.added.length > 0 && `Novas: ${logins(result.added)}.`,
+              result.updated.length > 0 && `Token atualizado: ${logins(result.updated)}.`,
+              result.unchanged.length > 0 && `Já estavam iguais: ${logins(result.unchanged)}.`,
+              ...Object.entries(result.failed).map(([login, message]) => `@${login} recusada pelo GitHub: ${message}`),
+              ...result.pinned.map((p) => `${p.project} agora usa ${p.account}.`),
+              result.restarted > 0 && `${result.restarted} ${result.restarted === 1 ? 'Claude aberto subiu' : 'Claudes abertos subiram'} de novo com as contas novas.`,
+          ].filter(Boolean);
+
+    return (
+        <section className="card wa-card">
+            <header className="wa-head">
+                <div>
+                    <h2 className="card-title" style={{ margin: 0 }}>Contas do GitHub</h2>
+                    <p className="wa-muted">
+                        Traz as contas do <code>gh</code> deste computador para o Cockpit. Todo Claude recebe todas as contas, com a do projeto ativa
+                        (dá para trocar lá dentro com <code>gh auth switch</code>). Cada projeto fica com a conta que enxerga o repositório dele.
+                    </p>
+                </div>
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={sync}>
+                    {busy ? 'Sincronizando...' : 'Sincronizar com o gh do Mac'}
+                </button>
+            </header>
+            {lines.length > 0 && (
+                <ul className="wa-muted" style={{ margin: 0, paddingLeft: '18px' }}>
+                    {lines.map((line) => (
+                        <li key={line}>{line}</li>
+                    ))}
+                </ul>
+            )}
+            {error && <p className="form-error" style={{ margin: 0 }}>{error}</p>}
+        </section>
+    );
+}
+
 function TelegramSection() {
     const telegram = useTelegram({ poll: true });
     const { status } = telegram;
@@ -629,6 +686,7 @@ export default function Settings({ voice, providers }) {
                 </header>
                 <div className="stack" style={{ gap: '16px' }}>
                     <ClaudeAccountsSection />
+                    <GitHubSyncSection />
                     <OpenCodeSettings />
                     <InstructionsSection />
                     <AssistantSection />

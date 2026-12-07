@@ -9,6 +9,7 @@ use App\Domain\Projects\Services\ProjectOnboardingService;
 use App\Events\AgentSessionUpdated;
 use App\Jobs\FlushAssistantNotices;
 use App\Models\AgentSession;
+use App\Models\Integration;
 use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -59,6 +60,7 @@ class DispatchSessionService
     {
         $agentSession->load('project');
         $account = $agentSession->project->claudeAccount();
+        $github = $agentSession->project->githubAccount();
         $status = null;
         $token = config('cockpit.hook_token');
 
@@ -87,9 +89,13 @@ class DispatchSessionService
                     'trust_folder' => $trustFolder,
                     // Conta do Claude do projeto (fixa ou a principal).
                     'account' => $account->slug,
-                    // GH_TOKEN da sessão: conta do GitHub do projeto (fixa
-                    // ou a padrão); null = sem GitHub conectado.
-                    'github_token' => $agentSession->project->githubAccount()?->credentials,
+                    // GitHub: todas as contas conectadas, com a do projeto
+                    // (fixa ou a padrão) ativa no `gh` da sessão; nenhuma =
+                    // sem GitHub. github_token é pra runner sem github_accounts.
+                    'github_accounts' => Integration::query()->github()->get()
+                        ->map(fn (Integration $i) => ['login' => $i->external_user_id, 'token' => $i->credentials])->all(),
+                    'github_login' => $github?->external_user_id,
+                    'github_token' => $github?->credentials,
                     'restart' => $restart,
                 ]);
 
