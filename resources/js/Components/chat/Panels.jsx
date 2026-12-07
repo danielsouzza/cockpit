@@ -352,19 +352,33 @@ export function InstructionsPanel({ rpc, onClose }) {
     );
 }
 
-export function SessionsPanel({ rpc, onClose }) {
+/**
+ * Conversas desta pasta (a atual marcada). Escolher uma passa pelo Cockpit
+ * (onPick), que grava e reabre o `claude` nela. Turno em andamento: pede
+ * confirmação antes, porque trocar interrompe.
+ */
+export function SessionsPanel({ rpc, onPick, onClose, turnBusy }) {
     const { data, error } = useRpc(rpc, 'list_sessions');
     const [busy, setBusy] = useState(null);
+    const [failed, setFailed] = useState(null);
+    const [confirm, setConfirm] = useState(null);
     const resume = (id) => {
+        setConfirm(null);
         setBusy(id);
-        rpc('resume_session', { sessionId: id }).then(onClose).catch(() => setBusy(null));
+        setFailed(null);
+        onPick(id).catch((e) => {
+            setFailed(e.message);
+            setBusy(null);
+        });
     };
+    if (confirm) return <SwitchConfirm onConfirm={() => resume(confirm)} onClose={() => setConfirm(null)} title="Conversas" />;
     return (
-        <Panel title="Retomar sessão" onClose={onClose}>
-            {!data ? <Loading error={error} /> : data.length === 0 ? <div className="cc-panel-empty">Nenhuma sessão anterior</div> : (
+        <Panel title="Conversas" onClose={onClose}>
+            {failed && <div className="cc-panel-empty" data-error="">{failed}</div>}
+            {!data ? <Loading error={error} /> : data.length === 0 ? <div className="cc-panel-empty">Nenhuma conversa anterior</div> : (
                 <div className="cc-list">
                     {data.map((s) => (
-                        <button key={s.id} type="button" className="cc-row cc-row-btn" disabled={s.current || busy} onClick={() => resume(s.id)}>
+                        <button key={s.id} type="button" className="cc-row cc-row-btn" disabled={s.current || busy} onClick={() => (turnBusy ? setConfirm(s.id) : resume(s.id))}>
                             <span className="cc-row-main">
                                 <span className="cc-ellipsis">{s.title}</span>
                                 <span className="cc-row-sub">{timeAgo(s.modified)}{s.branch ? ` · ${s.branch}` : ''}{s.current ? ' · atual' : ''}</span>
@@ -374,6 +388,19 @@ export function SessionsPanel({ rpc, onClose }) {
                     ))}
                 </div>
             )}
+        </Panel>
+    );
+}
+
+/** O Claude está no meio de um turno: trocar de conversa interrompe. */
+export function SwitchConfirm({ title, onConfirm, onClose }) {
+    return (
+        <Panel title={title} onClose={onClose}>
+            <div className="cc-choices">
+                <div className="cc-row-sub">O Claude está trabalhando nesta conversa; trocar interrompe.</div>
+                <button type="button" className="cc-choice" onClick={onConfirm}><kbd>1</kbd> Trocar agora</button>
+                <button type="button" className="cc-choice" onClick={onClose}><kbd>2</kbd> Cancelar</button>
+            </div>
         </Panel>
     );
 }

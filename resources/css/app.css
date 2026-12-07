@@ -1174,6 +1174,8 @@ body.is-resizing, body.is-resizing * { cursor: nwse-resize !important; user-sele
 .cc-icon-btn:disabled { opacity: .4; cursor: default; }
 .cc-icon-btn[data-on] { color: #ec8f8f !important; background: rgba(236,143,143,.12); animation: cc-pulse 1.4s ease-in-out infinite; }
 
+/* Conversas e Nova conversa, no topo à direita (como a extensão do VS Code). */
+.cc-topbar { flex: none; display: flex; justify-content: flex-end; gap: 2px; padding: 4px 8px 0; }
 .cc-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 16px 12px; }
 .cc-thread { max-width: var(--cc-max); margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .cc-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
