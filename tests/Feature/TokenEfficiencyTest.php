@@ -58,7 +58,7 @@ describe('conversa limitada (compactação do Claude Code)', function () {
 
         app(DispatchSessionService::class)->ensureSpawned($assistant);
 
-        expect(spawnBody()['context'])->toBe(['enabled' => true, 'window' => 100000, 'pct' => 60, 'sleep' => true, 'min_tokens' => 30000, 'tool_search' => false]);
+        expect(spawnBody()['context'])->toBe(['enabled' => true, 'window' => 100000, 'pct' => 85, 'sleep' => false]);
     });
 
     it('projeto: janela de 200 mil, compactação no sono', function () {

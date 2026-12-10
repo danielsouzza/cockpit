@@ -25,7 +25,7 @@ function MenuItem({ icon, label, danger, onClick }) {
 
 // Só o nome de exibição — pasta, subdomínio, containers e git não mudam.
 // Exportado: a lista de espaços (Dashboard) renomeia sem abrir o espaço.
-export function RenameDialog({ project, onClose }) {
+function RenameDialog({ project, onClose }) {
     const [name, setName] = useState(project.name);
     const [error, setError] = useState(null);
     const [busy, setBusy] = useState(false);
@@ -68,18 +68,19 @@ function RemoveDialog({ project, onClose }) {
     const remove = () => {
         setBusy(true);
         router.delete(route('projects.destroy', project.id), {
+            onSuccess: onClose,
             onError: (errors) => setError(errors.project),
             onFinish: () => setBusy(false),
         });
     };
 
     return (
-        <Dialog title={`Remover ${project.name}?`} onClose={onClose}>
-            <p className="dialog-body">Os arquivos não são apagados.</p>
+        <Dialog title={`Excluir ${project.name} do Cockpit?`} onClose={busy ? undefined : onClose}>
+            <p className="dialog-body">O projeto sai da lista do Cockpit. Os arquivos locais, o repositório Git e os containers ficam preservados.</p>
             {error && <p className="form-error">{error}</p>}
             <div className="dialog-actions">
                 <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Cancelar</button>
-                <button type="button" className="btn btn-danger" onClick={remove} disabled={busy}>{busy ? <Spinner /> : 'Remover do Cockpit'}</button>
+                <button type="button" className="btn btn-danger" onClick={remove} disabled={busy}>{busy ? <Spinner /> : 'Excluir do Cockpit'}</button>
             </div>
         </Dialog>
     );
@@ -103,7 +104,7 @@ function EndInstanceDialog({ project, onClose }) {
 
     return (
         <Dialog title="Encerrar frente?" onClose={onClose}>
-            <p className="dialog-body">Remove o worktree e o container. A branch continua no git.</p>
+            <p className="dialog-body">Remove o worktree e os containers. O nome da branch gerada para a frente fica livre. Commits ainda fora da main ficam em uma branch de arquivo.</p>
             {error && <p className="form-error">{error}</p>}
             <div className="dialog-actions">
                 <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Cancelar</button>
@@ -175,7 +176,7 @@ export default function ProjectActionsMenu({ project, onPullRequest }) {
         <>
             <Popover.Root open={open} onOpenChange={setOpen}>
                 <Popover.Trigger asChild>
-                    <button type="button" className="topbar-icon-btn" title="Mais ações" aria-label="Mais ações">
+                    <button type="button" className="topbar-icon-btn" title={`Mais ações de ${project.name}`} aria-label={`Mais ações de ${project.name}`}>
                         {Icon.dots}
                     </button>
                 </Popover.Trigger>
@@ -193,7 +194,7 @@ export default function ProjectActionsMenu({ project, onPullRequest }) {
                         <div className="menu-sep" />
                         {project.is_worktree
                             ? <MenuItem icon={Icon.stop} label="Encerrar frente…" danger onClick={run(() => setDialog('end'))} />
-                            : <MenuItem icon={Icon.trash} label="Remover espaço…" danger onClick={run(() => setDialog('remove'))} />}
+                            : <MenuItem icon={Icon.trash} label="Excluir do Cockpit…" danger onClick={run(() => setDialog('remove'))} />}
                     </Popover.Content>
                 </Popover.Portal>
             </Popover.Root>

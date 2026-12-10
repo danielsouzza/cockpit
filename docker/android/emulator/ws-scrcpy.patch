@@ -1,3 +1,69 @@
+diff --git a/src/app/googDevice/KeyInputHandler.ts b/src/app/googDevice/KeyInputHandler.ts
+index 9b6bd74..33d0e12 100644
+--- a/src/app/googDevice/KeyInputHandler.ts
++++ b/src/app/googDevice/KeyInputHandler.ts
+@@ -11,6 +11,14 @@ export class KeyInputHandler {
+     private static readonly listeners: Set<KeyEventListener> = new Set();
+     private static handler = (event: Event): void => {
+         const keyboardEvent = event as KeyboardEvent;
++        // Let the browser deliver a trusted paste event, including on HTTP previews.
++        if (
++            !keyboardEvent.altKey &&
++            ((keyboardEvent.code === 'KeyV' && (keyboardEvent.ctrlKey || keyboardEvent.metaKey)) ||
++                (keyboardEvent.code === 'Insert' && keyboardEvent.shiftKey))
++        ) {
++            return;
++        }
+         const keyCode = KeyToCodeMap.get(keyboardEvent.code);
+         if (!keyCode) {
+             return;
+diff --git a/src/app/googDevice/client/StreamClientScrcpy.ts b/src/app/googDevice/client/StreamClientScrcpy.ts
+index 2c12d34..1594749 100644
+--- a/src/app/googDevice/client/StreamClientScrcpy.ts
++++ b/src/app/googDevice/client/StreamClientScrcpy.ts
+@@ -56,6 +56,7 @@ export class StreamClientScrcpy
+     private requestedVideoSettings?: VideoSettings;
+     private touchHandler?: FeaturedInteractionHandler;
+     private moreBox?: GoogMoreBox;
++    private keyboardTarget?: HTMLElement;
+     private player?: BasePlayer;
+     private filePushHandler?: FilePushHandler;
+     private fitToScreen?: boolean;
+@@ -248,7 +249,23 @@ export class StreamClientScrcpy
+         }
+     };
+
++    private focusScreen = (): void => {
++        this.keyboardTarget?.focus({ preventScroll: true });
++    };
++
++    private onPaste = (event: ClipboardEvent): void => {
++        const text = event.clipboardData?.getData('text/plain');
++        if (text) {
++            event.preventDefault();
++            this.sendMessage(CommandControlMessage.createSetClipboardCommand(text, true));
++        }
++    };
++
+     public onDisconnected = (): void => {
++        this.setHandleKeyboardEvents(false);
++        this.keyboardTarget?.removeEventListener('pointerdown', this.focusScreen, true);
++        this.keyboardTarget?.removeEventListener('paste', this.onPaste);
++        this.keyboardTarget = undefined;
+         this.streamReceiver.off('deviceMessage', this.OnDeviceMessage);
+         this.streamReceiver.off('video', this.onVideo);
+         this.streamReceiver.off('clientsStats', this.onClientsStats);
+@@ -334,6 +351,10 @@ export class StreamClientScrcpy
+         }
+         this.applyNewVideoSettings(videoSettings, false);
+         const element = player.getTouchableElement();
++        this.keyboardTarget = element;
++        element.tabIndex = 0;
++        element.addEventListener('pointerdown', this.focusScreen, true);
++        element.addEventListener('paste', this.onPaste);
+         const logger = new DragAndPushLogger(element);
+         this.filePushHandler = new FilePushHandler(element, new ScrcpyFilePushStream(this.streamReceiver));
+         this.filePushHandler.addEventListener(logger);
 diff --git a/src/app/googDevice/toolbox/GoogToolBox.ts b/src/app/googDevice/toolbox/GoogToolBox.ts
 index 83aeb8d..f943d31 100644
 --- a/src/app/googDevice/toolbox/GoogToolBox.ts
@@ -30,3 +96,14 @@ index 3f645ed..59ac899 100644
          sendFrameMeta: false,
      });
      private static DEFAULT_FRAMES_PER_FRAGMENT = 1;
+diff --git a/src/common/Constants.ts b/src/common/Constants.ts
+index 73794fb..93bf31a 100644
+--- a/src/common/Constants.ts
++++ b/src/common/Constants.ts
+@@ -1,5 +1,5 @@
+ export const SERVER_PACKAGE = 'com.genymobile.scrcpy.Server';
+ export const SERVER_PORT = 8886;
+-export const SERVER_VERSION = '1.19-ws5';
++export const SERVER_VERSION = '1.19-ws9';
+
+ export const SERVER_TYPE = 'web';

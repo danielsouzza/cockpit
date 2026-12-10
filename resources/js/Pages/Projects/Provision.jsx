@@ -66,6 +66,7 @@ export default function Provision({ provision: initial }) {
     const raw = useStickyScroll(log);
 
     const active = provision.status === 'pending' || provision.status === 'running';
+    const isFront = provision.source === 'worktree';
 
     // "Claude configura": pronto aqui = clone registrado e terminal aberto;
     // o resto acontece no espaço.
@@ -126,13 +127,17 @@ export default function Provision({ provision: initial }) {
             <div className="page page-narrow">
                 <header className="page-header" style={{ marginBottom: '20px' }}>
                     <div style={{ minWidth: 0 }}>
-                        <Link href={route('projects.new')} className="back-link">← Novo espaço</Link>
+                        <Link href={isFront ? route('projects.show', provision.parent_id) : route('projects.new')} className="back-link">
+                            {isFront ? '← Voltar ao projeto' : '← Novo espaço'}
+                        </Link>
                         <div className="row" style={{ gap: '10px' }}>
                             <h1 className="page-title truncate-1">{provision.name}</h1>
                             <span className={meta.tag}>{meta.label}</span>
                         </div>
                         <p className="page-subtitle mono">
-                            {provision.source === 'template' ? `template ${provision.template}` : provision.source === 'ai' ? 'com IA' : provision.repository} → {provision.path}
+                            {isFront ? provision.path : (
+                                <>{provision.source === 'template' ? `template ${provision.template}` : provision.source === 'ai' ? 'com IA' : provision.repository} → {provision.path}</>
+                            )}
                         </p>
                     </div>
                     <div className="segmented">
@@ -145,20 +150,23 @@ export default function Provision({ provision: initial }) {
                     {active && (
                         <div className="callout callout-accent">
                             <Spinner />
-                            <span className="callout-body">{provision.step ? `${provision.step}…` : 'Aguardando o worker…'}</span>
+                            <span className="callout-body">
+                                {provision.step ? `${provision.step}…` : 'Na fila…'}
+                                {isFront && ' Você pode sair desta página enquanto a criação continua.'}
+                            </span>
                         </div>
                     )}
 
                     {provision.status === 'succeeded' && (
                         <div className="callout callout-success" style={{ alignItems: 'center' }}>
                             <span className="callout-body">
-                                <span className="callout-title">Espaço criado</span>
+                                <span className="callout-title">{isFront ? 'Frente criada' : 'Espaço criado'}</span>
                                 <span className="muted"> — já registrado no Cockpit.</span>
                             </span>
                             <div className="row" style={{ flex: 'none' }}>
                                 <a href={provision.url} target="_blank" rel="noreferrer" className="btn btn-secondary">Abrir {provision.slug}.localhost ↗</a>
                                 {provision.project_id && (
-                                    <Link href={route('projects.show', provision.project_id)} className="btn btn-primary">Ir pro espaço</Link>
+                                    <Link href={route('projects.show', provision.project_id)} className="btn btn-primary">{isFront ? 'Abrir frente' : 'Ir pro espaço'}</Link>
                                 )}
                             </div>
                         </div>
@@ -166,7 +174,7 @@ export default function Provision({ provision: initial }) {
 
                     {provision.status === 'failed' && (
                         <div className="callout callout-danger" style={{ flexDirection: 'column', gap: '8px' }}>
-                            <span className="callout-title" style={{ color: '#e08a8a' }}>Falhou — o que este run criou foi desfeito.</span>
+                            <span className="callout-title" style={{ color: '#e08a8a' }}>{isFront ? 'Falha ao criar a frente' : 'Falhou — o que este run criou foi desfeito.'}</span>
                             {provision.error && <pre className="log-pre" style={{ maxHeight: '200px' }}>{provision.error}</pre>}
                         </div>
                     )}

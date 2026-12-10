@@ -183,6 +183,7 @@ class NewProjectController extends Controller
             'step' => $provision->step,
             'error' => $provision->error,
             'project_id' => $provision->project_id,
+            'parent_id' => $provision->source === 'worktree' ? $provision->option('parent_id') : null,
             'claude' => $provision->source === 'ai' || (bool) $provision->option('claude'),
             'url' => "http://{$provision->slug}.localhost",
             'log' => substr($log, max(0, $offset)),

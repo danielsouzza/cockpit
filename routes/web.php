@@ -65,6 +65,7 @@ Route::delete('/projects/{instance}/instances', [ProjectInstanceController::clas
 
 Route::post('/projects/{project}/docker/start', [ProjectDockerController::class, 'start'])->name('projects.docker.start');
 Route::post('/projects/{project}/docker/stop', [ProjectDockerController::class, 'stop'])->name('projects.docker.stop');
+Route::get('/projects/{project}/docker/status', [ProjectDockerController::class, 'status'])->name('projects.docker.status');
 Route::get('/projects/{project}/docker/containers', [ProjectDockerController::class, 'containers'])->name('projects.docker.containers');
 Route::get('/projects/{project}/docker/logs', [ProjectDockerController::class, 'logs'])->name('projects.docker.logs');
 

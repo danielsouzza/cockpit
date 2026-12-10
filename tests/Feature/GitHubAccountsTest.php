@@ -362,6 +362,25 @@ it('clonar guarda a conta escolhida no filtro', function () {
     expect(ProjectProvision::latest('id')->first()->option('github.account'))->toBe($firma->id);
 });
 
+it('enfileira clone com Claude quando o Compose não tem entrada detectada', function () {
+    Bus::fake();
+    config(['cockpit.projects_dir' => sys_get_temp_dir().'/projetos-'.uniqid()]);
+    $data = [
+        'source' => 'github', 'repository' => 'acme/app', 'name' => 'App', 'folder' => 'app',
+        'database' => 'none', 'runtime' => 'compose', 'compose_file' => 'docker-compose.yaml',
+    ];
+
+    $this->post(route('projects.new.store'), [...$data, 'claude' => false])
+        ->assertSessionHasErrors(['web_service', 'web_port']);
+
+    $this->post(route('projects.new.store'), [...$data, 'claude' => true])
+        ->assertSessionHasNoErrors()->assertRedirect();
+
+    $provision = ProjectProvision::sole();
+    expect($provision->option('claude'))->toBeTrue()
+        ->and($provision->option('compose'))->toBeNull();
+});
+
 it('conta do clone: a escolhida no filtro vence; sem escolha, a que enxerga o repo', function () {
     $eu = Integration::create(['driver' => 'github', 'name' => 'Eu', 'credentials' => 'tok-eu', 'external_user_id' => 'eu']);
     $firma = Integration::create(['driver' => 'github', 'name' => 'Firma', 'credentials' => 'tok-firma', 'external_user_id' => 'firma']);

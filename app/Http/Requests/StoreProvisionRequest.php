@@ -22,6 +22,22 @@ class StoreProvisionRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        // A configuração automática é opcional quando o Claude assume
+        // depois do clone. Um Compose sem entrada detectada fica pra ele.
+        if ($this->input('source') === 'github' && $this->boolean('claude')
+            && $this->filled('compose_file') && ! $this->filled(['web_service', 'web_port'])) {
+            $this->merge([
+                'runtime' => null,
+                'compose_file' => null,
+                'web_service' => null,
+                'web_port' => null,
+                'env' => [],
+            ]);
+        }
+    }
+
     public function rules(): array
     {
         return [

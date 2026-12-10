@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 use App\Domain\Projects\Services\MonorepoService;
 use App\Domain\Projects\Services\WorktreeInstanceService;
 use App\Http\Requests\StoreInstanceRequest;
+use App\Jobs\ProvisionProject;
 use App\Models\Project;
+use App\Models\ProjectProvision;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
 class ProjectInstanceController extends Controller
@@ -21,12 +24,39 @@ class ProjectInstanceController extends Controller
         }
 
         try {
-            $instance = $this->worktrees->create($project, $request->validated('name'), $request->validated('base'), $request->boolean('existing'));
+            $base = $request->validated('base');
+            $existing = $request->boolean('existing');
+            $plan = $this->worktrees->plan($project, $request->validated('name'), $base, $existing);
+            $provision = Cache::lock('worktree-provision:'.$plan['path'], 15)->block(5, function () use ($project, $plan, $base, $existing) {
+                $pending = ProjectProvision::where('source', 'worktree')
+                    ->where('path', $plan['path'])
+                    ->whereIn('status', ['pending', 'running'])
+                    ->first();
+
+                if ($pending) {
+                    return $pending;
+                }
+
+                $provision = ProjectProvision::create([
+                    ...$plan,
+                    'source' => 'worktree',
+                    'options' => ['parent_id' => $project->id, 'base' => $base, 'existing' => $existing],
+                ]);
+
+                try {
+                    ProvisionProject::dispatch($provision);
+                } catch (\Throwable $e) {
+                    $provision->update(['status' => 'failed', 'error' => 'Não foi possível enfileirar a criação da frente.']);
+                    report($e);
+                }
+
+                return $provision;
+            });
         } catch (RuntimeException $e) {
             return back()->withErrors(['name' => $e->getMessage()]);
         }
 
-        return redirect()->route('projects.show', $instance);
+        return redirect()->route('provisions.show', $provision);
     }
 
     public function destroy(Request $request, Project $instance): RedirectResponse

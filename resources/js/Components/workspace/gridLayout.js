@@ -157,6 +157,24 @@ export function layout(items, focusId = null, { cols = COLS, rows = ROWS, cellAs
     }
 }
 
+/** Divide um quadro sem mover os demais. */
+export function splitPane(pane, id, axis, before = false) {
+    const size = axis === 'x' ? 'w' : 'h';
+    const min = axis === 'x' ? MIN_W : MIN_H;
+    if (!pane || pane[size] < min * 2) return null;
+
+    const firstSize = Math.ceil(pane[size] / 2);
+    const first = { ...pane, [size]: firstSize };
+    const second = { ...pane, [axis]: pane[axis] + firstSize, [size]: pane[size] - firstSize };
+
+    return before ? [second, { ...first, id }] : [first, { ...second, id }];
+}
+
+/** Reocupa espaço livre mantendo as divisões que ainda cabem. */
+export function expandPanes(panes) {
+    return fillHoles(panes.map((pane) => ({ ...pane })), COLS, ROWS);
+}
+
 /** A posição salva ainda é válida (dentro da matriz, sem sobreposição)? */
 export function isValidPlacement(items, cols = COLS, rows = ROWS) {
     const used = new Set();

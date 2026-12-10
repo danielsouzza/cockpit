@@ -429,10 +429,11 @@ tokens e um projeto a 847 mil, e cada aviso de uma linha custava isso.
 
 - **Compactação pelo próprio Claude Code** (`config cockpit.context`, vira
   ambiente no spawn em `agent-runner/src/contextBudget.mjs`):
-  - assistente: janela de 100 mil (o mínimo aceito), compacta a 60%;
-  - projeto: janela de 200 mil;
-  - os dois: compactação no sono (`CLAUDE_CODE_SLEEP_COMPACT`): ociosa, a
-    sessão resume antes de o cache vencer, e a volta não regrava tudo.
+  - assistente: janela de 100 mil (o mínimo aceito) e limiar de 85%. O
+    contexto de entrada pode continuar perto de 70 mil depois do resumo,
+    então um limiar menor pode disparar várias compactações no mesmo turno;
+  - projeto: janela de 200 mil, com compactação por ociosidade
+    (`CLAUDE_CODE_SLEEP_COMPACT`) antes de o cache vencer.
 - **Tamanho à vista:** o fim de turno manda `context_tokens` (o uso da última
   resposta, lido do transcript pelo hook). Vai em `list_projects` e
   `get_project`; passou 25% da janela, o assistente avisa, uma vez.

@@ -13,6 +13,7 @@ import FrontPicker from '@/Components/workspace/FrontPicker';
 import RepoPicker from '@/Components/workspace/RepoPicker';
 import AccountPicker, { GitHubIcon } from '@/Components/workspace/AccountPicker';
 import ProjectActionsMenu from '@/Components/workspace/ProjectActionsMenu';
+import useProjectDocker, { projectDockerStatus } from '@/Components/workspace/useProjectDocker';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { useEffect, useRef, useState } from 'react';
@@ -95,7 +96,7 @@ function NewInstanceDialog({ project, baseBranches, open, onClose }) {
                 {processing && (
                     <div className="callout callout-accent" style={{ fontSize: '12.5px', alignItems: 'center' }}>
                         <Spinner />
-                        <span className="callout-body">Criando a frente — container, composer install, npm install… pode levar alguns minutos.</span>
+                        <span className="callout-body">Enfileirando a criação da frente…</span>
                     </div>
                 )}
                 <div className="dialog-actions">
@@ -620,11 +621,17 @@ function PullRequestDialog({ project, repo = null, onClose }) {
 }
 
 // Iniciar/parar os containers do projeto: um ícone, conforme o estado.
-function DockerToggle({ running, busy, onClick }) {
-    const title = running ? 'Parar containers' : 'Iniciar containers';
+function DockerToggle({ running, checking, action, toggle }) {
+    const busy = Boolean(checking || action);
+    const title = action === 'start' ? 'Iniciando containers…'
+        : action === 'stop' ? 'Parando containers…'
+        : checking ? 'Consultando o Docker…'
+        : running == null ? 'Estado do Docker indisponível'
+        : running ? 'Parar containers' : 'Iniciar containers';
 
     return (
-        <button type="button" className="topbar-icon-btn docker-toggle" data-running={running ? '' : undefined} onClick={onClick} disabled={busy} title={title} aria-label={title}>
+        <button type="button" className="topbar-icon-btn docker-toggle" data-running={running ? '' : undefined} onClick={toggle}
+            disabled={busy || running == null} aria-busy={busy} title={title} aria-label={title}>
             {busy ? <Spinner /> : running ? (
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5" /></svg>
             ) : (
@@ -792,7 +799,7 @@ const PREVIEW_ASIDE_PADDING_LEFT = 16;
 const PREVIEW_ASIDE_PADDING_RIGHT = 24;
 const PREVIEW_ASIDE_PADDING = PREVIEW_ASIDE_PADDING_LEFT + PREVIEW_ASIDE_PADDING_RIGHT;
 
-function PreviewPanel({ project, actions, wsBase, token }) {
+function PreviewPanel({ project, running, actions, wsBase, token }) {
     const [sessions, setSessions] = useState(() => loadPreviewSessions(project));
     const [active, setActive] = useState('default');
     const [reloadKeys, setReloadKeys] = useState({});
@@ -804,6 +811,7 @@ function PreviewPanel({ project, actions, wsBase, token }) {
     // o Cockpit manda navegar (barra de endereço / recarregar).
     const [urls, setUrls] = useState(() => loadPreviewUrls(project));
     const [srcs, setSrcs] = useState(urls);
+    const [previewState, setPreviewState] = useState('checking');
     const frames = useRef({});
     // Voltar/avançar com histórico próprio por aba (das URLs que o iframe
     // avisa): `history.back()` dentro do iframe mexe no histórico conjunto
@@ -818,6 +826,36 @@ function PreviewPanel({ project, actions, wsBase, token }) {
     const readyWaiters = useRef([]);
     const agentResults = useRef(new Map());
     const bridge = useRef(null);
+
+    useEffect(() => {
+        setPreviewState('checking');
+        if (!running) return undefined;
+        setSrcs(loadPreviewUrls(project));
+
+        const controller = new AbortController();
+        const deadline = performance.now() + 30000;
+        let timer;
+        const probe = async () => {
+            try {
+                const result = await projectDockerStatus(project.id, { preview: true, signal: controller.signal });
+                if (controller.signal.aborted) return;
+                if (result.preview_ready) {
+                    setPreviewState('ready');
+                    return;
+                }
+            } catch {
+                if (controller.signal.aborted) return;
+            }
+            if (performance.now() < deadline) timer = window.setTimeout(probe, 2000);
+            else setPreviewState('unconfirmed');
+        };
+        probe();
+
+        return () => {
+            controller.abort();
+            window.clearTimeout(timer);
+        };
+    }, [project.id, project.slug, running]);
 
     useEffect(() => {
         try {
@@ -1024,10 +1062,16 @@ function PreviewPanel({ project, actions, wsBase, token }) {
             </div>
 
             {error && <p style={{ margin: '0 0 8px', fontSize: '12px', color: '#e0a86a' }}>{error}</p>}
+            {running && previewState === 'unconfirmed' && <p className="form-hint">Os containers estão ativos. Se o preview ainda não responder, confira a aba Logs.</p>}
 
             <div className="frame-box">
+                {(!running || previewState === 'checking') && (
+                    <div className="empty docker-preview-state" role="status">
+                        {running ? <><Spinner /> Aguardando o servidor do preview…</> : 'Containers parados'}
+                    </div>
+                )}
                 {/* Todas montadas, só a ativa visível — trocar de aba não recarrega nem perde o que tava na tela. */}
-                {tabs.map((tab) => (
+                {running && previewState !== 'checking' && tabs.map((tab) => (
                     <iframe
                         key={`${tab.id}-${reloadKeys[tab.id] ?? 0}`}
                         ref={(el) => { frames.current[tab.id] = el; }}
@@ -1050,7 +1094,7 @@ export default function Terminal({
     agentSession: initialAgentSession,
     agentRunnerWsUrl,
     hookToken,
-    dockerRunning,
+    dockerRunning: initialDockerRunning,
     integrations,
     workBoards,
     codeServerUrl,
@@ -1130,7 +1174,8 @@ export default function Terminal({
             return !hidden;
         });
     };
-    const [dockerBusy, setDockerBusy] = useState(false);
+    const docker = useProjectDocker(project.id);
+    const dockerRunning = docker.running ?? initialDockerRunning;
     const [mode, setMode] = useState('claude'); // claude | tasks | editor | logs | env
     const [openCodeEnabled, setOpenCodeEnabled] = useState(false);
     useEffect(() => {
@@ -1260,18 +1305,6 @@ export default function Terminal({
         startTerminal();
     };
 
-    const toggleDocker = () => {
-        setDockerBusy(true);
-        const routeName = dockerRunning ? 'projects.docker.stop' : 'projects.docker.start';
-        // O back() do servidor recarrega `dockerRunning` com o estado real.
-        // Sem estado local: o Inertia reaproveita este componente ao trocar
-        // de projeto e um useState guardaria o valor do projeto anterior.
-        router.post(route(routeName, project.id), {}, {
-            preserveScroll: true,
-            onFinish: () => setDockerBusy(false),
-        });
-    };
-
     const notConnected = terminalState !== 'connecting';
 
     // Frente e branch entram no breadcrumb do topo, depois do espaço.
@@ -1343,10 +1376,16 @@ export default function Terminal({
                                     </svg>
                                 </button>
                                 {/* Preview escondido: Iniciar/Parar containers vem pra cá. */}
-                                {previewHidden && <DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />}
+                                {previewHidden && <DockerToggle {...docker} />}
                                 <ProjectActionsMenu project={project} onPullRequest={() => setPullRequest({ repo: null })} />
                             </div>
                         </div>
+                        {docker.error && (
+                            <div className="callout callout-danger docker-operation-error" role="alert">
+                                <span className="callout-body">{docker.error}</span>
+                                {mode !== 'logs' && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMode('logs')}>Ver logs</button>}
+                            </div>
+                        )}
 
                         {editorOpened && (
                             <div className="frame-box" hidden={mode !== 'editor'}>
@@ -1448,9 +1487,9 @@ export default function Terminal({
 
                             <aside style={{ width: `${previewWidth ?? 420}px`, flex: 'none', padding: `14px ${PREVIEW_ASIDE_PADDING_RIGHT}px 16px ${PREVIEW_ASIDE_PADDING_LEFT}px`, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
                                 {project.stack === 'android' ? (
-                                    <AndroidPreview project={project} running={dockerRunning} onFitWidth={fitPreviewToDevice} actions={<DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />} />
+                                    <AndroidPreview project={project} running={dockerRunning} onFitWidth={fitPreviewToDevice} actions={<DockerToggle {...docker} />} />
                                 ) : (
-                                    <PreviewPanel project={project} wsBase={agentRunnerWsUrl} token={hookToken} actions={<DockerToggle running={dockerRunning} busy={dockerBusy} onClick={toggleDocker} />} />
+                                    <PreviewPanel key={project.id} project={project} running={dockerRunning} wsBase={agentRunnerWsUrl} token={hookToken} actions={<DockerToggle {...docker} />} />
                                 )}
                             </aside>
                         </>

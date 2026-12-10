@@ -109,7 +109,7 @@ it('gera o override: build com volumes compartilhados, emulador com KVM e só el
         ->toContain("  build:\n    image: cockpit/android-build:17\n    user: \"1000:1000\"")
         ->toContain('- cockpit-android-sdk:/opt/android-sdk')
         ->toContain('- cockpit-gradle:/cache/gradle')
-        ->toContain("  emulator:\n    image: cockpit/android-emulator:r3")
+        ->toContain("  emulator:\n    image: cockpit/android-emulator:r4")
         ->toContain('EMULATOR_API: "34"')
         ->toContain('- /dev/kvm:/dev/kvm')
         ->toContain('- .:/app:ro')

@@ -4,13 +4,13 @@ import useCockpitRemote from '@/lib/useCockpitRemote';
 import { NotificationBell, Toaster, useAgentFeed } from '@/Components/notifications/NotificationCenter';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
 import Logo from '@/Components/ui/Logo';
-import CommandPalette from '@/Components/sidebar/CommandPalette';
+import CommandPalette, { isProjectSwitcherShortcut } from '@/Components/sidebar/CommandPalette';
 import { setDockSlot } from '@/assistant/dockSlot';
 import { useNotifications } from '@/Components/notifications/store';
 import { setAppBadge, useInstallPrompt } from '@/pwa';
 import { SpacesPopover } from '@/Components/sidebar/SpacesPopover';
 import * as Popover from '@radix-ui/react-popover';
-import { activeCount, currentProjectId, findFolder, folders, folderStatus, spaceLead, spaceStatus, statusText, usePinnedSpaces } from '@/Components/sidebar/spaces';
+import { activeCount, currentProjectId, findFolder, folderStatus, lastSpaceFolder, rememberSpaceFolder, spaceStatus, statusText, usePinnedSpaces } from '@/Components/sidebar/spaces';
 import { Link, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
@@ -95,21 +95,24 @@ function AppMenu({ path, totalActive }) {
 
 // Espaços fixados (alfinete no seletor de espaço) como atalhos no topo,
 // ao lado da busca.
-function PinnedSpaces({ spaces, currentSpaceId }) {
+function PinnedSpaces({ spaces, here }) {
     if (spaces.length === 0) return null;
 
     return (
         <nav className="topbar-pins">
             {spaces.map((space) => {
                 const status = spaceStatus(space);
+                const current = space.id === here?.space.id;
+                const destination = current ? here.folder : lastSpaceFolder(space);
+                const front = destination.id === space.id ? '' : ` · ${destination.branch || destination.name}`;
 
                 return (
                     <Link
                         key={space.id}
-                        href={route('projects.show', space.id)}
+                        href={route('projects.show', destination.id)}
                         className="topbar-pin"
-                        data-current={String(space.id) === currentSpaceId ? '' : undefined}
-                        title={`${space.name} — ${statusText(spaceLead(space))}`}
+                        data-current={current ? '' : undefined}
+                        title={`${space.name}${front} — ${statusText(destination)}`}
                     >
                         <SpaceAvatar name={space.name} size={16} />
                         <span className="topbar-pin-name">{space.name}</span>
@@ -137,8 +140,14 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
     const { spaces, toasts, dismissToast } = useAgentFeed(sharedSpaces, currentId);
     useCockpitRemote();
 
-    const currentSpace = spaces.find((sp) => folders(sp).some((f) => f.id === currentId));
-    const currentSpaceId = currentSpace ? String(currentSpace.id) : null;
+    const here = currentId == null ? null : findFolder(spaces, currentId);
+    const currentSpaceId = here?.space.id;
+    const currentFolderId = here?.folder.id;
+    useEffect(() => {
+        if (currentSpaceId != null && currentFolderId != null) {
+            rememberSpaceFolder(currentSpaceId, currentFolderId);
+        }
+    }, [currentSpaceId, currentFolderId]);
 
     const totalActive = spaces.reduce((n, s) => n + activeCount(s), 0);
 
@@ -146,21 +155,26 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
     const pinnedSpaces = spaces.filter((s) => pinned.includes(String(s.id)));
 
     // Breadcrumb do topo: Cockpit / espaço ▾ / pasta.
-    const here = currentId ? findFolder(spaces, currentId) : null;
-    const [paletteOpen, setPaletteOpen] = useState(false);
+    const [paletteMode, setPaletteMode] = useState(null);
     const { canInstall, install } = useInstallPrompt();
     // Ícone do app instalado mostra os avisos não lidos, igual ao sino.
     const unread = useNotifications().filter((n) => !n.read).length;
     useEffect(() => setAppBadge(unread), [unread]);
     useEffect(() => {
         const onKey = (e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+            if (isProjectSwitcherShortcut(e)) {
+                // Com o alternador aberto, o próprio campo avança a seleção.
+                if (e.target.closest?.('[data-active-switcher]')) return;
                 e.preventDefault();
-                setPaletteOpen((o) => !o);
+                e.stopPropagation();
+                setPaletteMode('active-keyboard');
+            } else if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                setPaletteMode((mode) => mode === 'search' ? null : 'search');
             }
         };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
     }, []);
 
     return (
@@ -195,11 +209,18 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
                 </div>
 
                 <div className="topbar-right">
-                    <PinnedSpaces spaces={pinnedSpaces} currentSpaceId={currentSpaceId} />
-                    <button type="button" className="topbar-search" onClick={() => setPaletteOpen(true)}>
+                    <PinnedSpaces spaces={pinnedSpaces} here={here} />
+                    <button type="button" className="topbar-search" onClick={() => setPaletteMode('search')}>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
                         <span>Buscar</span>
                         <kbd className="kbd">Ctrl K</kbd>
+                    </button>
+                    <button type="button" className="topbar-icon-btn" onClick={() => setPaletteMode('active')}
+                        aria-label="Alternar projetos ativos" aria-keyshortcuts="Control+Shift+Z" title="Projetos ativos (Ctrl + Shift + Z)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                            <rect x="3" y="7" width="15" height="13" rx="2" />
+                            <path d="M7 4h12a2 2 0 0 1 2 2v10" />
+                        </svg>
                     </button>
                     <ClaudeAccountsMenu />
                     {totalActive > 0 && (
@@ -223,7 +244,15 @@ export default function AuthenticatedLayout({ header, crumbs, children }) {
                 {children}
             </main>
 
-            <CommandPalette spaces={spaces} open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+            <CommandPalette
+                key={paletteMode}
+                spaces={spaces}
+                open={paletteMode !== null}
+                activeOnly={paletteMode === 'active' || paletteMode === 'active-keyboard'}
+                commitOnRelease={paletteMode === 'active-keyboard'}
+                currentId={currentId}
+                onClose={() => setPaletteMode(null)}
+            />
             <Toaster toasts={toasts} onDismiss={dismissToast} />
             <ApprovalModal />
         </div>

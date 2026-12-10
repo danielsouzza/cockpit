@@ -72,12 +72,18 @@ class ProjectOnboardingService
             return;
         }
 
-        $settings = json_decode(file_get_contents($settingsPath));
+        $contents = @file_get_contents($settingsPath);
+        if ($contents === false) {
+            throw new RuntimeException("O Cockpit não tem acesso de leitura a {$settingsPath}. Corrija a permissão do arquivo e tente novamente.");
+        }
+
+        $settings = json_decode($contents);
 
         if (! $settings instanceof stdClass) {
             return;
         }
 
+        $before = json_encode($settings);
         $changed = MergePermission::apply($settings, false);
 
         if (! ($settings->hooks ?? null) instanceof stdClass) {
@@ -121,7 +127,9 @@ class ProjectOnboardingService
             unset($settings->hooks);
         }
 
-        self::writeSettings($settingsPath, $settings);
+        if (json_encode($settings) !== $before) {
+            self::writeSettings($settingsPath, $settings);
+        }
     }
 
     /**
@@ -242,6 +250,9 @@ class ProjectOnboardingService
 
     private static function writeSettings(string $path, stdClass $settings): void
     {
-        file_put_contents($path, json_encode($settings, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE).PHP_EOL);
+        $contents = json_encode($settings, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR).PHP_EOL;
+        if (@file_put_contents($path, $contents) !== strlen($contents)) {
+            throw new RuntimeException("O Cockpit não conseguiu gravar {$path}. Confira o proprietário e a permissão de escrita do arquivo.");
+        }
     }
 }

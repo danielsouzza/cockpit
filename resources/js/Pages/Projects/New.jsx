@@ -581,8 +581,10 @@ export default function New({ templates, projectsDir, githubConnected, githubAcc
                     setInspect({ loading: false, error: null, data: result });
                     // Sem compose (ou só de produção) e com package.json/index.html:
                     // Node direto. Com compose: o compose do repo primeiro.
-                    const first = result.laravel ? null : (result.files.find((f) => !f.error) ?? result.files[0]);
-                    const fields = result.android ? androidFields() : !first && result.node ? nodeFields(result.node) : composeFields(first);
+                    const first = result.laravel ? null : result.files.find((f) => !f.error && f.web && f.port);
+                    const fields = result.android ? androidFields()
+                        : !first && result.node && !result.laravel ? nodeFields(result.node)
+                        : composeFields(first ?? (result.laravel ? null : result.files[0]));
                     setData((current) => ({ ...current, ...fields, database: result.laravel ? current.database : 'none' }));
                 })
                 .catch((e) => { if (!cancelled()) setInspect({ loading: false, error: e.message || 'Falha ao analisar o repositório.', data: null }); });
@@ -858,6 +860,15 @@ export default function New({ templates, projectsDir, githubConnected, githubAcc
                         </AccordionItem>
                     )}
                 </Accordion>
+
+                {Object.keys(errors).length > 0 && (
+                    <div className="callout callout-danger" role="alert">
+                        <div className="callout-body">
+                            <strong>Confira os campos para continuar.</strong>
+                            <ul>{[...new Set(Object.values(errors))].map((message) => <li key={message}>{message}</li>)}</ul>
+                        </div>
+                    </div>
+                )}
 
                 <div className="sticky-actions">
                     {data.source === 'template' && template ? (

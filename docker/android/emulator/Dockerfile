@@ -8,7 +8,7 @@
 ARG NODE_VERSION=16
 
 # --- SDK: emulador e platform-tools -------------------------------------
-FROM eclipse-temurin:17-jdk-jammy AS sdk
+FROM eclipse-temurin:17-jdk-jammy AS android-tools
 ARG CMDLINE_TOOLS=11076708
 ENV ANDROID_HOME=/opt/android-sdk
 RUN apt-get update && apt-get install -y --no-install-recommends unzip curl && rm -rf /var/lib/apt/lists/* \
@@ -16,15 +16,32 @@ RUN apt-get update && apt-get install -y --no-install-recommends unzip curl && r
  && mkdir -p $ANDROID_HOME/cmdline-tools && unzip -q /tmp/tools.zip -d $ANDROID_HOME/cmdline-tools \
  && mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest && rm /tmp/tools.zip
 # Licenças aceitas no build local da imagem (ver docs/plano-android-nativo.md, R7).
-RUN yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null \
- && $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install \
+RUN yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null
+
+FROM android-tools AS sdk
+RUN $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install \
       "platform-tools" "emulator" > /dev/null \
  && rm -rf $ANDROID_HOME/cmdline-tools
+
+FROM node:${NODE_VERSION}-bullseye AS scrcpy-source
+ARG SCRCPY_SERVER_COMMIT=a965ae33362d061ac83b697ba6b7df25d1dc00fc
+COPY scrcpy-clipboard.patch /tmp/
+RUN git init /src \
+ && git -C /src fetch --depth 1 https://github.com/NetrisTV/scrcpy.git "${SCRCPY_SERVER_COMMIT}" \
+ && git -C /src checkout --detach FETCH_HEAD \
+ && git -C /src apply /tmp/scrcpy-clipboard.patch
+
+FROM android-tools AS scrcpy-server
+RUN $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install \
+      "platforms;android-34" "build-tools;34.0.0" > /dev/null
+COPY --from=scrcpy-source /src/server/src/main /src
+COPY build-scrcpy-server.sh /tmp/
+RUN sh /tmp/build-scrcpy-server.sh
 
 # --- ws-scrcpy ---------------------------------------------------------
 FROM node:${NODE_VERSION}-bullseye AS screen
 ARG WS_SCRCPY_REF=v0.8.1
-# ws-scrcpy.patch: teclado do PC sempre capturado e stream até 1600 px
+# ws-scrcpy.patch: teclado, colagem e stream até 1600 px
 # (o padrão, 720, fica borrado na tela cheia). cockpit.css: sem a
 # barra deles e tela preenchendo a página. Patch que não aplica quebra o
 # build de propósito.
@@ -34,6 +51,7 @@ RUN git clone --depth 1 --branch ${WS_SCRCPY_REF} https://github.com/NetrisTV/ws
  && npm ci && npm run dist \
  && cat /tmp/cockpit.css >> dist/public/main.css \
  && cd dist && npm install --omit=dev
+COPY --from=scrcpy-server /tmp/scrcpy-server.jar /src/dist/vendor/Genymobile/scrcpy/scrcpy-server.jar
 
 # --- runtime ------------------------------------------------------------
 # Node vem do estágio `screen` (mesma versão dos módulos nativos do ws-scrcpy).

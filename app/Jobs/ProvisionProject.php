@@ -3,6 +3,9 @@
 namespace App\Jobs;
 
 use App\Domain\Projects\Provisioning\ProjectProvisioner;
+use App\Domain\Projects\Provisioning\ProvisionRun;
+use App\Domain\Projects\Services\WorktreeInstanceService;
+use App\Models\Project;
 use App\Models\ProjectProvision;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -29,8 +32,35 @@ class ProvisionProject implements ShouldQueue
         $this->onConnection('provisioning')->onQueue('provisioning');
     }
 
-    public function handle(ProjectProvisioner $provisioner): void
+    public function handle(ProjectProvisioner $provisioner, WorktreeInstanceService $worktrees): void
     {
+        if ($this->provision->source === 'worktree') {
+            $claimed = ProjectProvision::whereKey($this->provision->id)
+                ->where('status', 'pending')
+                ->update(['status' => 'running']);
+
+            if ($claimed === 0) {
+                return;
+            }
+
+            $progress = new ProvisionRun($this->provision);
+
+            try {
+                $front = $worktrees->create(
+                    Project::findOrFail($this->provision->option('parent_id')),
+                    $this->provision->name,
+                    $this->provision->option('base'),
+                    $this->provision->option('existing'),
+                    $progress,
+                );
+                $this->provision->update(['status' => 'succeeded', 'project_id' => $front->id]);
+            } finally {
+                $progress->flush();
+            }
+
+            return;
+        }
+
         $provisioner->provision($this->provision);
     }
 

@@ -57,6 +57,10 @@ export function activeCount(space) {
     return folders(space).filter((f) => f.status === 'running' || f.status === 'needs_input').length;
 }
 
+export function isActiveFolder(folder) {
+    return folder.online === true || folder.status === 'running' || folder.status === 'needs_input';
+}
+
 export function applySessionUpdate(spaces, projectId, agentSession) {
     const patch = (f) =>
         f.id === projectId
@@ -88,6 +92,25 @@ export function spaceColor(name = '') {
 export function currentProjectId(url) {
     const m = /^\/projects\/(\d+)(?:[/?#]|$)/.exec(url ?? '');
     return m ? Number(m[1]) : null;
+}
+
+const lastFolderKey = (spaceId) => `cockpit:last-space-folder:${spaceId}`;
+
+export function rememberSpaceFolder(spaceId, folderId) {
+    try {
+        window.localStorage.setItem(lastFolderKey(spaceId), String(folderId));
+    } catch {
+        // Storage pode estar bloqueado pelo navegador.
+    }
+}
+
+export function lastSpaceFolder(space) {
+    try {
+        const savedId = window.localStorage.getItem(lastFolderKey(space.id));
+        return folders(space).find((folder) => String(folder.id) === savedId) ?? space;
+    } catch {
+        return space;
+    }
 }
 
 // Espaços fixados na lateral (por navegador). Sem fixar, o espaço só

@@ -41,22 +41,26 @@ class SafeSubprocessEnv
      */
     public static function wrap(array $command): array
     {
+        $home = '/tmp';
+
+        if ($command[0] === 'docker' && function_exists('posix_geteuid')) {
+            // The CLI and Apache can run as different users. Docker
+            // writes private config files that the other user can't read.
+            $uid = posix_geteuid();
+            $home = "/tmp/cockpit-docker-{$uid}";
+            if (! is_dir($home)) {
+                @mkdir($home, 0700);
+            }
+
+            if (is_link($home) || ! is_dir($home) || fileowner($home) !== $uid || ! is_writable($home)) {
+                throw new \RuntimeException('Não foi possível preparar o diretório de configuração do Docker.');
+            }
+        }
+
         return [
             'env', '-i',
             'PATH='.(getenv('PATH') ?: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'),
-            // NOT getenv('HOME') — this runs from two very different
-            // contexts (php artisan tinker vs a real Apache/mod_php
-            // worker handling the actual "Iniciar" click) with
-            // different real HOME values, and guessing wrong breaks
-            // docker outright: it tried to read/write
-            // $HOME/.docker/config.json, got "permission denied"
-            // against a HOME the request's real user (www-data) can't
-            // touch, and that failure cascaded into docker not finding
-            // its OWN compose plugin at all — "unknown shorthand flag:
-            // 'd'" is what THAT looks like, not related to the actual
-            // fix here. /tmp is writable by any uid in any container,
-            // and docker doesn't need this to persist anything real.
-            'HOME=/tmp',
+            'HOME='.$home,
             ...$command,
         ];
     }

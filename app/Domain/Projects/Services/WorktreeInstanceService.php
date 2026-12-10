@@ -2,7 +2,10 @@
 
 namespace App\Domain\Projects\Services;
 
+use App\Domain\Projects\Provisioning\ProvisionRun;
 use App\Models\Project;
+use App\Models\ProjectProvision;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
@@ -26,11 +29,8 @@ class WorktreeInstanceService
         private ProjectOnboardingService $onboarding,
     ) {}
 
-    /**
-     * @throws RuntimeException on any git/file/docker failure — nothing
-     *                          here is silently swallowed, the caller shows the message.
-     */
-    public function create(Project $project, ?string $name, ?string $base = null, bool $existing = false): Project
+    /** @return array{name: string, slug: string, path: string, branch: string} */
+    public function plan(Project $project, ?string $name, ?string $base, bool $existing): array
     {
         if ($project->is_worktree) {
             throw new RuntimeException('Instâncias não podem ter sub-instâncias — crie a partir do projeto principal.');
@@ -65,8 +65,19 @@ class WorktreeInstanceService
         $branch ??= "feature/{$name}";
         $instancePath = dirname($project->path).'/'.$instanceSlug;
 
+        return ['name' => $name, 'slug' => $instanceSlug, 'path' => $instancePath, 'branch' => $branch];
+    }
+
+    public function create(Project $project, ?string $name, ?string $base = null, bool $existing = false, ?ProvisionRun $progress = null): Project
+    {
+        ['name' => $name, 'slug' => $instanceSlug, 'path' => $instancePath, 'branch' => $branch] = $this->plan($project, $name, $base, $existing);
+
         if (is_dir($instancePath)) {
             throw new RuntimeException("Já existe uma pasta em {$instancePath}.");
+        }
+
+        if (! $existing && $this->refExists($project->path, "refs/heads/{$branch}")) {
+            throw new RuntimeException("A branch \"{$branch}\" já existe. Selecione \"Usar branch existente\" para abrir uma frente nela ou escolha outro nome.");
         }
 
         // A page reload mid-creation (minutes of composer/npm install)
@@ -74,28 +85,33 @@ class WorktreeInstanceService
         ignore_user_abort(true);
 
         $createdBranch = false;
+        $progress?->step('Criando worktree');
 
         if (! $existing) {
             // --no-track: with a remote base (origin/foo) git would otherwise
             // set feature/{name}'s upstream to origin/foo — a plain `git
             // pull`/`push` in the instance would then target the base branch.
-            $this->run(array_filter(['git', '-C', $project->path, 'worktree', 'add', '--no-track', $instancePath, '-b', $branch, $base]));
+            $this->run(array_filter(['git', '-C', $project->path, 'worktree', 'add', '--no-checkout', '--no-track', $instancePath, '-b', $branch, $base]));
             $createdBranch = true;
         } elseif ($this->refExists($project->path, "refs/heads/{$branch}")) {
             // Git itself refuses if the branch is already checked out in
             // another worktree (the parent's folder included) — that
             // message comes through as-is.
-            $this->run(['git', '-C', $project->path, 'worktree', 'add', $instancePath, $branch]);
+            $this->run(['git', '-C', $project->path, 'worktree', 'add', '--no-checkout', $instancePath, $branch]);
         } else {
             // Remote-only branch: create the local one tracking it, same
             // as a plain `git checkout foo` would.
-            $this->run(['git', '-C', $project->path, 'worktree', 'add', '--track', '-b', $branch, $instancePath, $base]);
+            $this->run(['git', '-C', $project->path, 'worktree', 'add', '--no-checkout', '--track', '-b', $branch, $instancePath, $base]);
             $createdBranch = true;
         }
 
         $instance = null;
 
         try {
+            // Keep the worktree registered while Git populates it so the
+            // rollback can remove a partial checkout if this step times out.
+            $this->run(['git', '-C', $instancePath, 'reset', '--hard', 'HEAD'], timeout: 300);
+
             // Row created up front (not after the slow part) so the port
             // is reserved in the DB right away — a second "Nova
             // instância" fired meanwhile (e.g. after a page reload) used
@@ -121,9 +137,10 @@ class WorktreeInstanceService
             $this->copyClaudeSettings($project->path, $instancePath);
             $this->copyCockpitLocalFiles($project->path, $instancePath);
 
+            $progress?->step('Subindo containers');
             $this->run(['docker', 'compose', 'up', '-d', '--build'], cwd: $instancePath, timeout: 300);
             if ($laravel) {
-                $this->installDependencies($instancePath);
+                $this->installDependencies($instancePath, $progress);
             }
         } catch (Throwable $e) {
             $this->rollback($project, $instancePath, $createdBranch ? $branch : null, $instance);
@@ -145,9 +162,12 @@ class WorktreeInstanceService
     private function rollback(Project $parent, string $instancePath, ?string $createdBranch, ?Project $instance): void
     {
         if (is_dir($instancePath)) {
-            $this->teardownContainers($instancePath);
-            $this->reclaimOwnership($instancePath);
-            $this->run(['git', '-C', $parent->path, 'worktree', 'remove', '--force', $instancePath], allowFailure: true);
+            if ($instance !== null) {
+                $this->teardownContainers($instancePath);
+                $this->reclaimOwnership($instancePath);
+            }
+
+            $this->run(['git', '-C', $parent->path, 'worktree', 'remove', '--force', $instancePath], timeout: 300, allowFailure: true);
         }
 
         $this->run(['git', '-C', $parent->path, 'worktree', 'prune'], allowFailure: true);
@@ -298,24 +318,49 @@ class WorktreeInstanceService
 
         $parent = $instance->parent;
 
-        if (! $confirmed && ! $this->isMerged($parent->path, $instance->branch)) {
-            throw new RuntimeException(
-                "A branch \"{$instance->branch}\" ainda não foi mergeada em main. Encerrar mesmo assim vai deixar esse trabalho pra trás — confirme se é isso mesmo."
-            );
+        if (is_dir($instance->path)) {
+            if (! $confirmed) {
+                $status = Process::run(SafeSubprocessEnv::wrap(['git', '-C', $instance->path, 'status', '--porcelain']));
+                if (! $status->successful() || trim($status->output()) !== '') {
+                    throw new RuntimeException('A frente pode ter alterações locais. Salve as alterações ou confirme que deseja descartá-las.');
+                }
+
+                if (! $this->isMerged($parent->path, $instance->branch)) {
+                    throw new RuntimeException("A branch \"{$instance->branch}\" ainda não foi integrada à main. Confirme para encerrar a frente.");
+                }
+            }
+
+            $this->teardownContainers($instance->path);
+            $this->reclaimOwnership($instance->path);
+            $this->run(['git', '-C', $parent->path, 'worktree', 'remove', '--force', $instance->path], timeout: 300);
         }
 
-        $this->teardownContainers($instance->path);
-        $this->reclaimOwnership($instance->path);
-
-        // --force: git also refuses over untracked files, which
-        // composer/npm install always leave behind (vendor/,
-        // node_modules/, both gitignored) — routine, not risky. The
-        // real "you might lose work" case is the merge check above,
-        // already gated by $confirmed.
-        $this->run(['git', '-C', $parent->path, 'worktree', 'remove', '--force', $instance->path]);
-        $this->run(['git', '-C', $parent->path, 'worktree', 'prune'], allowFailure: true);
-
+        $this->releaseBranch($parent, $instance);
         $instance->delete();
+    }
+
+    private function releaseBranch(Project $parent, Project $instance): void
+    {
+        $branch = $instance->branch;
+        $name = Str::after($instance->slug, "{$parent->slug}-");
+        $provision = ProjectProvision::where('source', 'worktree')->where('project_id', $instance->id)->first();
+
+        if ($branch !== "feature/{$name}" || $provision?->option('existing')
+            || ! $this->refExists($parent->path, "refs/heads/{$branch}")
+            || in_array($branch, $this->baseBranches($parent)['checkedOut'], true)) {
+            return;
+        }
+
+        if ($this->isMerged($parent->path, $branch)) {
+            $deleted = Process::run(SafeSubprocessEnv::wrap(['git', '-C', $parent->path, 'branch', '-d', '--', $branch]));
+            if ($deleted->successful()) {
+                return;
+            }
+        }
+
+        // Preserve commits and reflog while freeing the original name.
+        $archive = "archive/cockpit/{$instance->id}-{$name}";
+        $this->run(['git', '-C', $parent->path, 'branch', '-m', '--', $branch, $archive]);
     }
 
     /**
@@ -328,21 +373,24 @@ class WorktreeInstanceService
      * with a plain filesystem permission denied, which `--force` can't
      * route around (that flag overrides git's OWN safety checks about
      * untracked/modified files, not OS-level file permissions). A
-     * throwaway root container can always chown back regardless of what
-     * created the files, so do that unconditionally before removing —
-     * cheap, and it means this never depends on a project's Dockerfile
-     * having the same uid-alignment convention Cockpit's own does.
+     * throwaway root container can restore ownership before removal.
+     * Skip files already owned by the host user to avoid rewriting
+     * metadata for every dependency.
      */
     private function reclaimOwnership(string $path): void
     {
-        $this->run(['docker', 'run', '--rm', '-v', "{$path}:/target", 'alpine', 'chown', '-R', '1000:1000', '/target'], allowFailure: true);
+        $this->run([
+            'docker', 'run', '--rm', '-v', "{$path}:/target", 'alpine',
+            'find', '/target', '(', '!', '-user', '1000', '-o', '!', '-group', '1000', ')',
+            '-exec', 'chown', '-h', '1000:1000', '{}', '+',
+        ], timeout: 300, allowFailure: true);
     }
 
-    private function isMerged(string $parentPath, string $branch): bool
+    private function isMerged(string $parentPath, ?string $branch): bool
     {
-        $result = Process::path($parentPath)->run(['git', 'branch', '--merged', 'main']);
-
-        return str_contains($result->output(), $branch);
+        return $branch !== null && Process::run(SafeSubprocessEnv::wrap([
+            'git', '-C', $parentPath, 'merge-base', '--is-ancestor', "refs/heads/{$branch}", 'refs/heads/main',
+        ]))->successful();
     }
 
     /**
@@ -359,13 +407,16 @@ class WorktreeInstanceService
      * `exec` requires a running container. Restarted afterwards so
      * `npm run dev` gets a real shot with node_modules in place.
      */
-    private function installDependencies(string $instancePath): void
+    private function installDependencies(string $instancePath, ?ProvisionRun $progress): void
     {
         // 600s not 300: a cold composer/npm install with no cache (the
         // normal case for a brand new worktree) genuinely took longer
         // than 300s testing this for real — not stuck, just slow.
+        $progress?->step('Instalando dependências PHP');
         $this->run(['docker', 'compose', 'exec', '-T', 'app', 'composer', 'install'], cwd: $instancePath, timeout: 600);
-        $this->run(['docker', 'compose', 'run', '--rm', 'node', 'npm', 'install'], cwd: $instancePath, timeout: 600);
+        $progress?->step('Instalando dependências do frontend');
+        $this->run(['docker', 'compose', 'run', '--rm', '-T', '--interactive=false', 'node', 'npm', 'install'], cwd: $instancePath, timeout: 600);
+        $progress?->step('Subindo o servidor de desenvolvimento');
         $this->run(['docker', 'compose', 'up', '-d', 'node'], cwd: $instancePath, timeout: 60);
 
         // Apache in a project's OWN container often runs as *that*
@@ -520,9 +571,19 @@ class WorktreeInstanceService
         // for the TARGET project's own ${VAR} substitution. Runs for git
         // commands too here, harmless for those (PATH+HOME is all git
         // needs for a local worktree operation).
-        $result = Process::timeout($timeout)
-            ->when($cwd, fn ($p) => $p->path($cwd))
-            ->run(SafeSubprocessEnv::wrap($command));
+        try {
+            $result = Process::timeout($timeout)
+                ->when($cwd, fn ($p) => $p->path($cwd))
+                ->run(SafeSubprocessEnv::wrap($command));
+        } catch (ProcessTimedOutException $e) {
+            if (! $allowFailure) {
+                throw $e;
+            }
+
+            Log::warning('Tempo limite excedido na limpeza da frente.', ['command' => $command, 'path' => $cwd]);
+
+            return;
+        }
 
         if (! $result->successful() && ! $allowFailure) {
             throw new RuntimeException(

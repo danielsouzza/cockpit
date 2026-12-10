@@ -1,0 +1,104 @@
+diff --git a/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java b/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java
+index 3b3ead0..fbee20a 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java
++++ b/server/src/main/java/com/genymobile/scrcpy/wrappers/ClipboardManager.java
+@@ -11,6 +11,8 @@ import java.lang.reflect.InvocationTargetException;
+ import java.lang.reflect.Method;
+
+ public class ClipboardManager {
++    private static final int DEFAULT_DEVICE_ID = 0;
++
+     private final IInterface manager;
+     private Method getPrimaryClipMethod;
+     private Method setPrimaryClipMethod;
+@@ -23,7 +25,10 @@ public class ClipboardManager {
+
+     private Method getGetPrimaryClipMethod() throws NoSuchMethodException {
+         if (getPrimaryClipMethod == null) {
+-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
++            if (Build.VERSION.SDK_INT >= 34) {
++                getPrimaryClipMethod = manager.getClass()
++                        .getMethod("getPrimaryClip", String.class, String.class, int.class, int.class);
++            } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                 getPrimaryClipMethod = manager.getClass().getMethod("getPrimaryClip", String.class);
+             } else {
+                 getPrimaryClipMethod = manager.getClass().getMethod("getPrimaryClip", String.class, int.class);
+@@ -34,7 +39,10 @@ public class ClipboardManager {
+
+     private Method getSetPrimaryClipMethod() throws NoSuchMethodException {
+         if (setPrimaryClipMethod == null) {
+-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
++            if (Build.VERSION.SDK_INT >= 34) {
++                setPrimaryClipMethod = manager.getClass()
++                        .getMethod("setPrimaryClip", ClipData.class, String.class, String.class, int.class, int.class);
++            } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                 setPrimaryClipMethod = manager.getClass().getMethod("setPrimaryClip", ClipData.class, String.class);
+             } else {
+                 setPrimaryClipMethod = manager.getClass().getMethod("setPrimaryClip", ClipData.class, String.class, int.class);
+@@ -44,6 +52,9 @@ public class ClipboardManager {
+     }
+
+     private static ClipData getPrimaryClip(Method method, IInterface manager) throws InvocationTargetException, IllegalAccessException {
++        if (Build.VERSION.SDK_INT >= 34) {
++            return (ClipData) method.invoke(manager, ServiceManager.PACKAGE_NAME, null, ServiceManager.USER_ID, DEFAULT_DEVICE_ID);
++        }
+         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+             return (ClipData) method.invoke(manager, ServiceManager.PACKAGE_NAME);
+         }
+@@ -52,7 +63,9 @@ public class ClipboardManager {
+
+     private static void setPrimaryClip(Method method, IInterface manager, ClipData clipData)
+             throws InvocationTargetException, IllegalAccessException {
+-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
++        if (Build.VERSION.SDK_INT >= 34) {
++            method.invoke(manager, clipData, ServiceManager.PACKAGE_NAME, null, ServiceManager.USER_ID, DEFAULT_DEVICE_ID);
++        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+             method.invoke(manager, clipData, ServiceManager.PACKAGE_NAME);
+         } else {
+             method.invoke(manager, clipData, ServiceManager.PACKAGE_NAME, ServiceManager.USER_ID);
+@@ -87,7 +100,9 @@ public class ClipboardManager {
+
+     private static void addPrimaryClipChangedListener(Method method, IInterface manager, IOnPrimaryClipChangedListener listener)
+             throws InvocationTargetException, IllegalAccessException {
+-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
++        if (Build.VERSION.SDK_INT >= 34) {
++            method.invoke(manager, listener, ServiceManager.PACKAGE_NAME, null, ServiceManager.USER_ID, DEFAULT_DEVICE_ID);
++        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+             method.invoke(manager, listener, ServiceManager.PACKAGE_NAME);
+         } else {
+             method.invoke(manager, listener, ServiceManager.PACKAGE_NAME, ServiceManager.USER_ID);
+@@ -96,7 +111,10 @@ public class ClipboardManager {
+
+     private Method getAddPrimaryClipChangedListener() throws NoSuchMethodException {
+         if (addPrimaryClipChangedListener == null) {
+-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
++            if (Build.VERSION.SDK_INT >= 34) {
++                addPrimaryClipChangedListener = manager.getClass()
++                        .getMethod("addPrimaryClipChangedListener", IOnPrimaryClipChangedListener.class, String.class, String.class, int.class, int.class);
++            } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                 addPrimaryClipChangedListener = manager.getClass()
+                         .getMethod("addPrimaryClipChangedListener", IOnPrimaryClipChangedListener.class, String.class);
+             } else {
+@@ -121,7 +139,9 @@ public class ClipboardManager {
+
+     private static void removePrimaryClipChangedListener(Method method, IInterface manager, IOnPrimaryClipChangedListener listener)
+             throws InvocationTargetException, IllegalAccessException {
+-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
++        if (Build.VERSION.SDK_INT >= 34) {
++            method.invoke(manager, listener, ServiceManager.PACKAGE_NAME, null, ServiceManager.USER_ID, DEFAULT_DEVICE_ID);
++        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+             method.invoke(manager, listener, ServiceManager.PACKAGE_NAME);
+         } else {
+             method.invoke(manager, listener, ServiceManager.PACKAGE_NAME, ServiceManager.USER_ID);
+@@ -130,7 +150,10 @@ public class ClipboardManager {
+
+     private Method getRemovePrimaryClipChangedListener() throws NoSuchMethodException {
+         if (removePrimaryClipChangedListener == null) {
+-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
++            if (Build.VERSION.SDK_INT >= 34) {
++                removePrimaryClipChangedListener = manager.getClass()
++                        .getMethod("removePrimaryClipChangedListener", IOnPrimaryClipChangedListener.class, String.class, String.class, int.class, int.class);
++            } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                 removePrimaryClipChangedListener = manager.getClass()
+                         .getMethod("removePrimaryClipChangedListener", IOnPrimaryClipChangedListener.class, String.class);
+             } else {

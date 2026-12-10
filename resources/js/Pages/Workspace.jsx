@@ -2,7 +2,8 @@ import Spinner from '@/Components/Spinner';
 import AgentView from '@/Components/AgentView';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
 import { applySessionUpdate, folderRows, folderStatus, spaceStatus, statusText } from '@/Components/sidebar/spaces';
-import { COLS, DEFAULT_SIZE, MIN_H, MIN_W, ROWS, isValidPlacement, layout } from '@/Components/workspace/gridLayout';
+import { COLS, DEFAULT_SIZE, MIN_H, MIN_W, ROWS, expandPanes, isValidPlacement, layout, splitPane } from '@/Components/workspace/gridLayout';
+import Dialog from '@/Components/ui/Dialog';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -51,7 +52,7 @@ function Rail({ spaces, openIds, onAdd, onDragStart, onDragEnd }) {
                 <span className="space-folder-label">{label}</span>
                 {sub && <span className="space-folder-sub">{sub}</span>}
                 {!added && (
-                    <button type="button" className="ws-rail-add" onClick={() => onAdd(folder.id)} title="Adicionar">+</button>
+                    <button type="button" className="ws-rail-add" onClick={() => onAdd(folder.id, label)} aria-label={`Adicionar ${label}`}>+</button>
                 )}
             </div>
         );
@@ -280,7 +281,9 @@ export default function Workspace({ panes: serverPanes, agentRunnerWsUrl, hookTo
     const [resizingId, setResizingId] = useState(null);
     const [zoomId, setZoomId] = useState(null);
     const [focusedId, setFocusedId] = useState(null);
+    const [addition, setAddition] = useState(null);
     const gridRef = useRef(null);
+    const dragRects = useRef(new Map());
     const lockedUntil = useRef(0);
 
     useEffect(() => setSpaces(sharedSpaces), [sharedSpaces]);
@@ -425,6 +428,7 @@ export default function Workspace({ panes: serverPanes, agentRunnerWsUrl, hookTo
         if (!committed) return;
         // Espaço que já está na grade: puxar da lista = mover o quadro dele.
         const existing = d.kind === 'project' ? panes.find((p) => p.project.id === d.id) : null;
+        dragRects.current = new Map(rects.current);
         setDrag(existing ? { kind: 'pane', id: existing.id } : d);
         setPreview({ ...committed, removed: [] });
     };
@@ -435,6 +439,20 @@ export default function Workspace({ panes: serverPanes, agentRunnerWsUrl, hookTo
 
     const relayout = (order, focus) =>
         toLayout(order, layout(items(order, committed.cells), focus, { cellAspect: cellAspect() }), { ghost: order.includes(GHOST) });
+
+    const splitLayout = (target, axis, before = false) => {
+        const cell = committed.cells[target];
+        if (!cell) return null;
+        const pair = splitPane({ ...cell, id: target }, GHOST, axis, before);
+        if (!pair) return null;
+
+        return {
+            order: [...committed.order, GHOST],
+            cells: { ...committed.cells, [target]: pair[0], [GHOST]: pair[1] },
+            ghost: true,
+            removed: [],
+        };
+    };
 
     const hover = (targetId) => {
         if (!drag || !preview || performance.now() < lockedUntil.current) return;
@@ -456,6 +474,24 @@ export default function Workspace({ panes: serverPanes, agentRunnerWsUrl, hookTo
         if (!drag) return;
         e.preventDefault();
 
+        if (drag.kind === 'project') {
+            for (const [id, rect] of dragRects.current) {
+                if (!inside(rect, e.clientX, e.clientY)) continue;
+
+                const x = (e.clientX - rect.left) / rect.width - 0.5;
+                const y = (e.clientY - rect.top) / rect.height - 0.5;
+                const axis = Math.abs(x) > Math.abs(y) ? 'x' : 'y';
+                const other = axis === 'x' ? 'y' : 'x';
+                const direction = { x, y };
+                const next = splitLayout(id, axis, direction[axis] < 0) ?? splitLayout(id, other, direction[other] < 0);
+                if (next) {
+                    setPreview((current) => JSON.stringify(current?.cells) === JSON.stringify(next.cells) ? current : next);
+                    return;
+                }
+                break;
+            }
+        }
+
         const target = hitCenter(rects.current, e.clientX, e.clientY);
         if (target != null && target !== GHOST) return hover(target);
 
@@ -476,17 +512,44 @@ export default function Workspace({ panes: serverPanes, agentRunnerWsUrl, hookTo
     const drop = (e) => {
         e.preventDefault();
         if (drag && preview && JSON.stringify([preview.order, preview.cells]) !== JSON.stringify([committed.order, committed.cells])) {
+            if (drag.kind === 'project') setZoomId(null);
             commit(preview, drag.kind === 'project' ? drag.id : null);
         }
         endDrag();
     };
 
     // — Botões —
-    const add = (projectId) => committed && commit(relayout([...committed.order, GHOST], GHOST), projectId);
+    const add = (projectId, label) => {
+        if (!committed) return;
+        if (committed.order.length === 0) {
+            commit(relayout([GHOST], GHOST), projectId);
+            return;
+        }
+        setAddition({ projectId, label });
+    };
+
+    const completeAddition = (next) => {
+        setZoomId(null);
+        commit(next, addition.projectId);
+        setAddition(null);
+    };
+
+    const splitTargets = addition ? [...committed.order].sort((a, b) => {
+        const active = zoomId ?? focusedId;
+        const area = (id) => committed.cells[id].w * committed.cells[id].h;
+        return Number(b === active) - Number(a === active) || area(b) - area(a);
+    }) : [];
+    const splitOptions = [{ axis: 'x', label: 'Ao lado' }, { axis: 'y', label: 'Abaixo' }].map(({ axis, label }) => {
+        const target = splitTargets.find((id) => splitPane(committed.cells[id], GHOST, axis));
+        return { axis, label, target, next: target == null ? null : splitLayout(target, axis) };
+    });
 
     const remove = (paneId) => {
         const order = committed.order.filter((id) => id !== paneId);
-        commit(toLayout(order, layout(items(order, committed.cells), null, { cellAspect: cellAspect() })));
+        const expanded = expandPanes(items(order, committed.cells));
+        const covers = expanded.reduce((n, c) => n + c.w * c.h, 0) === COLS * ROWS;
+        const result = covers ? { placed: expanded, removed: [] } : layout(items(order, committed.cells), null, { cellAspect: cellAspect() });
+        commit(toLayout(order, result));
         if (zoomId === paneId) setZoomId(null);
     };
 
@@ -494,7 +557,7 @@ export default function Workspace({ panes: serverPanes, agentRunnerWsUrl, hookTo
         const nextPanes = panes.map((p) => (p.id === paneId ? { ...p, pinned: !p.pinned } : p));
         const lookup = new Map(nextPanes.map((p) => [p.id, p]));
         const order = pinnedFirst(committed.order, lookup);
-        const next = toLayout(order, layout(items(order, committed.cells, lookup), paneId, { cellAspect: cellAspect() }));
+        const next = { order, cells: committed.cells };
         setPanes(nextPanes);
         setCommitted({ order: next.order, cells: next.cells });
         persist(next, lookup);
@@ -511,6 +574,23 @@ export default function Workspace({ panes: serverPanes, agentRunnerWsUrl, hookTo
     return (
         <AuthenticatedLayout>
             <Head title="Workspace" />
+
+            {addition && (
+                <Dialog title={`Adicionar ${addition.label}`} onClose={() => setAddition(null)}>
+                    <div className="dialog-actions ws-split-options">
+                        {splitOptions.map(({ axis, label, target, next }) => (
+                            <button key={axis} type="button" className="btn btn-secondary" disabled={!next} onClick={() => completeAddition(next)}>
+                                {label}{committed.order.length > 1 && next && ` de ${byId.get(target)?.project.name}`}
+                            </button>
+                        ))}
+                        {splitOptions.every(({ next }) => !next) && (
+                            <button type="button" className="btn btn-secondary" onClick={() => completeAddition(relayout([...committed.order, GHOST], GHOST))}>
+                                Distribuir automaticamente
+                            </button>
+                        )}
+                    </div>
+                </Dialog>
+            )}
 
             <div className="ws">
                 <Rail spaces={spaces} openIds={openIds} onAdd={add} onDragStart={startDrag} onDragEnd={endDrag} />

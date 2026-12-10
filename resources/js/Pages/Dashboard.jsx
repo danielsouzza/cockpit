@@ -1,7 +1,7 @@
 import ClaudeLoginPanel from '@/Components/ClaudeLoginPanel';
 import Spinner from '@/Components/Spinner';
 import SpaceAvatar from '@/Components/sidebar/SpaceAvatar';
-import { RenameDialog } from '@/Components/workspace/ProjectActionsMenu';
+import ProjectActionsMenu from '@/Components/workspace/ProjectActionsMenu';
 import { applySessionUpdate, folderRows, folderStatus, folders as foldersOf, spaceLead, spaceStatus, statusText, STATUS_LABEL } from '@/Components/sidebar/spaces';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -64,21 +64,12 @@ function SpaceItem({ space }) {
     const fronts = space.instances?.length ?? 0;
     const updated = timeAgo(latestUpdate(space));
     const active = foldersOf(space).filter((f) => ['running', 'needs_input'].includes(f.status)).length;
-    const [renaming, setRenaming] = useState(false);
-
     return (
-        <>
-        {renaming && <RenameDialog project={space} onClose={() => setRenaming(false)} />}
         <AccordionItem value={String(space.id)}>
             <AccordionTrigger
                 actions={
                     <>
-                        <button
-                            type="button" className="btn btn-ghost btn-sm" title={`Renomear ${space.name}`} aria-label={`Renomear ${space.name}`}
-                            onClick={(e) => { e.stopPropagation(); setRenaming(true); }}
-                        >
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-                        </button>
+                        <ProjectActionsMenu project={space} />
                         <Link href={route('projects.show', space.id)} className="btn btn-ghost btn-sm" title={`Abrir ${space.name}`}>
                             Abrir
                         </Link>
@@ -121,7 +112,6 @@ function SpaceItem({ space }) {
                 </div>
             </AccordionContent>
         </AccordionItem>
-        </>
     );
 }
 
