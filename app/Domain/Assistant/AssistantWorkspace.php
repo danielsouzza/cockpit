@@ -186,6 +186,27 @@ class AssistantWorkspace
             : $this->dispatcher->deliverPrompt($this->session(), $text, $attachments);
     }
 
+    public function prepareOpenCodeChat(): void
+    {
+        $this->ensure();
+        $file = $this->dir().'/opencode.json';
+        $config = is_file($file) ? json_decode((string) file_get_contents($file)) : new stdClass;
+        if (! $config instanceof stdClass) {
+            throw new RuntimeException('O arquivo opencode.json do assistente é inválido.');
+        }
+
+        $config->mcp ??= new stdClass;
+        $config->mcp->projects = (object) [
+            'type' => 'local',
+            'command' => config('cockpit.assistant.mcp_command'),
+            'enabled' => true,
+            'environment' => ['COCKPIT_ASSISTANT_MCP_FIXED' => '1'],
+        ];
+        $config->instructions = array_values(array_unique([...(array) ($config->instructions ?? []), 'CLAUDE.md']));
+        $config->permission = (object) ['*' => 'deny', 'projects_*' => 'allow'];
+        self::writeJson($file, $config);
+    }
+
     private function writePersona(string $dir): void
     {
         $this->writePersonaIn($dir);

@@ -1,3 +1,4 @@
+import { sendLivePrompt } from './promptDelivery';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import Composer, { EffortSlider, Switch, currentModel, effortLabel } from './Composer';
 import { IconCheck } from './icons';
@@ -9,6 +10,7 @@ import {
     HooksPanel,
     InstructionsPanel,
     McpPanel,
+    CodexMcpPanel,
     MemoryPanel,
     OutputStylePanel,
     Panel,
@@ -19,21 +21,39 @@ import {
 } from './Panels';
 import PermissionPrompt from './PermissionPrompt';
 import Timeline, { buildTimeline } from './Timeline';
-import { useChatSession } from './useChatSession';
+import { useAgentChat } from './useAgentChat';
+
+import { agentNames } from './AgentPicker';
 
 /**
  * Sessão do `claude` em modo chat — mesmas funções da extensão oficial
  * do VS Code (menu /, modos, esforço, permissões, rewind, MCP…), com a
  * cara do Cockpit. Conta: a do Cockpit (projects.claude-account).
  */
-export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onReady, onDisconnected, project, claudeAccounts, claudeAccount, onAccountSwitched, header }) {
-    const { history, state, pending, draft, error, setError, send, rpc } = useChatSession(wsUrl, { onExit, onNotRunning, onReady, onDisconnected });
+export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onReady, onDisconnected, project, claudeAccounts, claudeAccount, onAccountSwitched, header, agent = 'claude', account, onContext, initialText, onDraftChange, agentPicker, codexAccounts, onCodexAccountChange, modelPreference, onModelChange }) {
+    const { items: normalizedItems, history, state, pending, draft, error, setError, send, submit, enqueue, promptQueue, rpc, modes, submitDisabled, disconnected, reconnect } =
+        useAgentChat(wsUrl, agent, project, account, { onExit, onNotRunning, onReady, onDisconnected }, modelPreference, onModelChange);
+    const versioned = wsUrl?.includes('/v1/');
+    const sendMessage = (message) => {
+        if (agent !== 'claude' || message.type !== 'prompt') return send(message);
+        if (message.queued) return enqueue(message);
+        if (versioned && state?.busy && !state.capabilities?.livePrompt) {
+            if (message.attachments?.some((file) => file.kind !== 'image')) return enqueue(message);
+            return sendLivePrompt(wsUrl, message).catch(() => false).then((ok) => {
+                if (!ok) setError('Não foi possível enviar ao Claude. O rascunho foi mantido.');
+                return ok;
+            });
+        }
+        return versioned ? submit(message) : send(message);
+    };
+    const claudeControls = state?.capabilities?.claude ?? agent === 'claude';
     const [panel, setPanel] = useState(null); // { id, ...props }
     const [focus, setFocus] = useState(() => readPref('cc-focus') === '1');
     const inputRef = useRef(null);
 
-    const items = useMemo(() => buildTimeline(history), [history]);
+    const items = useMemo(() => normalizedItems ?? buildTimeline(history), [normalizedItems, history]);
     const busy = Boolean(state?.busy);
+    const locked = (!state?.ready && !disconnected) || busy || pending.length > 0;
     const call = useCallback((op, args) => rpc(op, args).catch((e) => setError(e.message)), [rpc, setError]);
 
     const toggleFocus = (on) => {
@@ -41,13 +61,22 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onRe
         writePref('cc-focus', on ? '1' : '0');
     };
 
-    const prompt = (text) => send({ type: 'prompt', text, attachments: [] });
+    const prompt = (text) => sendMessage({ type: 'prompt', text, attachments: [] });
     const open = (id, props = {}) => setPanel({ id, ...props });
     const composerEvent = (name) => inputRef.current?.dispatchEvent(new Event(name));
 
     const model = currentModel(state);
 
+    const excerpts = useMemo(() => items.flatMap((item) => {
+        const text = item.kind === 'user' ? item.text : item.blocks?.filter((block) => block.type === 'text').map((block) => block.text).filter(Boolean).join('\n\n');
+        return text?.trim() ? [{ id: item.key, text }] : [];
+    }).reverse(), [items]);
+
     const sections = useMemo(() => {
+        const contextActions = [
+            { id: 'attach-file', label: 'Anexar arquivo', run: () => composerEvent('cc:attach') },
+            ...(onContext && excerpts.length ? [{ id: 'transfer-context', label: 'Usar contexto em outro agente', run: () => onContext(excerpts) }] : []),
+        ];
         const cmds = (state?.commands ?? []).map((c) => ({
             id: `cmd-${c.name}`,
             label: `/${c.name}`,
@@ -56,11 +85,24 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onRe
             insert: `/${c.name} `,
         }));
 
+        if (!claudeControls) return [
+            { title: 'Contexto', items: contextActions },
+            { title: 'Modo', items: (modes ?? []).filter(({ value }) => !cmds.some(({ id }) => id === `cmd-${value}`)).map(({ value, label }) => ({
+                id: value, label: `/${value}`, hint: label, run: () => call('set_mode', { mode: value }),
+            })) },
+            { title: 'Comandos', items: agent === 'codex'
+                ? [{ id: 'mcp', label: '/mcp', hint: 'Servidores MCP e Preview', run: () => open('mcp') }, ...cmds]
+                : cmds },
+            ...(agent === 'codex' && codexAccounts?.length > 1 && !locked ? [{
+                title: 'Configurações',
+                items: [{ id: 'account', label: 'Trocar conta', hint: codexAccounts.find(({ id }) => id === account)?.name, run: () => open('codex-account') }],
+            }] : []),
+        ];
         return [
             {
                 title: 'Contexto',
                 items: [
-                    { id: 'attach-file', label: 'Anexar arquivo', run: () => composerEvent('cc:attach') },
+                    ...contextActions,
                     { id: 'mention-file', label: 'Mencionar arquivo do projeto', run: () => composerEvent('cc:mention') },
                     { id: 'clear', label: 'Limpar sessão', hint: 'nova conversa', run: () => prompt('/clear') },
                     { id: 'rewind', label: 'Rewind', hint: 'voltar código e conversa', run: () => open('rewind') },
@@ -112,7 +154,7 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onRe
                 items: [{ id: 'docs', label: 'Documentação', run: () => window.open('https://code.claude.com/docs', '_blank', 'noopener') }],
             },
         ];
-    }, [state, model, focus, claudeAccounts, claudeAccount, call]);
+    }, [state, model, focus, claudeAccounts, claudeAccount, call, claudeControls, modes, agent, account, codexAccounts, locked, onContext, excerpts]);
 
     const closePanel = () => {
         setPanel(null);
@@ -123,21 +165,49 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onRe
         <div className="cc">
             {header}
 
-            <Timeline items={items} draft={draft} busy={busy} focus={focus} onRewind={(item) => open('rewind', { target: item })} empty={<Empty ready={state?.ready} />} />
+            <Timeline items={items} draft={draft} busy={busy && !state?.retry} focus={focus}
+                onRewind={claudeControls ? (item) => open('rewind', { target: item }) : undefined}
+                empty={<Empty agent={agent} ready={state?.ready} />} />
+            {state?.retry && (
+                <div className="cc-error" role="status">
+                    {state.retry.message}{' '}
+                    {Number.isFinite(state.retry.next) && new Date(state.retry.next).toLocaleString('pt-BR')}{' '}
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => send({ type: 'interrupt' })}>Cancelar tentativa</button>
+                </div>
+            )}
 
             {error && (
-                <button type="button" className="cc-error" onClick={() => setError(null)}>
-                    {error}
-                </button>
+                <div className="cc-error" role="alert">
+                    {error}{' '}
+                    {disconnected
+                        ? <button type="button" className="btn btn-secondary btn-sm" onClick={reconnect}>Reconectar</button>
+                        : <button type="button" className="btn btn-secondary btn-sm" onClick={() => setError(null)}>Fechar</button>}
+                </div>
             )}
 
             <div className="cc-bottom">
-                {pending.length > 0 ? (
-                    <PermissionPrompt key={pending[0].id} request={pending[0]} send={send} />
-                ) : (
+                {pending.length > 0 && (
+                    <>
+                        <PermissionPrompt key={pending[0].id} request={pending[0]} send={send} agent={agentNames[agent]} error={error} />
+                        {agentPicker}
+                        {versioned && <button type="button" className="btn btn-secondary btn-sm" onClick={() => send({ type: 'interrupt' })}>Interromper turno</button>}
+                    </>
+                )}
+                <div hidden={pending.length > 0}>
                     <Composer
                         state={state}
-                        send={send}
+                        send={sendMessage}
+                        agentPicker={agentPicker}
+                        initialText={initialText}
+                        onDraftChange={onDraftChange}
+                        claudeControls={claudeControls}
+                        modes={modes}
+                        placeholder={claudeControls ? undefined : `Peça ao ${agentNames[agent]}…`}
+                        submitDisabled={submitDisabled || promptQueue.dispatching}
+                        promptQueue={promptQueue}
+                        livePrompt={agent === 'claude'}
+                        onAttachmentError={setError}
+                        onDictationError={(_code, message) => setError(message)}
                         rpc={rpc}
                         sections={sections}
                         busy={busy}
@@ -145,12 +215,14 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onRe
                         dictateUrl={dictateUrl}
                         inputRef={inputRef}
                     />
-                )}
+                </div>
             </div>
 
             {panel && (
                 <div className="cc-overlay">
-                    {panel.id === 'mcp' && <McpPanel rpc={rpc} onClose={closePanel} />}
+                    {panel.id === 'mcp' && (agent === 'codex'
+                        ? <CodexMcpPanel rpc={rpc} onClose={closePanel} />
+                        : <McpPanel rpc={rpc} onClose={closePanel} />)}
                     {panel.id === 'permissions' && <PermissionsPanel rpc={rpc} onClose={closePanel} />}
                     {panel.id === 'hooks' && <HooksPanel rpc={rpc} onClose={closePanel} />}
                     {panel.id === 'status' && <StatusPanel rpc={rpc} onClose={closePanel} />}
@@ -193,6 +265,18 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onRe
                             </div>
                         </Panel>
                     )}
+                    {panel.id === 'codex-account' && (
+                        <Panel title="Trocar conta" onClose={closePanel}>
+                            <div className="cc-list">
+                                {codexAccounts.map(({ id, name }) => (
+                                    <button key={id} type="button" className="cc-row cc-row-btn" disabled={locked}
+                                        onClick={() => { closePanel(); if (id !== account) onCodexAccountChange(id); }}>
+                                        <span>{name}</span>{id === account && <IconCheck size={15} />}
+                                    </button>
+                                ))}
+                            </div>
+                        </Panel>
+                    )}
                     {panel.id === 'cockpit-account' && (
                         <CockpitAccountPanel project={project} accounts={claudeAccounts} current={claudeAccount} onClose={closePanel} onSwitched={onAccountSwitched} />
                     )}
@@ -202,11 +286,11 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onRe
     );
 }
 
-function Empty({ ready }) {
+function Empty({ ready, agent }) {
     return (
         <div className="cc-empty">
             <img src="/favicon.svg" alt="" width="44" height="44" />
-            <div className="cc-empty-title">Claude Code</div>
+            <div className="cc-empty-title">{agent === 'claude' ? 'Claude Code' : agentNames[agent]}</div>
             <div className="cc-empty-sub">{ready ? 'O que vamos fazer primeiro?' : 'Iniciando…'}</div>
         </div>
     );

@@ -48,6 +48,11 @@ const ICONS = {
             <path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
         </svg>
     ),
+    skills: (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+            <path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" />
+        </svg>
+    ),
     integrations: (
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
             <path d="M9 3v4M15 3v4M6 7h12v4a6 6 0 01-12 0V7z" />
@@ -64,6 +69,7 @@ function AppMenu({ path, totalActive }) {
         { label: 'Workspace', icon: ICONS.workspace, href: route('workspace'), active: path === '/workspace' },
         { label: 'Serviços', icon: ICONS.services, href: route('services.index'), active: path === '/services' },
         { label: 'Integrações', icon: ICONS.integrations, href: route('integrations.index'), active: path === '/integrations' },
+        { label: 'Skills', icon: ICONS.skills, href: route('skills.index'), active: path === '/skills' },
         { label: 'Configurações', icon: ICONS.settings, href: route('settings.index'), active: path === '/settings' },
     ];
 

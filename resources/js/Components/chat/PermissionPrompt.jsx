@@ -1,10 +1,25 @@
 import MarkdownView from '@/Components/MarkdownView';
 import { useEffect, useRef, useState } from 'react';
+import OpenCodeQuestionPrompt from './OpenCodeQuestionPrompt';
 import { ToolInput, toolLabel, toolSummary } from './Timeline';
 
 /** Pedido de permissão / pergunta / plano, no lugar da caixa de mensagem. */
-export default function PermissionPrompt({ request, send }) {
+export default function PermissionPrompt({ request, send, agent = 'Claude', error }) {
     const answer = (behavior, extra = {}) => send({ type: 'permission_answer', id: request.id, behavior, ...extra });
+
+    if (request.questions) return <OpenCodeQuestionPrompt questions={request.questions} error={error}
+        onAnswer={(answers) => send({ type: 'question_answer', id: request.id, answers })} />;
+    if (request.simple) return (
+        <div className="cc-prompt">
+            <div className="cc-prompt-title">Permitir que {agent} use {toolLabel(request.toolName)}?</div>
+            {request.reason && <div className="cc-prompt-reason">{request.reason}</div>}
+            <div className="cc-prompt-body"><ToolInput tool={{ name: request.toolName, input: request.input }} /></div>
+            <div className="cc-choices">
+                <button type="button" className="cc-choice" onClick={() => answer('allow')}>Permitir uma vez</button>
+                <button type="button" className="cc-choice" onClick={() => answer('deny')}>Recusar</button>
+            </div>
+        </div>
+    );
 
     if (request.toolName === 'AskUserQuestion') return <Questions request={request} answer={answer} />;
     if (request.toolName === 'ExitPlanMode') return <PlanApproval request={request} answer={answer} />;

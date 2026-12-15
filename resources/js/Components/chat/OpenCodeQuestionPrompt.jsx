@@ -73,6 +73,7 @@ export default function OpenCodeQuestionPrompt({ questions, disabled, error, onA
                 {question.custom !== false && (
                     <label className="cc-choice cc-choice-form cc-question-other">
                         <input
+                            type={question.secret ? 'password' : 'text'}
                             aria-label="Outra resposta"
                             placeholder="Escreva outra resposta…"
                             value={custom}

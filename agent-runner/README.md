@@ -219,3 +219,19 @@ Grava em `~/.claude.json` (escopo `local`, por usuário — não versionado
 no repo do projeto). Uma sessão `claude` já aberta não pega o registro
 novo sozinha — precisa reconectar/reiniciar o terminal depois de
 registrar.
+
+## Chat de projeto (v1)
+
+O navegador abre `/ws/chat/v1/claude/:id`, `/ws/chat/v1/opencode?directory=…` ou
+`/ws/chat/v1/codex?directory=…&account=…`, com o token do runner na query.
+Cada conexão fica vinculada à sessão de origem. As mensagens do runner incluem
+`version`, `agent` e, quando a sessão já existe, `session`. O `hello` traz
+histórico, estado, capacidades e solicitações pendentes. Durante o turno, o
+runner envia atualizações de histórico, itens, texto incremental e erros.
+O cliente envia `prompt`, `interrupt`, `permission_answer` e `question_answer`
+pela mesma conexão. Os endpoints anteriores continuam disponíveis.
+
+O Codex usa o App Server 0.177.1. **Configurações → Codex** gerencia os logins.
+Cada perfil mantém credenciais e sessões em seu próprio diretório sob
+`~/.cockpit/codex`. Use `COCKPIT_CODEX_CHAT_VERIFIED=1` no Compose para liberar
+o seletor após a validação da instalação com uma conta real.

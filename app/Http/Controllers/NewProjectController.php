@@ -48,6 +48,23 @@ class NewProjectController extends Controller
 
     public function store(StoreProvisionRequest $request): RedirectResponse
     {
+        return redirect()->route('provisions.show', $this->enqueue($request));
+    }
+
+    public function storeForAssistant(StoreProvisionRequest $request): JsonResponse
+    {
+        if ($request->validated('source') === 'github'
+            && ! preg_match('~^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$~D', (string) $request->validated('repository'))) {
+            return response()->json(['message' => 'Informe o repositório GitHub no formato owner/repo.'], 422);
+        }
+
+        $provision = $this->enqueue($request);
+
+        return response()->json(['id' => $provision->id, 'status' => $provision->status, 'name' => $provision->name], 202);
+    }
+
+    private function enqueue(StoreProvisionRequest $request): ProjectProvision
+    {
         $data = $request->validated();
 
         $provision = ProjectProvision::create([
@@ -90,7 +107,7 @@ class NewProjectController extends Controller
 
         ProvisionProject::dispatch($provision);
 
-        return redirect()->route('provisions.show', $provision);
+        return $provision;
     }
 
     public function show(ProjectProvision $provision): Response

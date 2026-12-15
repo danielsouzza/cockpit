@@ -87,6 +87,8 @@ services:
       # scripts/cockpit-hook.php picks it up too. See that file.
       COCKPIT_URL: http://app/api/agent-events
       COCKPIT_PROJECTS_DIR: ${COCKPIT_PROJECTS_DIR}
+      COCKPIT_ASSISTANT_DIR: "${COCKPIT_ASSISTANT_DIR:-}"
+      COCKPIT_CODEX_CHAT_VERIFIED: "${COCKPIT_CODEX_CHAT_VERIFIED:-0}"
       # O hook só espera a resposta do modal de aprovação aqui dentro; no
       # Claude do host (sem esta variável) ele segue sem bloquear.
       COCKPIT_IN_CONTAINER: "1"

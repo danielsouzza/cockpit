@@ -37,6 +37,7 @@ RUN mkdir -p -m 755 /etc/apt/keyrings \
 
 RUN npm install -g @anthropic-ai/claude-code
 RUN npm install -g opencode-ai@1.19.6
+RUN npm install -g @openai/codex@0.177.1
 
 # For the raw-shell feature (Terminal.jsx's "Terminal" tab): runs
 # `docker compose exec app bash` INTO the target project's own

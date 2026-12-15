@@ -547,3 +547,47 @@ function timeAgo(ms) {
     if (s < 86400) return `${Math.floor(s / 3600)} h atrás`;
     return new Date(ms).toLocaleDateString('pt-BR');
 }
+
+export function CodexMcpPanel({ rpc, onClose }) {
+    const { data, error, reload, setData, setError } = useRpc(rpc, 'mcp_status');
+    const cockpit = data?.servers.find((server) => server.name === 'cockpit');
+    const refresh = () => {
+        setData(null);
+        setError(null);
+        reload();
+    };
+    const statuses = {
+        connected: 'Conectado', starting: 'Iniciando', failed: 'Falha na conexão',
+        authenticationRequired: 'Autenticação necessária', disabled: 'Desativado',
+        cancelled: 'Cancelado', notStarted: 'Aguardando início', unknown: 'Estado desconhecido',
+    };
+    return (
+        <Panel title="Servidores MCP" onClose={onClose} actions={
+            <button className="btn btn-secondary btn-xs" disabled={!data && !error} onClick={refresh}>Atualizar</button>
+        }>
+            {!data ? <Loading error={error} /> : (
+                <div className="cc-list">
+                    <div className="cc-row">
+                        <div className="cc-row-main">
+                            <span>Preview</span>
+                            <span className="cc-row-sub">
+                                {!cockpit ? 'O servidor cockpit não está registrado nesta sessão.'
+                                    : cockpit.tools.some((tool) => tool.startsWith('android_')) ? 'Projeto Android. Use as ferramentas android_*.'
+                                    : !cockpit.tools.includes('preview_snapshot') ? 'Ferramentas de Preview indisponíveis. Confira o servidor cockpit e atualize.'
+                                    : data.connected ? 'Ferramentas disponíveis e navegador conectado.'
+                                    : 'Ferramentas disponíveis. Abra o Preview deste projeto no navegador para conectar.'}
+                            </span>
+                        </div>
+                    </div>
+                    {data.servers.map((server) => (
+                        <details key={server.name} className="cc-row-main">
+                            <summary>{server.name} · {statuses[server.status] ?? server.status} · {server.tools.length} ferramentas</summary>
+                            {server.error && <div className="cc-row-sub">{server.error}</div>}
+                            {server.tools.map((tool) => <div className="cc-row-sub" key={tool}>{tool}</div>)}
+                        </details>
+                    ))}
+                </div>
+            )}
+        </Panel>
+    );
+}

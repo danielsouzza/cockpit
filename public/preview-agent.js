@@ -407,7 +407,7 @@
             '@media (prefers-reduced-motion:reduce){.frame.on{animation:none}}' +
             '</style>' +
             '<div class="frame"></div>' +
-            '<div class="cursor"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 13.8 L10.6 20.5 L13.4 19.2 L10.4 12.6 L16.5 12.6 Z" fill="#5b9df5" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="tag">Claude</span></div>';
+            '<div class="cursor"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 13.8 L10.6 20.5 L13.4 19.2 L10.4 12.6 L16.5 12.6 Z" fill="#5b9df5" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="tag">Agente</span></div>';
         document.documentElement.appendChild(overlayHost);
 
         ui = {

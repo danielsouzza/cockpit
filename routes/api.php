@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\AssistantChatController;
+use App\Http\Controllers\NewProjectController;
 use App\Http\Controllers\Api\AgentEventController;
 use App\Http\Controllers\Api\AgentSessionExitController;
 use App\Http\Controllers\Api\AgentSessionInterruptedController;
@@ -18,9 +20,13 @@ use App\Http\Controllers\Api\AssistantPowersController;
 use App\Http\Controllers\Api\AssistantWhatsAppContactsController;
 use App\Http\Controllers\Api\ProjectSetupController;
 use App\Http\Controllers\KeepAwakeController;
+use App\Http\Controllers\SkillController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('cockpit.hook')->group(function () {
+    Route::get('/skills', [SkillController::class, 'catalog']);
+    Route::get('/skills/{skill}', [SkillController::class, 'show']);
+
     Route::post('/agent-events', [AgentEventController::class, 'store']);
     Route::post('/agent-sessions/{agentSession}/exited', AgentSessionExitController::class);
     Route::post('/agent-sessions/{agentSession}/limit', AgentSessionLimitController::class);
@@ -68,6 +74,11 @@ Route::middleware('cockpit.hook')->group(function () {
     });
 
     // Voice assistant's MCP `projects` (agent-runner/src/mcp/projects.mjs).
+    Route::get('/assistant/chat', [AssistantChatController::class, 'show']);
+    Route::put('/assistant/chat', [AssistantChatController::class, 'update']);
+    Route::get('/assistant/github/repositories', [NewProjectController::class, 'repositories']);
+    Route::post('/assistant/provisions', [NewProjectController::class, 'storeForAssistant']);
+    Route::get('/assistant/provisions/{provision}', [NewProjectController::class, 'status']);
     Route::get('/assistant/projects', [AssistantController::class, 'index']);
     Route::get('/assistant/projects/{project}', [AssistantController::class, 'show']);
     Route::post('/assistant/projects/{project}/instructions', [AssistantController::class, 'instruct']);

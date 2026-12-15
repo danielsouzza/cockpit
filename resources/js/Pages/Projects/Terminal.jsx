@@ -1,6 +1,9 @@
 import Spinner from '@/Components/Spinner';
 import AgentView from '@/Components/AgentView';
-import OpenCodeView from '@/Components/chat/OpenCodeView';
+import ChatView from '@/Components/chat/ChatView';
+import AgentPicker from '@/Components/chat/AgentPicker';
+import { projectAgent, rememberProjectAgent } from '@/Components/chat/projectAgent';
+import TransferContext from '@/Components/chat/TransferContext';
 import AndroidPreview from '@/Components/preview/AndroidPreview';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/Components/ui/Accordion';
 import Dialog from '@/Components/ui/Dialog';
@@ -16,7 +19,7 @@ import ProjectActionsMenu from '@/Components/workspace/ProjectActionsMenu';
 import useProjectDocker, { projectDockerStatus } from '@/Components/workspace/useProjectDocker';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { getJson, xsrfHeader } from '@/lib/http';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 function NewInstanceDialog({ project, baseBranches, open, onClose }) {
     const checkedOut = baseBranches?.checkedOut ?? [];
@@ -1176,16 +1179,56 @@ export default function Terminal({
     };
     const docker = useProjectDocker(project.id);
     const dockerRunning = docker.running ?? initialDockerRunning;
-    const [mode, setMode] = useState('claude'); // claude | tasks | editor | logs | env
+    const [mode, setMode] = useState('chat');
+    const [agentChoice, setAgentChoice] = useState(null);
+    const agent = useMemo(() => agentChoice?.project === project.id
+        ? agentChoice.agent : projectAgent(project.id), [agentChoice, project.id]);
+    const [loadingAgents, setLoadingAgents] = useState(true);
     const [openCodeEnabled, setOpenCodeEnabled] = useState(false);
+    const [codexAccounts, setCodexAccounts] = useState([]);
+    const [accountChoice, setAccountChoice] = useState(null);
+    const [context, setContext] = useState(null);
+    const drafts = useRef(new Map());
+    const availableAgents = ['claude', ...(openCodeEnabled ? ['opencode'] : []), ...(codexAccounts.length ? ['codex'] : [])];
+    const accountKey = `cockpit:codex:account:${project.id}`;
+    let savedAccount;
+    try { savedAccount = localStorage.getItem(accountKey); } catch { /* Applies to this visit. */ }
+    const chosenAccount = accountChoice?.project === project.id ? accountChoice.id : savedAccount;
+    const codexAccount = chosenAccount ?? codexAccounts[0]?.id;
+    const codexAccountConnected = codexAccounts.some(({ id }) => id === codexAccount);
+    const selectAccount = (id) => {
+        setAccountChoice({ project: project.id, id });
+        try { localStorage.setItem(accountKey, id); } catch { /* Applies to this visit. */ }
+    };
+    const selectAgent = (next) => {
+        if (next === 'codex' && !codexAccountConnected && codexAccounts.length) selectAccount(codexAccounts[0].id);
+        rememberProjectAgent(project.id, next);
+        setAgentChoice({ project: project.id, agent: next });
+        setContext(null);
+    };
+    const agentPicker = availableAgents.length > 1 || !availableAgents.includes(agent)
+        ? <AgentPicker current={agent} agents={availableAgents} onChange={selectAgent} /> : null;
+    const useContext = availableAgents.filter((entry) => entry !== agent).length > 0 ? setContext : undefined;
+    const draftKey = (target) => JSON.stringify([project.id, target, target === 'codex' ? (codexAccountConnected ? codexAccount : codexAccounts[0]?.id) : null]);
+    const currentDraftKey = draftKey(agent);
+    const initialText = drafts.current.get(currentDraftKey);
+    const onDraftChange = (draft) => {
+        if (draft) drafts.current.set(currentDraftKey, draft);
+        else drafts.current.delete(currentDraftKey);
+    };
     useEffect(() => {
         const controller = new AbortController();
-        const load = () => getJson(route('settings.opencode'), { signal: controller.signal })
-            .then(({ configured }) => {
-                setOpenCodeEnabled(configured === true);
-                if (!configured) setMode((active) => active === 'opencode' ? 'claude' : active);
-            })
-            .catch(() => {});
+        const load = () => {
+            const openCode = getJson(route('settings.opencode'), { signal: controller.signal })
+                .then(({ configured }) => setOpenCodeEnabled(configured === true))
+                .catch(() => {});
+            const codex = getJson(route('settings.codex'), { signal: controller.signal })
+                .then(({ enabled, accounts }) => setCodexAccounts(enabled ? accounts.filter(({ connected }) => connected) : []))
+                .catch(() => {});
+            Promise.all([openCode, codex]).then(() => {
+                if (!controller.signal.aborted) setLoadingAgents(false);
+            });
+        };
         load();
         window.addEventListener('focus', load);
         return () => {
@@ -1337,8 +1380,7 @@ export default function Terminal({
                         <div className="pane-head">
                             <div className="segmented" role="tablist">
                                 {[
-                                    ['claude', 'Claude'],
-                                    ...(openCodeEnabled ? [['opencode', 'OpenCode']] : []),
+                                    ['chat', 'Chat'],
                                     ['tasks', 'Tarefas'],
                                     ['editor', 'Editor'],
                                     ['logs', 'Logs'],
@@ -1398,53 +1440,78 @@ export default function Terminal({
                             </div>
                         )}
 
-                        {mode === 'editor' ? null : mode === 'opencode' ? (
-                            <OpenCodeView key={project.path} wsBase={agentRunnerWsUrl} hookToken={hookToken} directory={project.path} />
-                        ) : mode === 'env' ? (
+                        {mode === 'editor' ? null : mode === 'env' ? (
                             <EnvironmentPanel project={project} />
                         ) : mode === 'logs' ? (
                             <ContainerLogs project={project} />
                         ) : mode === 'tasks' ? (
-                            <TasksPanel project={project} integrations={integrations} workBoards={workBoards} onItemStarted={() => setMode('claude')} />
+                            <TasksPanel project={project} integrations={integrations} workBoards={workBoards} onItemStarted={() => { selectAgent('claude'); setMode('chat'); }} />
                         ) : (
                             <>
-                                {!agentSession && (
+                                {((githubAccount && githubAccounts.length > 1) || (agent === 'claude' && agentSession && notConnected)) && (
+                                    <div className="term-head">
+                                        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                            {githubAccount && githubAccounts.length > 1 && (
+                                                <AccountPicker
+                                                    project={project} accounts={githubAccounts} current={githubAccount}
+                                                    endpoint="projects.github-account" reloadKey="githubAccount"
+                                                    title="Conta do GitHub neste projeto (gh, PR)" primaryLabel="Padrão" icon={GitHubIcon}
+                                                    onSwitched={() => { setTerminalState('connecting'); setReconnect((n) => n + 1); }}
+                                                />
+                                            )}
+                                            {agent === 'claude' && agentSession && notConnected && (
+                                                <button type="button" className="btn btn-secondary btn-sm" onClick={startTerminal} disabled={startingTerminal}>
+                                                    {startingTerminal ? <Spinner /> : 'Reconectar'}
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                                {agent !== 'claude' ? (
+                                    <div className="term-body">
+                                        {availableAgents.includes(agent) && (agent !== 'codex' || codexAccountConnected) ? (
+                                            <ChatView
+                                                key={`${project.path}:${agent}:${agent === 'codex' ? codexAccount : ''}`}
+                                                agent={agent}
+                                                account={agent === 'codex' ? codexAccount : undefined}
+                                                project={project}
+                                                wsUrl={`${agentRunnerWsUrl}/ws/chat/v1/${agent}?${new URLSearchParams({
+                                                    token: hookToken, directory: project.path, ...(agent === 'codex' ? { account: codexAccount } : {}),
+                                                })}`}
+                                                dictateUrl={`${agentRunnerWsUrl}/ws/dictate/opencode?${new URLSearchParams({ token: hookToken, language: 'pt' })}`}
+                                                agentPicker={agentPicker}
+                                                codexAccounts={codexAccounts}
+                                                onCodexAccountChange={selectAccount}
+                                                initialText={initialText}
+                                                onDraftChange={onDraftChange}
+                                                onContext={useContext}
+                                            />
+                                        ) : loadingAgents ? <div className="empty">Carregando agente…</div> : <div className="empty">
+                                            <span>Conecte uma conta em Configurações ou selecione outro agente.</span>
+                                            {agentPicker}
+                                        </div>}
+                                    </div>
+                                ) : !agentSession ? (
                                     <div className="empty" style={{ flex: 1, justifyContent: 'center' }}>
-                                        <span>Nenhum terminal iniciado nessa pasta ainda.</span>
+                                        <span>Nenhuma sessão do Claude iniciada nesta pasta.</span>
+                                        {agentPicker}
                                         <button type="button" className="btn btn-primary" onClick={startTerminal} disabled={startingTerminal}>
                                             {startingTerminal ? <Spinner /> : 'Iniciar Claude'}
                                         </button>
                                     </div>
-                                )}
-
-                                {agentSession && (
-                                    <>
-                                        <div className="term-head">
-                                            <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 500 }}>claude</span>
-                                            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                {githubAccount && githubAccounts.length > 1 && (
-                                                    <AccountPicker
-                                                        project={project} accounts={githubAccounts} current={githubAccount}
-                                                        endpoint="projects.github-account" reloadKey="githubAccount"
-                                                        title="Conta do GitHub neste projeto (gh, PR)" primaryLabel="Padrão" icon={GitHubIcon}
-                                                        onSwitched={() => { setTerminalState('connecting'); setReconnect((n) => n + 1); }}
-                                                    />
-                                                )}
-                                                {notConnected && (
-                                                    <button type="button" className="btn btn-secondary btn-sm" onClick={startTerminal} disabled={startingTerminal}>
-                                                        {startingTerminal ? <Spinner /> : 'Reconectar'}
-                                                    </button>
-                                                )}
-                                            </div>
-                                        </div>
-
+                                ) : (
                                         <div className="term-body">
                                             {!notConnected && (
                                                 <AgentView
+                                                    versioned
                                                     key={`${agentSession.id}-${reconnect}`}
                                                     wsBase={agentRunnerWsUrl}
                                                     sessionId={agentSession.id}
                                                     project={project}
+                                                    onContext={useContext}
+                                                    agentPicker={agentPicker}
+                                                    initialText={initialText}
+                                                    onDraftChange={onDraftChange}
                                                     claudeAccounts={claudeAccounts}
                                                     claudeAccount={claudeAccount}
                                                     onAccountSwitched={() => { setTerminalState('connecting'); setReconnect((n) => n + 1); }}
@@ -1458,19 +1525,29 @@ export default function Terminal({
                                                 />
                                             )}
                                             {notConnected && (
-                                                <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', padding: '0 24px', textAlign: 'center' }} className="text-muted">
-                                                    {startingTerminal ? 'Retomando a sessão do Claude…' : (
+                                                <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '12px', fontSize: '13px', padding: '0 24px', textAlign: 'center' }} className="text-muted">
+                                                    <span>{startingTerminal ? 'Retomando a sessão do Claude…' : (
                                                         <>
                                                             {terminalState === 'exited' && 'A sessão do Claude terminou. '}
                                                             {terminalState === 'disconnected' && 'A conexão com o runner caiu. '}
                                                             {terminalState === 'not_running' && 'Não consegui retomar a sessão do Claude. '}
                                                             Clica em "Reconectar" pra continuar de onde parou.
                                                         </>
-                                                    )}
+                                                    )}</span>
+                                                    {agentPicker}
                                                 </div>
                                             )}
                                         </div>
-                                    </>
+                                )}
+                                {context && useContext && (
+                                    <TransferContext excerpts={context} source={agent} agents={availableAgents.filter((entry) => entry !== agent)}
+                                        onClose={() => setContext(null)}
+                                        onTransfer={(destination, text) => {
+                                            if (!text) return;
+                                            selectAgent(destination);
+                                            const key = draftKey(destination);
+                                            drafts.current.set(key, [drafts.current.get(key), text].filter(Boolean).join('\n\n'));
+                                        }} />
                                 )}
                             </>
                         )}

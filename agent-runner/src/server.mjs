@@ -48,7 +48,10 @@ import {
 } from "./chatRegistry.mjs";
 import { sessionUi, setSessionUi, defaultUi, setDefaultUi } from "./sessionUi.mjs";
 import { interruptSession, interrupts } from "./interrupt.mjs";
-import { attachOpenCodeChat, delegateToOpenCode, openCodeDelegationResult, openCodeKeyStatus, updateOpenCodeKey } from "./openCodeChat.mjs";
+import { attachOpenCodeChat, delegateToOpenCode, openCodeDelegationResult, openCodeKeyStatus, openCodeModelOptions, updateOpenCodeKey } from "./openCodeChat.mjs";
+
+import { attachCodexChat, changeCodexAccount, codexAccounts, codexAssistantAccountLocked, codexModelOptions, connectCodex } from "./codexChat.mjs";
+import { adaptSocket, claudeFrames, openCodeAdapter, validateAttachments } from "./projectChatProtocol.mjs";
 
 const PORT = process.env.COCKPIT_AGENT_RUNNER_PORT ?? 8090;
 const token = loadToken();
@@ -156,6 +159,23 @@ app.use((req, res, next) => {
 
     next();
 });
+
+const codexSettings = (operation) => async (req, res) => {
+    try { res.json(await operation(req)); }
+    catch (error) { res.status(409).json({ message: error.message }); }
+};
+app.get("/settings/codex", codexSettings(() => codexAccounts()));
+app.post("/settings/codex", codexSettings((req) => connectCodex(req.body)));
+app.put("/settings/codex/:id", codexSettings((req) => {
+    if (!["login", "cancel", "logout"].includes(req.body.action)) throw new Error("Ação inválida.");
+    return changeCodexAccount(req.params.id, req.body.action, req.body.key);
+}));
+
+app.get("/assistant/chat/codex/locked", codexSettings(async (req) => ({
+    locked: await codexAssistantAccountLocked(req.query.directory, req.query.account),
+})));
+app.get("/assistant/chat/models/opencode", codexSettings(async () => ({ models: await openCodeModelOptions() })));
+app.get("/assistant/chat/models/codex/:account", codexSettings(async (req) => ({ models: await codexModelOptions(req.params.account) })));
 
 app.get("/settings/opencode", async (_req, res) => {
     try {
@@ -505,8 +525,18 @@ server.on("upgrade", (req, socket, head) => {
         return;
     }
 
-    if (url.pathname === "/ws/chat/opencode" && url.searchParams.has("directory")) {
-        wss.handleUpgrade(req, socket, head, (ws) => attachOpenCodeChat(ws, url.searchParams.get("directory")));
+    if (url.pathname === "/ws/chat/v1/codex") {
+        wss.handleUpgrade(req, socket, head, (ws) => attachCodexChat(
+            ws, url.searchParams.get("directory"), url.searchParams.get("account"),
+        ));
+        return;
+    }
+
+    if (["/ws/chat/opencode", "/ws/chat/v1/opencode"].includes(url.pathname) && url.searchParams.has("directory")) {
+        wss.handleUpgrade(req, socket, head, (ws) => attachOpenCodeChat(
+            url.pathname.includes("/v1/") ? adaptSocket(ws, "opencode", openCodeAdapter()) : ws,
+            url.searchParams.get("directory"),
+        ));
         return;
     }
 
@@ -537,10 +567,11 @@ server.on("upgrade", (req, socket, head) => {
     }
 
     // Sessão em modo chat (chatRegistry.mjs): JSON em vez de bytes de terminal.
-    const chatMatch = url.pathname.match(/^\/ws\/chat\/(\d+)$/);
+    const chatMatch = url.pathname.match(/^\/ws\/chat\/(v1\/claude\/)?(\d+)$/);
     if (chatMatch) {
-        wss.handleUpgrade(req, socket, head, (ws) => {
-            const id = chatMatch[1];
+        wss.handleUpgrade(req, socket, head, (connection) => {
+            const [, versioned, id] = chatMatch;
+            const ws = versioned ? adaptSocket(connection, "claude", (frame) => claudeFrames(frame, id, getChat(id))) : connection;
 
             if (!attachChatClient(id, ws)) {
                 ws.send(JSON.stringify({ type: "not_running" }));
@@ -567,7 +598,14 @@ server.on("upgrade", (req, socket, head) => {
                 }
 
                 try {
-                    if (msg.type === "prompt" && typeof msg.text === "string") sendPrompt(id, msg.text, Array.isArray(msg.attachments) ? msg.attachments : []);
+                    if (msg.type === "prompt" && typeof msg.text === "string") {
+                        if (versioned) {
+                            validateAttachments(msg.attachments ?? [], ["text", "image", "pdf"]);
+                        }
+                        const sent = sendPrompt(id, msg.text, Array.isArray(msg.attachments) ? msg.attachments : []);
+                        if (versioned && !sent) throw new Error("Sessão do Claude indisponível.");
+                        if (versioned) ws.send(JSON.stringify({ type: "accepted" }));
+                    }
                     if (msg.type === "interrupt") await interruptSession(id, interruptDeps);
                     if (msg.type === "permission_answer") answerPermission(id, msg);
                 } catch (err) {

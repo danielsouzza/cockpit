@@ -1,3 +1,6 @@
+import { deliveryShortcut } from './promptDelivery';
+import { skillPrompt } from './skillPrompt';
+import SkillPicker from './SkillPicker';
 import { claudeDictationSupported, useClaudeDictation } from '@/assistant/useClaudeDictation';
 import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -11,14 +14,16 @@ export const MODES = [
 ];
 
 export const EFFORTS = [
+    { value: 'minimal', label: 'Mínimo' },
     { value: 'low', label: 'Baixo' },
     { value: 'medium', label: 'Médio' },
     { value: 'high', label: 'Alto' },
     { value: 'xhigh', label: 'Extra' },
+    { value: 'max', label: 'Máximo' },
 ];
 
 export function effortLabel(value) {
-    return EFFORTS.find((e) => e.value === value)?.label ?? 'Padrão';
+    return EFFORTS.find((e) => e.value === value)?.label ?? value ?? 'Padrão';
 }
 
 /** O init traz o id completo (claude-opus-5-5); a lista, apelidos (opus). */
@@ -47,10 +52,15 @@ function modelChipName(state) {
 }
 
 export default function Composer({
-    state, send, rpc, sections = [], busy, disabled, submitDisabled, dictateUrl, inputRef: externalRef, onEscape,
-    placeholder = 'Peça ao Claude…', modes = MODES, claudeControls = true, onDictationError,
+    state, send, rpc, promptQueue, livePrompt, sections = [], busy, disabled, submitDisabled, dictateUrl, inputRef: externalRef, onEscape,
+    placeholder = 'Peça ao Claude…', modes = MODES, claudeControls = true, onDictationError, initialText = '', onAttachmentError, onDraftChange, agentPicker,
 }) {
-    const [text, setText] = useState('');
+    const [text, setText] = useState(initialText);
+    useEffect(() => {
+        onDraftChange?.(text);
+    }, [text, onDraftChange]);
+    const [skills, setSkills] = useState([]);
+    const [loadingSkill, setLoadingSkill] = useState(false);
     const [attachments, setAttachments] = useState([]);
     const [menu, setMenu] = useState(null); // { kind: 'slash' | 'mention', query }
     const [active, setActive] = useState(0);
@@ -121,17 +131,39 @@ export default function Composer({
         });
     };
 
-    const submit = async () => {
+    const sending = useRef(false);
+    const hasContent = Boolean(text.trim() || attachments.length);
+    const submit = async (delivery = 'live') => {
         const value = text.trim();
         if ((!value && !attachments.length) || disabled || submitDisabled) return;
-        const result = send({ type: 'prompt', text: value, attachments: attachments.map(({ kind, mime, data, name }) => ({ kind, mime, data, name })) });
-        if (result === false || (result?.then && !await result)) return;
+        if (loadingSkill || sending.current) return;
+        const promptText = skillPrompt(value, skills);
+        sending.current = true;
+        try {
+            const result = await send({
+                type: 'prompt', text: promptText, queued: delivery === 'queue',
+                preview: (value || attachments[0]?.name || 'Anexo').slice(0, 100),
+                attachments: attachments.map(({ kind, mime, data, name }) => ({ kind, mime, data, name })),
+            });
+            if (result === false) return;
+        } finally {
+            sending.current = false;
+        }
+        if (skills.length && !value.startsWith('/')) {
+            setSkills((current) => current.filter((item) => !skills.includes(item)));
+        }
         setText((current) => current === text ? '' : current);
         setAttachments((current) => current.filter((attachment) => !attachments.includes(attachment)));
         closeMenu();
     };
 
     const onKeyDown = (e) => {
+        const delivery = busy && hasContent && !e.nativeEvent.isComposing && deliveryShortcut(e);
+        if (delivery && (livePrompt || delivery === 'queue')) {
+            e.preventDefault();
+            if (!e.repeat) submit(delivery);
+            return;
+        }
         if (menu && flat.length) {
             if (e.key === 'ArrowDown') { e.preventDefault(); return setActive((i) => (i + 1) % flat.length); }
             if (e.key === 'ArrowUp') { e.preventDefault(); return setActive((i) => (i - 1 + flat.length) % flat.length); }
@@ -145,7 +177,7 @@ export default function Composer({
             if (busy) { e.preventDefault(); return send({ type: 'interrupt' }); }
             onEscape?.();
         }
-        if (e.key === 'Tab' && e.shiftKey) {
+        if (modes.length && e.key === 'Tab' && e.shiftKey) {
             e.preventDefault();
             const i = modes.findIndex((m) => m.value === state?.permissionMode);
             rpc('set_mode', { mode: modes[(i + 1) % modes.length].value }).catch(() => {});
@@ -160,6 +192,11 @@ export default function Composer({
     const addFiles = (list) => {
         for (const file of list) {
             const kind = file.type.startsWith('image/') ? 'image' : file.type === 'application/pdf' ? 'pdf' : 'text';
+            const allowed = currentModel(state)?.attachments ?? state?.capabilities?.attachments;
+            if (allowed && !allowed.includes(kind)) {
+                onAttachmentError?.('Anexo incompatível com o agente ou modelo.');
+                continue;
+            }
             if (kind === 'text' && file.size > 1024 * 1024) continue;
             const reader = new FileReader();
             reader.onload = () => {
@@ -211,7 +248,7 @@ export default function Composer({
     // Ações do menu que precisam do composer.
     useEffect(() => {
         const el = inputRef.current;
-        if (!el || !claudeControls) return undefined;
+        if (!el) return undefined;
         const attach = () => fileRef.current?.click();
         const mention = () => {
             setText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}@`);
@@ -219,7 +256,7 @@ export default function Composer({
             requestAnimationFrame(() => el.focus());
         };
         el.addEventListener('cc:attach', attach);
-        el.addEventListener('cc:mention', mention);
+        if (claudeControls) el.addEventListener('cc:mention', mention);
         return () => {
             el.removeEventListener('cc:attach', attach);
             el.removeEventListener('cc:mention', mention);
@@ -267,6 +304,27 @@ export default function Composer({
                 </div>
             )}
 
+            {promptQueue?.count > 0 && (
+                <div className="cc-prompt-queue">
+                    <span role="status">{promptQueue.failed ? 'Falha no envio' : 'Na fila'} ({promptQueue.count}) · {promptQueue.preview}</span>
+                    {promptQueue.failed && <button type="button" onClick={promptQueue.retry}>Tentar novamente</button>}
+                    {!promptQueue.dispatching && <button type="button" onClick={promptQueue.remove}>Remover primeiro</button>}
+                </div>
+            )}
+            {busy && hasContent && (
+                <div className="cc-delivery" role="group" aria-label="Envio durante a execução">
+                    {livePrompt && (
+                        <button type="button" disabled={disabled || submitDisabled || loadingSkill}
+                            aria-keyshortcuts="Control+x" onClick={() => submit()}>
+                            Enviar agora <kbd>Ctrl+X</kbd>
+                        </button>
+                    )}
+                    <button type="button" disabled={disabled || submitDisabled || loadingSkill}
+                        aria-keyshortcuts="Control+s" onClick={() => submit('queue')}>
+                        Na fila <kbd>Ctrl+S</kbd>
+                    </button>
+                </div>
+            )}
             <div className="cc-composer" data-disabled={disabled ? '' : undefined} data-listening={dictation.listening ? '' : undefined}>
                 {attachments.length > 0 && (
                     <div className="cc-attachments">
@@ -283,6 +341,7 @@ export default function Composer({
                 )}
                 <textarea
                     ref={inputRef}
+                    autoFocus={Boolean(initialText)}
                     className="cc-input"
                     rows={1}
                     value={text}
@@ -299,6 +358,7 @@ export default function Composer({
                 <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
 
                 <div className="cc-footer">
+                    <SkillPicker selected={skills} setSelected={setSkills} pending={loadingSkill} setPending={setLoadingSkill} disabled={disabled} />
                     <Popover.Root>
                         <Popover.Trigger asChild>
                             <button type="button" className="cc-icon-btn" title="Adicionar"><IconPlus /></button>
@@ -316,6 +376,7 @@ export default function Composer({
                     </Popover.Root>
                     {sections.length > 0 && <button type="button" className="cc-icon-btn" title="Comandos" onClick={startSlash}><IconSlash /></button>}
 
+                    {agentPicker}
                     <ModelPopover state={state} rpc={rpc} claudeControls={claudeControls} />
 
                     <span className="cc-grow" />
@@ -332,12 +393,12 @@ export default function Composer({
                         </button>
                     )}
 
-                    <ModePopover state={state} rpc={rpc} mode={mode} modes={modes} claudeControls={claudeControls} />
+                    {modes.length > 0 && <ModePopover state={state} rpc={rpc} mode={mode} modes={modes} claudeControls={claudeControls} />}
 
-                    {busy && !text.trim() ? (
+                    {busy && !hasContent ? (
                         <button type="button" className="cc-send" data-stop="" title="Parar (Esc)" onClick={() => send({ type: 'interrupt' })}><IconStop /></button>
                     ) : (
-                        <button type="button" className="cc-send" title="Enviar (Enter)" disabled={disabled || submitDisabled || (!text.trim() && !attachments.length)} onClick={submit}><IconSend /></button>
+                        <button type="button" className="cc-send" title="Enviar (Enter)" disabled={disabled || loadingSkill || submitDisabled || (!text.trim() && !attachments.length)} onClick={() => submit()}><IconSend /></button>
                     )}
                 </div>
             </div>
@@ -392,7 +453,7 @@ export function Switch({ on, onChange, disabled }) {
 
 /** Trilho com entalhes, arrastável. Primeira posição = Padrão (sem nível fixo). */
 export function EffortSlider({ value, levels, onChange }) {
-    const steps = [{ value: null, label: 'Padrão' }, ...EFFORTS.filter((e) => !levels || levels.includes(e.value))];
+    const steps = [{ value: null, label: 'Padrão' }, ...(levels?.map((level) => ({ value: level, label: effortLabel(level) })) ?? EFFORTS.filter(({ value }) => !['minimal', 'max'].includes(value)))];
     const index = Math.max(0, steps.findIndex((e) => e.value === (value ?? null)));
     const dragging = useRef(undefined);
     const ratio = (i) => (steps.length > 1 ? i / (steps.length - 1) : 0);
@@ -458,12 +519,13 @@ export function EffortSlider({ value, levels, onChange }) {
 function ModelPopover({ state, rpc, claudeControls }) {
     const model = currentModel(state);
     const levels = model?.supportedEffortLevels;
+    const showEffort = claudeControls || (state?.capabilities?.effort && levels?.length > 0);
     return (
         <Popover.Root>
             <Popover.Trigger asChild>
-                <button type="button" className="cc-chip" title={claudeControls ? 'Modelo e esforço' : 'Modelo'}>
+                <button type="button" className="cc-chip" title={showEffort ? 'Modelo e esforço' : 'Modelo'}>
                     <span>{modelChipName(state)}</span>
-                    {claudeControls && model?.supportsEffort !== false && <span className="cc-dim">{effortLabel(state?.effort)}</span>}
+                    {showEffort && model?.supportsEffort !== false && <span className="cc-dim">{effortLabel(state?.effort)}</span>}
                 </button>
             </Popover.Trigger>
             <Popover.Portal>
@@ -483,7 +545,7 @@ function ModelPopover({ state, rpc, claudeControls }) {
                         </Popover.Close>
                     ))}
                     </div>
-                    {claudeControls && <>
+                    {showEffort && <>
                         <div className="cc-pop-sep" />
                         <div className="cc-pop-row">
                             <span>Esforço <span className="cc-dim">({effortLabel(state?.effort)})</span></span>

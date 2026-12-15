@@ -1,16 +1,18 @@
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFile, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { createOpenCodeClient } from "./opencodeClient.mjs";
 
+import { assistantDirectory, projectDirectory, projectRoot } from "./projectDirectory.mjs";
+import { validateAttachments } from "./projectChatProtocol.mjs";
+
 let server;
 const sessionLoads = new Map();
 const promptSubmissions = new Set();
 const storage = path.join(homedir(), ".cockpit", "opencode");
-const projectRoot = () => realpath(process.env.COCKPIT_PROJECTS_DIR ?? path.join(homedir(), "projects"));
 
 export function openCodeAttachmentParts(attachments, model) {
     const parts = [];
@@ -125,16 +127,13 @@ async function getProjectSession(client, directory) {
     return sessionLoads.get(directory);
 }
 
-async function projectChat(projectPath) {
+async function projectChat(projectPath, allowAssistant = false) {
     const root = await projectRoot();
-    const directory = await realpath(projectPath);
-    const relative = path.relative(root, directory);
-    if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-        throw new Error("Pasta fora da raiz de projetos do Cockpit.");
-    }
+    const assistant = allowAssistant && await assistantDirectory(projectPath);
+    const directory = assistant || await projectDirectory(projectPath);
     const client = createOpenCodeClient({ ...await (server ?? startServer(root)), directory });
     const { id } = await getProjectSession(client, directory);
-    return { client, id };
+    return { client, id, assistant: Boolean(assistant) };
 }
 
 async function requireOpenCodeKey() {
@@ -219,6 +218,29 @@ export async function openCodeDelegationResult(projectPath, messageID) {
     return reply ? { status: "done", reply } : { status: "failed", message: "O OpenCode encerrou sem uma resposta em texto." };
 }
 
+async function chatModels(client) {
+    const catalog = await client.providers();
+    return catalog.all.flatMap((provider) => Object.values(provider.models)
+        .filter((model) => catalog.connected.includes(provider.id) || (["opencode", "opencode-go"].includes(provider.id) && model.cost?.input === 0 && model.cost?.output === 0))
+        .map((model) => ({
+            providerID: provider.id,
+            modelID: model.id,
+            name: `${provider.name} · ${model.name}`,
+            supportsImage: model.capabilities?.input?.image === true,
+            supportsPdf: model.capabilities?.input?.pdf === true,
+            priceLabel: model.cost?.input === 0 && model.cost?.output === 0
+                ? "Gratuito"
+                : model.cost?.input > 0 || model.cost?.output > 0 ? "Pago" : undefined,
+        })));
+}
+
+export async function openCodeModelOptions() {
+    await requireOpenCodeKey();
+    const directory = await projectRoot();
+    const client = createOpenCodeClient({ ...await (server ?? startServer(directory)), directory });
+    return (await chatModels(client)).map(({ providerID, modelID, name }) => ({ value: `${providerID}/${modelID}`, label: name }));
+}
+
 export async function attachOpenCodeChat(ws, projectPath) {
     const controller = new AbortController();
     ws.once("close", () => controller.abort());
@@ -229,7 +251,7 @@ export async function attachOpenCodeChat(ws, projectPath) {
 
     try {
         await requireOpenCodeKey();
-        const { client, id } = await projectChat(projectPath);
+        const { client, id, assistant } = await projectChat(projectPath, true);
         let pendingPermissions = [];
         let pendingQuestions = [];
         let busy = false;
@@ -249,7 +271,7 @@ export async function attachOpenCodeChat(ws, projectPath) {
                 info,
                 parts: parts.map((part) => part.type === "file" ? { id: part.id, type: part.type, filename: part.filename } : part),
             }));
-            send({ type: "snapshot", messages: history, busy: busy || sending, retry, permissions: pendingPermissions, questions: pendingQuestions });
+            send({ type: "snapshot", session: id, assistant, messages: history, busy: busy || sending, retry, permissions: pendingPermissions, questions: pendingQuestions });
         }
 
         function scheduleRefresh() {
@@ -266,20 +288,8 @@ export async function attachOpenCodeChat(ws, projectPath) {
             }, 250);
         }
 
-        const [catalog, commands] = await Promise.all([client.providers(), client.commands()]);
+        const [models, commands] = await Promise.all([chatModels(client), assistant ? [] : client.commands()]);
         const commandsByName = new Map(commands.map((command) => [command.name, command]));
-        const models = catalog.all.flatMap((provider) => Object.values(provider.models)
-            .filter((model) => catalog.connected.includes(provider.id) || (["opencode", "opencode-go"].includes(provider.id) && model.cost?.input === 0 && model.cost?.output === 0))
-            .map((model) => ({
-                providerID: provider.id,
-                modelID: model.id,
-                name: `${provider.name} · ${model.name}`,
-                supportsImage: model.capabilities?.input?.image === true,
-                supportsPdf: model.capabilities?.input?.pdf === true,
-                priceLabel: model.cost?.input === 0 && model.cost?.output === 0
-                    ? "Gratuito"
-                    : model.cost?.input > 0 || model.cost?.output > 0 ? "Pago" : undefined,
-            })));
         if (controller.signal.aborted) return;
         send({ type: "models", models });
         send({ type: "commands", commands: commands.map(({ name, description, model }) => ({ name, description, model })) });
@@ -292,6 +302,11 @@ export async function attachOpenCodeChat(ws, projectPath) {
                     if (busy || promptSubmissions.has(id)) throw new Error("O OpenCode já está processando uma mensagem.");
                     const model = models.find((item) => item.providerID === message.model?.providerID && item.modelID === message.model?.modelID);
                     if (!model) throw new Error("Escolha um modelo disponível no OpenCode.");
+                    if (ws.projectChatVersion) {
+                        validateAttachments(message.attachments ?? [], [
+                            "text", ...(model.supportsImage ? ["image"] : []), ...(model.supportsPdf ? ["pdf"] : []),
+                        ]);
+                    }
                     const files = openCodeAttachmentParts(attachments, model);
                     promptSubmissions.add(id);
                     sending = true;
@@ -302,7 +317,12 @@ export async function attachOpenCodeChat(ws, projectPath) {
                         const agent = message.agent === "plan" ? "plan" : "build";
                         const effectiveAgent = command?.agent ?? agent;
                         const mode = agent === "plan" || effectiveAgent === "plan" ? "plan" : message.agent === "auto" ? "auto" : "build";
-                        await setTurnPermissions(client, id, mode, effectiveAgent);
+                        if (assistant) {
+                            await client.updateSessionPermissions(id, [
+                                { permission: "*", pattern: "*", action: "deny" },
+                                { permission: "projects_*", pattern: "*", action: "allow" },
+                            ]);
+                        } else await setTurnPermissions(client, id, mode, effectiveAgent);
                         if (command) {
                             scheduleRefresh();
                             await client.runCommand(id, {

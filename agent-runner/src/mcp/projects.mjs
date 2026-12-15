@@ -75,6 +75,85 @@ const server = new McpServer(
 );
 
 server.registerTool(
+    "configurar_agente",
+    {
+        description: "Consulta os agentes e modelos do chat do assistente. Altere somente quando o usuário pedir explicitamente. Uma troca abre o outro histórico no chat do assistente; a solicitação atual termina com o agente de origem.",
+        inputSchema: {
+            agente: z.enum(["claude", "opencode", "codex"]).optional(),
+            modelo: z.string().max(255).nullable().optional().describe("ID exato da lista; null restaura o padrão da conta"),
+            conta: z.string().uuid().optional().describe("Conta Codex conectada"),
+        },
+    },
+    async ({ agente, modelo, conta }) => {
+        try {
+            if (agente === undefined && modelo === undefined && conta === undefined) {
+                const { ws_url, ...configuration } = await api("chat?models=1", {}, 45_000);
+                return text(configuration);
+            }
+            const { ws_url, ...configuration } = await api("chat", {
+                method: "PUT", body: JSON.stringify({ agent: agente, model: modelo, account: conta }),
+            }, 60_000);
+            return text(configuration);
+        } catch (error) { return failure(error); }
+    },
+);
+
+server.registerTool(
+    "listar_repositorios_github",
+    {
+        description: "Lista os repositórios acessíveis pelas contas GitHub conectadas ao Cockpit. Use para listar ou localizar um repositório antes de cloná-lo.",
+        inputSchema: { busca: z.string().max(120).optional(), conta: z.number().int().positive().optional() },
+    },
+    async ({ busca, conta }) => {
+        try {
+            const query = new URLSearchParams();
+            if (busca) query.set("q", busca);
+            if (conta) query.set("account", conta);
+            return text((await api(`github/repositories?${query}`)).repositories);
+        } catch (error) { return failure(error); }
+    },
+);
+
+server.registerTool(
+    "criar_projeto",
+    {
+        description: "Cria um projeto no Cockpit a pedido do usuário, clonando owner/repo do GitHub, usando um template ou com uma descrição para o Claude. Para clone, confirme o repositório com listar_repositorios_github se o nome for ambíguo. A criação roda em segundo plano e devolve um ID para consultar com acompanhar_criacao.",
+        inputSchema: {
+            origem: z.enum(["github", "template", "ai"]),
+            nome: z.string().min(1).max(60),
+            pasta: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,49}$/),
+            repositorio: z.string().regex(/^[\w.-]+\/[\w.-]+$/).optional().describe("owner/repo, para origem github"),
+            conta: z.number().int().positive().optional(),
+            branch: z.string().max(255).optional(),
+            template: z.string().optional(),
+            descricao: z.string().max(4000).optional(),
+        },
+    },
+    async ({ origem, nome, pasta, repositorio, conta, branch, template, descricao }) => {
+        try {
+            return text(await api("provisions", { method: "POST", body: JSON.stringify({
+                source: origem, name: nome, folder: pasta, repository: repositorio, github_account: conta,
+                branch, template, prompt: descricao, database: "none", migrate: false,
+            }) }));
+        } catch (error) { return failure(error); }
+    },
+);
+
+server.registerTool(
+    "acompanhar_criacao",
+    {
+        description: "Consulta a etapa, o resultado ou o erro de uma criação de projeto.",
+        inputSchema: { id: z.number().int().positive() },
+    },
+    async ({ id }) => {
+        try {
+            const { log, ...status } = await api(`provisions/${id}`);
+            return text(status);
+        } catch (error) { return failure(error); }
+    },
+);
+
+server.registerTool(
     "list_projects",
     {
         title: "Listar projetos",
@@ -447,28 +526,30 @@ const listServers = (servers) => (servers.length ? servers.map((s) => `- ${s.nam
 
 mcpTool("listar_mcp", "Listar seus servidores MCP", "Os servidores MCP que você tem além do projects (ex.: ClickUp).", {}, async () => listServers((await api("mcp-servers")).servers));
 
-mcpTool(
-    "adicionar_mcp",
-    "Adicionar um servidor MCP a você",
-    "Quando o usuário pedir pra você se conectar a um MCP (ou mandar a configuração dele), adicione aqui — não peça a um projeto. O usuário aprova antes. Remoto: url (type http ou sse; headers se a configuração trouxer). Local: command + args (+ env). Mesmo nome troca a configuração. Entra quando você terminar a resposta (o Cockpit te reinicia na mesma conversa); avise o usuário disso. Se o servidor pedir login, o usuário clica em Autenticar em Servidores MCP (menu /).",
-    {
-        name: z.string().regex(/^[A-Za-z0-9_-]+$/).describe("nome curto, ex.: clickup"),
-        type: z.enum(["http", "sse", "stdio"]).optional(),
-        url: z.string().url().optional(),
-        headers: z.record(z.string()).optional(),
-        command: z.string().optional(),
-        args: z.array(z.string()).optional(),
-        env: z.record(z.string()).optional(),
-    },
-    async ({ name, ...config }) => {
-        const r = await api("mcp-servers", { method: "POST", body: JSON.stringify({ name, config }) });
-        return `${r.message}\n${listServers(r.servers)}`;
-    },
-);
+if (process.env.COCKPIT_ASSISTANT_MCP_FIXED !== "1") {
+    mcpTool(
+        "adicionar_mcp",
+        "Adicionar um servidor MCP a você",
+        "Quando o usuário pedir pra você se conectar a um MCP (ou mandar a configuração dele), adicione aqui — não peça a um projeto. O usuário aprova antes. Remoto: url (type http ou sse; headers se a configuração trouxer). Local: command + args (+ env). Mesmo nome troca a configuração. Entra quando você terminar a resposta (o Cockpit te reinicia na mesma conversa); avise o usuário disso. Se o servidor pedir login, o usuário clica em Autenticar em Servidores MCP (menu /).",
+        {
+            name: z.string().regex(/^[A-Za-z0-9_-]+$/).describe("nome curto, ex.: clickup"),
+            type: z.enum(["http", "sse", "stdio"]).optional(),
+            url: z.string().url().optional(),
+            headers: z.record(z.string()).optional(),
+            command: z.string().optional(),
+            args: z.array(z.string()).optional(),
+            env: z.record(z.string()).optional(),
+        },
+        async ({ name, ...config }) => {
+            const r = await api("mcp-servers", { method: "POST", body: JSON.stringify({ name, config }) });
+            return `${r.message}\n${listServers(r.servers)}`;
+        },
+    );
 
-mcpTool("remover_mcp", "Remover um servidor MCP seu", "Remove um servidor que você adicionou. O usuário aprova antes. Sai quando você terminar a resposta.", { name: z.string() }, async ({ name }) => {
-    const r = await api(`mcp-servers/${encodeURIComponent(name)}`, { method: "DELETE" });
-    return `${r.message}\n${listServers(r.servers)}`;
-});
+    mcpTool("remover_mcp", "Remover um servidor MCP seu", "Remove um servidor que você adicionou. O usuário aprova antes. Sai quando você terminar a resposta.", { name: z.string() }, async ({ name }) => {
+        const r = await api(`mcp-servers/${encodeURIComponent(name)}`, { method: "DELETE" });
+        return `${r.message}\n${listServers(r.servers)}`;
+    });
+}
 
 await server.connect(new StdioServerTransport());

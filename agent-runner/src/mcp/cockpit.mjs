@@ -62,6 +62,21 @@ const server = new McpServer(
 );
 
 server.registerTool(
+    "listar_skills",
+    { description: "Lista nomes e descrições das skills do Cockpit. Use quando o usuário pedir uma skill ou quiser consultar o catálogo." },
+    () => call("GET", "/api/skills"),
+);
+
+server.registerTool(
+    "ler_skill",
+    {
+        description: "Lê as instruções da skill escolhida para a tarefa. Use o ID retornado por listar_skills.",
+        inputSchema: { id: z.number().int().positive() },
+    },
+    ({ id }) => call("GET", `/api/skills/${id}`),
+);
+
+server.registerTool(
     "enviar_para_opencode",
     {
         description: "Envia uma tarefa ao chat OpenCode deste projeto somente quando o usuário pedir expressamente. Inclua o plano, o contexto e os critérios de entrega na instrução. Requer uma chave do OpenCode configurada no Cockpit.",

@@ -1,3 +1,6 @@
+import TransferContext from '@/Components/chat/TransferContext';
+import AgentPicker from '@/Components/chat/AgentPicker';
+import { useAssistantChat } from './useAssistantChat';
 import ChatView from '@/Components/chat/ChatView';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { usePage } from '@inertiajs/react';
@@ -188,6 +191,18 @@ export default function AssistantDock() {
     const [enabled, setEnabled] = useState(() => readFlag(ENABLED_KEY));
     const [open, setOpen] = useState(false);
     const [session, setSession] = useState(null);
+    const { configuration: chat, update: updateChat } = useAssistantChat(enabled && open);
+    const chatDrafts = useRef(new Map());
+    const [contextExcerpts, setContextExcerpts] = useState(null);
+    const chatKey = `${chat.agent}:${chat.agent === 'codex' ? chat.account : ''}`;
+    const selectChatAgent = (agent) => {
+        setContextExcerpts(null);
+        updateChat({ agent }).catch((failure) => setError(failure.message));
+    };
+    const contextTargets = chat.agents.filter((agent) => agent !== chat.agent);
+    const chatAgentPicker = chat.agents.length > 1 || !chat.agents.includes(chat.agent)
+        ? <AgentPicker current={chat.agent} agents={chat.agents} onChange={selectChatAgent} /> : null;
+    const chatUrl = chat.agent === 'claude' ? session?.ws_url : chat.ws_url;
     const [error, setError] = useState(null);
     const [muted, setMuted] = useState(() => readFlag(MUTED_KEY));
     const mutedRef = useRef(muted);
@@ -677,7 +692,45 @@ export default function AssistantDock() {
                         </p>
                     )}
                     <div className="assistant-stage">
-                        {session?.ws_url && <ChatView key={session.ws_url} wsUrl={session.ws_url} dictateUrl={session.dictate_url} onNotRunning={sessionLost} onExit={sessionLost} />}
+                        {chatUrl ? (
+                            <ChatView
+                                key={chatUrl}
+                                wsUrl={chatUrl}
+                                agent={chat.agent}
+                                account={chat.account}
+                                dictateUrl={session?.dictate_url}
+                                agentPicker={chatAgentPicker}
+                                onContext={contextTargets.length ? setContextExcerpts : undefined}
+                                codexAccounts={chat.accounts}
+                                onCodexAccountChange={(account) => updateChat({ agent: 'codex', account }).catch((failure) => setError(failure.message))}
+                                initialText={chatDrafts.current.get(chatKey)}
+                                onDraftChange={(text) => {
+                                    chatDrafts.current.set(chatKey, text);
+                                }}
+                                modelPreference={chat.model}
+                                onModelChange={(model) => updateChat({ agent: chat.agent, model }).catch((failure) => {
+                                    setError(failure.message);
+                                    throw failure;
+                                })}
+                                onNotRunning={chat.agent === 'claude' ? sessionLost : undefined}
+                                onExit={chat.agent === 'claude' ? sessionLost : undefined}
+                            />
+                        ) : chat.agent !== 'claude' && (
+                            <div className="cc-empty">
+                                Conecte uma conta em Configurações ou selecione outro agente.
+                                {chatAgentPicker}
+                            </div>
+                        )}
+                        {contextExcerpts && contextTargets.length > 0 && (
+                            <TransferContext excerpts={contextExcerpts} source={chat.agent} agents={contextTargets}
+                                onClose={() => setContextExcerpts(null)}
+                                onTransfer={(destination, text) => {
+                                    if (!text) return;
+                                    const key = `${destination}:${destination === 'codex' ? chat.account : ''}`;
+                                    chatDrafts.current.set(key, [chatDrafts.current.get(key), text].filter(Boolean).join('\n\n'));
+                                    selectChatAgent(destination);
+                                }} />
+                        )}
                     </div>
                 </section>
             )}

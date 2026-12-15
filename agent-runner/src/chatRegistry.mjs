@@ -120,6 +120,8 @@ export function spawnChat(args) {
         clients: clients ?? new Set(),
         history: canResume ? readTranscript(projectPath, resumeSessionId, resumeSessionAt) : [],
         pending: new Map(),
+        stream: {},
+        streamId: null,
         typed: "",
         files: null,
         state: {
@@ -217,7 +219,12 @@ async function pump(entry, { onExit, onLimit, onUsage }) {
                 if (usage && reportUsageChanged(key, usage)) onUsage(key, usage);
             }
 
-            if (msg.type !== "stream_event") remember(entry, msg);
+            if (msg.type === "stream_event") trackPartialMessage(entry, msg.event);
+            else remember(entry, msg);
+            if (msg.type === "result") {
+                entry.stream = {};
+                entry.streamId = null;
+            }
             broadcast(entry, { type: "sdk", msg });
 
             planApprovedToAuto(entry, msg, patchState).catch((err) => console.warn(`[chat ${key}] plano aprovado, mas o modo auto não entrou:`, err.message));
@@ -495,6 +502,23 @@ export function attachChatClient(agentSessionId, ws) {
     return true;
 }
 
+function trackPartialMessage(entry, event) {
+    if (event.type === "message_start") entry.streamId = event.message?.id ?? null;
+    if (!entry.streamId) return;
+    const { index } = event;
+    if (event.type === "content_block_start") {
+        const blocks = entry.stream[entry.streamId] ??= {};
+        blocks[index] = { type: event.content_block?.type, text: "" };
+    }
+    if (event.type === "content_block_delta") {
+        const text = event.delta?.text ?? event.delta?.thinking;
+        if (!text) return;
+        const blocks = entry.stream[entry.streamId] ??= {};
+        const block = blocks[index] ??= { type: event.delta?.type === "thinking_delta" ? "thinking" : "text", text: "" };
+        block.text += text;
+    }
+}
+
 function sendHello(entry, ws) {
     if (ws.readyState !== ws.OPEN) return;
     ws.send(
@@ -503,6 +527,7 @@ function sendHello(entry, ws) {
             state: entry.state,
             history: entry.history,
             pending: [...entry.pending.values()].map((p) => p.request),
+            ...(ws.projectChatVersion ? { draft: entry.stream, streamId: entry.streamId } : {}),
         }),
     );
 }

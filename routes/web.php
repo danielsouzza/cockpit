@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\Controllers\AssistantChatController;
 use App\Http\Controllers\AgentInstructionsController;
 use App\Http\Controllers\ApprovalController;
 use App\Http\Controllers\AssistantTelegramController;
 use App\Http\Controllers\AssistantWhatsAppController;
 use App\Http\Controllers\ClaudeAccountController;
 use App\Http\Controllers\ClaudeLoginController;
+use App\Http\Controllers\CodexSettingsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\IntegrationController;
 use App\Http\Controllers\KeepAwakeController;
@@ -22,6 +24,7 @@ use App\Http\Controllers\PullRequestController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\SkillController;
 use App\Http\Controllers\VoiceAssistantController;
 use App\Http\Controllers\WorkItemController;
 use App\Http\Controllers\WorkspaceController;
@@ -30,6 +33,13 @@ use Illuminate\Support\Facades\Route;
 // Sem login: o Cockpit roda só na máquina do usuário e as portas
 // escutam apenas em 127.0.0.1 (ver docker-compose.yaml).
 Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+
+Route::get('/skills', [SkillController::class, 'index'])->name('skills.index');
+Route::get('/skills/catalog', [SkillController::class, 'catalog'])->name('skills.catalog');
+Route::get('/skills/{skill}', [SkillController::class, 'show'])->name('skills.show');
+Route::post('/skills', [SkillController::class, 'store'])->name('skills.store');
+Route::put('/skills/{skill}', [SkillController::class, 'update'])->name('skills.update');
+Route::delete('/skills/{skill}', [SkillController::class, 'destroy'])->name('skills.destroy');
 
 Route::post('/claude/login', [ClaudeLoginController::class, 'store'])->name('claude.login');
 Route::get('/claude/login', [ClaudeLoginController::class, 'status'])->name('claude.login.status');
@@ -87,6 +97,8 @@ Route::get('/services/{service}/logs', [ServiceController::class, 'logs'])->name
 Route::post('/services/{service}/databases', [ServiceController::class, 'storeDatabase'])->name('services.databases.store');
 Route::delete('/service-databases/{database}', [ServiceController::class, 'destroyDatabase'])->name('services.databases.destroy');
 
+Route::get('/assistant/chat', [AssistantChatController::class, 'show'])->name('assistant.chat');
+Route::put('/assistant/chat', [AssistantChatController::class, 'update'])->name('assistant.chat.update');
 Route::post('/assistant/start', [VoiceAssistantController::class, 'start'])->name('assistant.start');
 Route::post('/assistant/message', [VoiceAssistantController::class, 'message'])->name('assistant.message');
 Route::post('/assistant/speech', [VoiceAssistantController::class, 'speech'])->name('assistant.speech');
@@ -107,6 +119,9 @@ Route::post('/assistant/telegram/notices', [AssistantTelegramController::class, 
 Route::post('/assistant/telegram/disconnect', [AssistantTelegramController::class, 'disconnect'])->name('assistant.telegram.disconnect');
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+Route::get('/settings/codex', [CodexSettingsController::class, 'index'])->name('settings.codex');
+Route::post('/settings/codex', [CodexSettingsController::class, 'store'])->name('settings.codex.store');
+Route::put('/settings/codex/{account}', [CodexSettingsController::class, 'update'])->whereUuid('account')->name('settings.codex.update');
 Route::get('/settings/opencode', [OpenCodeSettingsController::class, 'show'])->name('settings.opencode');
 Route::put('/settings/opencode', [OpenCodeSettingsController::class, 'update'])->name('settings.opencode.update');
 Route::put('/settings/voice', [SettingsController::class, 'updateVoice'])->name('settings.voice.update');
