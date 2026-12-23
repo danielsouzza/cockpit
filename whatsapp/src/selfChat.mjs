@@ -22,6 +22,12 @@ export function bareJid(jid) {
     return `${user.split(":")[0]}@${server}`;
 }
 
+/** A mensagem é do chat da pessoa consigo mesma (pelo número ou pelo LID). */
+export function isOwnChat(key, { me, lid }) {
+    const own = [bareJid(me), bareJid(lid)].filter(Boolean);
+    return [bareJid(key?.remoteJid), bareJid(key?.remoteJidAlt)].some((jid) => own.includes(jid));
+}
+
 /** Mensagem temporária vem embrulhada. */
 function unwrap(message) {
     let m = message;
@@ -49,9 +55,7 @@ export function decide(type, msg, { me, lid, active, prefix, sentIds, now = Date
     const sentAt = Number(msg.messageTimestamp ?? 0);
     if (sentAt && sentAt < now - MAX_AGE_SECONDS) return IGNORE;
 
-    const own = [bareJid(me), bareJid(lid)].filter(Boolean);
-    const chat = [bareJid(msg.key.remoteJid), bareJid(msg.key.remoteJidAlt)];
-    if (!chat.some((jid) => own.includes(jid))) return IGNORE;
+    if (!isOwnChat(msg.key, { me, lid })) return IGNORE;
 
     if (sentIds.has(msg.key.id)) return IGNORE;
 
