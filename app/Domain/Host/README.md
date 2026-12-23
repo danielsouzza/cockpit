@@ -38,3 +38,24 @@ bin/cockpit-awake (host), a cada 2 s: want=on ─► sobe o comando; off ─► 
 - **Testado** no macOS (`pmset -g assertions` mostra o `caffeinate`) e
   com um comando de teste em Linux. Os comandos de Linux e do Windows
   saíram da documentação de cada sistema e não foram testados aqui.
+
+## Contas do `gh` do host (Sincronizar)
+
+**Configurações → Contas do GitHub → Sincronizar com o gh do Mac** traz
+pro Cockpit as contas que o `gh` do computador tem. O container não lê o
+keychain do host, então o mesmo ajudante (`bin/cockpit-awake`) roda o
+`gh`, conversando pela pasta `~/.cockpit/github/sync`:
+
+```
+Configurações ─► GitHubSync grava sync/request e espera até ~15 s
+bin/cockpit-awake (host), a cada volta: request ─► gh auth status --json hosts --show-token
+  └─ grava sync/accounts.json (só do dono) e depois sync/status ("ok" ou "erro: ...")
+GitHubSync lê, apaga os três e conecta cada conta (GitHubAccounts::connect)
+```
+
+- O `PATH` do ajudante ganha `/opt/homebrew/bin` e `/usr/local/bin`: o
+  serviço de login não tem o `PATH` do shell.
+- O `accounts.json` tem os tokens: sai do disco logo depois de lido.
+- Ajudante instalado antes disso: `launchctl kickstart -k
+  gui/$UID/com.cockpit.awake` (o bash lê o script enquanto roda).
+- `COCKPIT_GH_COMMAND` troca o `gh` nos testes.

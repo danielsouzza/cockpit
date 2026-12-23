@@ -31,7 +31,7 @@ export const pathOwners = new Map();
  * markers) so a spawned session is always a clean top-level one,
  * regardless of agent-runner's own ancestry.
  */
-export function cleanEnv(configDir = null, githubToken = undefined, context = undefined) {
+export function cleanEnv(configDir = null, githubToken = undefined, context = undefined, ghConfigDir = null) {
     // Quando o Claude Code compacta (contextBudget.mjs): o tamanho da conversa é o gasto.
     const env = { ...process.env, ...contextEnv(context) };
     // Conta do Claude: pasta de config própria (ver accounts.mjs). A default
@@ -42,25 +42,27 @@ export function cleanEnv(configDir = null, githubToken = undefined, context = un
     delete env.CLAUDE_CODE_ENTRYPOINT;
     delete env.CLAUDECODE;
 
-    // Token de Integrações → GitHub vira GH_TOKEN pro `gh` (criar repo,
-    // PR, issues...). O Laravel manda o da conta do projeto no spawn
-    // (github_token, null = sem GitHub); sem o campo, o da conta padrão,
-    // lido a cada spawn — trocar na UI vale pra próxima sessão.
-    const token = githubToken === undefined ? readGitHubToken() : githubToken;
+    // GitHub: com ghConfigDir (githubAccounts.mjs), o `gh` lê todas as
+    // contas do hosts.yml de lá, e um GH_TOKEN passaria por cima delas.
+    // Sem ele, o token de Integrações → GitHub vira GH_TOKEN: o Laravel manda
+    // o da conta do projeto no spawn (github_token, null = sem GitHub); sem
+    // o campo, o da conta padrão, lido a cada spawn.
+    const token = ghConfigDir ? null : githubToken === undefined ? readGitHubToken() : githubToken;
     for (const key of Object.keys(env)) if (key.startsWith("GIT_CONFIG_")) delete env[key];
-    if (token) {
-        env.GH_TOKEN = token;
+    delete env.GH_CONFIG_DIR;
+    delete env.GH_TOKEN;
+    if (ghConfigDir) env.GH_CONFIG_DIR = ghConfigDir;
+    if (token) env.GH_TOKEN = token;
+    if (ghConfigDir || token) {
         // `git` por https também com a conta do projeto (não só o `gh`):
         // o 1º helper vazio descarta os do ~/.gitconfig do host (ex.:
         // osxkeychain, que não existe aqui), o 2º pede a credencial ao
-        // `gh`, que responde com o GH_TOKEN. Remote SSH segue a chave do host.
+        // `gh`, que responde com a conta ativa. Remote SSH segue a chave do host.
         env.GIT_CONFIG_COUNT = "2";
         env.GIT_CONFIG_KEY_0 = "credential.https://github.com.helper";
         env.GIT_CONFIG_VALUE_0 = "";
         env.GIT_CONFIG_KEY_1 = "credential.https://github.com.helper";
         env.GIT_CONFIG_VALUE_1 = "!gh auth git-credential";
-    } else {
-        delete env.GH_TOKEN;
     }
 
     return env;
@@ -285,7 +287,7 @@ export function claudeArgs({ initialPrompt, resumeSessionId, permissionMode, mod
     return args;
 }
 
-export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit }) {
+export function spawnSession({ agentSessionId, projectPath, resumeSessionId, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, ghConfigDir = null, context, onExit, onLimit }) {
     const key = String(agentSessionId);
     const existing = sessions.get(key);
 
@@ -329,7 +331,7 @@ export function spawnSession({ agentSessionId, projectPath, resumeSessionId, per
         cols: 100,
         rows: 30,
         cwd: projectPath,
-        env: cleanEnv(configDir, githubToken, context),
+        env: cleanEnv(configDir, githubToken, context, ghConfigDir),
     });
 
     const entry = { pty: ptyProcess, projectPath, configDir: claudeConfigDir(configDir), logPath, logStream, clients: new Set(), buffer: "", spawnedAt: Date.now(), scan: "", lastLimit: null };

@@ -114,7 +114,7 @@ class Project extends Model
     }
 
     /**
-     * Conta do GitHub deste projeto (GH_TOKEN do `claude`, PR pela tela):
+     * Conta do GitHub deste projeto (ativa no `gh` do `claude`, PR pela tela):
      * a fixa, a do projeto principal (instância), senão a padrão.
      */
     public function githubAccount(): ?Integration
