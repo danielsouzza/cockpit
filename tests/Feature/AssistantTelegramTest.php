@@ -450,6 +450,18 @@ describe('tópicos privados dos projetos', function () {
         $this->postJson('/assistant/telegram/topics', ['enabled' => true, 'auto' => true, 'selected' => [$this->project->id]])->assertOk();
     });
 
+    it('reserva a criação de tópicos ao bot e mantém o Geral no assistente', function () {
+        $this->telegram['getMe'] += ['has_topics_enabled' => true, 'allows_users_to_create_topics' => true];
+        tgReceive(tgText('oi'));
+        tgReceive(tgText('voltei'));
+        expect(tgCalls('setMySettings'))->toBe([[
+            'has_topics_enabled' => true,
+            'has_topic_sidebar' => true,
+            'allows_users_to_create_topics' => false,
+        ]])->and(tgCalls('createForumTopic'))->toHaveCount(1)
+            ->and(assistantInputs())->toBe(['(Telegram) oi', '(Telegram) voltei']);
+    });
+
     it('reutiliza a sessão web e devolve a resposta só no tópico', function () {
         $session = $this->project->agentSessions()->create(['status' => 'idle']);
         $update = tgText('corrigir');

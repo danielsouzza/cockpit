@@ -96,9 +96,10 @@ class TelegramTopics
             $state['selected'] = array_values(array_intersect($ids, $selected));
             $chat = $this->settings->chat()['id'];
             try {
-                if ($state['setup']) {
+                if ($state['setup'] || empty($state['bot_only'])) {
                     $api->enableTopics();
                     $state['setup'] = false;
+                    $state['bot_only'] = true;
                 }
                 foreach ($state['selected'] as $id) {
                     $name = mb_substr($projects[$id], 0, 128);

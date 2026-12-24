@@ -151,8 +151,12 @@ class TelegramApi
     public function enableTopics(): void
     {
         $me = $this->getMe();
-        if (empty($me['has_topics_enabled'])) {
-            $this->call('setMySettings', ['has_topics_enabled' => true, 'has_topic_sidebar' => true]);
+        if (empty($me['has_topics_enabled']) || ! empty($me['allows_users_to_create_topics'])) {
+            $this->call('setMySettings', [
+                'has_topics_enabled' => true,
+                'has_topic_sidebar' => true,
+                'allows_users_to_create_topics' => false,
+            ]);
         }
     }
 
