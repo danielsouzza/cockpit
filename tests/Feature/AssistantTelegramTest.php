@@ -441,3 +441,97 @@ describe('o assistente liga e desliga o Telegram (MCP)', function () {
         $this->withToken('secret')->postJson('/api/assistant/channels/sms', ['notices' => false])->assertNotFound();
     });
 });
+
+describe('tópicos privados dos projetos', function () {
+    beforeEach(function () {
+        tgPaired();
+        $this->project = Project::create(['name' => 'Loja', 'slug' => 'loja', 'path' => '/tmp/loja']);
+        $this->telegram['createForumTopic'] = ['message_thread_id' => 73];
+        $this->postJson('/assistant/telegram/topics', ['enabled' => true, 'auto' => true, 'selected' => [$this->project->id]])->assertOk();
+    });
+
+    it('reutiliza a sessão web e devolve a resposta só no tópico', function () {
+        $session = $this->project->agentSessions()->create(['status' => 'idle']);
+        $update = tgText('corrigir');
+        $update['message']['message_thread_id'] = 73;
+        tgReceive($update);
+        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$session->id}/prompt" && $r['text'] === '(Telegram) corrigir');
+        expect(tgCalls('createForumTopic'))->toBe([['chat_id' => TG_CHAT, 'name' => 'Loja']]);
+        $payload = ['project_path' => $this->project->path, 'session_id' => 'loja'];
+        $this->withToken('secret')->postJson('/api/agent-events', $payload + ['status' => 'running', 'summary' => '(Telegram) corrigir'])->assertCreated();
+        $this->withToken('secret')->postJson('/api/agent-events', $payload + ['status' => 'awaiting_review', 'last_message' => 'Feito'])->assertCreated();
+        expect(tgCalls('sendMessage'))->toHaveCount(1)->and(tgCalls('sendMessage')[0])->toMatchArray(['message_thread_id' => 73, 'text' => 'Feito']);
+    });
+
+    it('não encaminha tópicos desconhecidos ou desmarcados ao assistente', function () {
+        $update = tgText('oi');
+        $update['message']['message_thread_id'] = 74;
+        tgReceive($update);
+        $this->postJson('/assistant/telegram/topics', ['enabled' => true, 'auto' => true, 'selected' => []])->assertOk();
+        $update['message']['message_thread_id'] = 73;
+        tgReceive($update);
+        expect(assistantInputs())->toBe([])->and(array_column(tgCalls('sendMessage'), 'message_thread_id'))->toBe([74, 73]);
+    });
+
+    it('confere o projeto do tópico antes de aprovar', function () {
+        tgReceive();
+        $approval = app(Approvals::class)->create($this->project, 'permission', 'Bash', ['tool_input' => ['command' => 'npm test']]);
+        expect(tgCalls('sendMessage')[0]['message_thread_id'])->toBe(73);
+        $button = tgButton("ap:{$approval->id}:allow");
+        $button['callback_query']['message']['message_thread_id'] = 80;
+        tgReceive($button);
+        expect($approval->fresh()->status)->toBe(Approval::PENDING);
+        $button['callback_query']['message']['message_thread_id'] = 73;
+        tgReceive($button);
+        expect($approval->fresh()->status)->toBe(Approval::ANSWERED);
+    });
+
+    it('mantém o chat principal ativo quando a criação falha e tenta novamente', function () {
+        $this->telegram['createForumTopic'] = fn () => Http::response(['ok' => false, 'error_code' => 429], 429);
+        tgReceive(tgText('olá'));
+        expect(assistantInputs())->toContain('(Telegram) olá');
+        $this->getJson('/assistant/telegram')->assertJsonPath('topics.error', fn ($error) => str_contains($error, '429'));
+        $this->telegram['createForumTopic'] = ['message_thread_id' => 73];
+        tgReceive();
+        $this->getJson('/assistant/telegram')->assertJsonPath('topics.error', null)->assertJsonPath('topics.linked', [$this->project->id]);
+    });
+
+    it('agrupa frentes, mantém o tópico principal e envia à sessão da frente', function () {
+        tgReceive();
+        $front = Project::create([
+            'parent_project_id' => $this->project->id, 'is_worktree' => true,
+            'name' => 'Loja — Checkout', 'slug' => 'loja-checkout', 'path' => '/tmp/loja-checkout', 'branch' => 'feat/checkout',
+        ]);
+        $session = $front->agentSessions()->create(['status' => 'idle']);
+        $this->getJson('/assistant/telegram')->assertJsonCount(1, 'topics.projects')
+            ->assertJsonPath('topics.projects.0.fronts.0.label', 'Principal')
+            ->assertJsonPath('topics.projects.0.fronts.1.label', 'Checkout')
+            ->assertJsonPath('topics.projects.0.fronts.1.branch', 'feat/checkout');
+        $this->telegram['createForumTopic'] = ['message_thread_id' => 81];
+        $update = tgText('corrigir checkout');
+        $update['message']['message_thread_id'] = 81;
+        tgReceive($update);
+        Http::assertSent(fn (Request $r) => $r->url() === "http://runner/sessions/{$session->id}/prompt");
+        expect(array_column(tgCalls('createForumTopic'), 'name'))->toBe(['Loja', 'Loja › Checkout']);
+        $this->postJson('/assistant/telegram/topics', ['enabled' => true, 'auto' => false, 'selected' => [$front->id]])
+            ->assertJsonPath('topics.selected', [$front->id]);
+        $this->project->update(['name' => 'Vendas']);
+        tgReceive();
+        expect(tgCalls('editForumTopic'))->toBe([['chat_id' => TG_CHAT, 'message_thread_id' => 81, 'name' => 'Vendas › Checkout']]);
+        $front->delete();
+        tgReceive();
+        $this->getJson('/assistant/telegram')->assertJsonPath('topics.selected', []);
+    });
+
+    it('renomeia sem duplicar e inclui novos projetos', function () {
+        tgReceive();
+        $this->project->update(['name' => 'Vendas']);
+        tgReceive();
+        Project::create(['name' => 'Site', 'slug' => 'site', 'path' => '/tmp/site']);
+        $this->telegram['createForumTopic'] = ['message_thread_id' => 81];
+        tgReceive();
+        tgReceive();
+        expect(array_column(tgCalls('createForumTopic'), 'name'))->toBe(['Loja', 'Site'])
+            ->and(tgCalls('editForumTopic'))->toBe([['chat_id' => TG_CHAT, 'message_thread_id' => 73, 'name' => 'Vendas']]);
+    });
+});

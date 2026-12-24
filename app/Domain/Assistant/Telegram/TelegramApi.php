@@ -50,9 +50,10 @@ class TelegramApi
      * @param  array<int, array<int, array{0: string, 1: string}>>|null  $buttons  linhas de [rótulo, callback_data]
      * @return array<string, mixed> a mensagem enviada
      */
-    public function sendMessage(int|string $chatId, string $text, ?array $buttons = null): array
+    public function sendMessage(int|string $chatId, string $text, ?array $buttons = null, ?int $thread = null): array
     {
         return $this->call('sendMessage', array_filter([
+            'message_thread_id' => $thread,
             'chat_id' => $chatId,
             'text' => $text,
             'reply_markup' => $buttons ? $this->keyboard($buttons) : null,
@@ -145,6 +146,24 @@ class TelegramApi
             fn (array $row) => array_map(fn (array $b) => ['text' => $b[0], 'callback_data' => $b[1]], $row),
             $buttons,
         )];
+    }
+
+    public function enableTopics(): void
+    {
+        $me = $this->getMe();
+        if (empty($me['has_topics_enabled'])) {
+            $this->call('setMySettings', ['has_topics_enabled' => true, 'has_topic_sidebar' => true]);
+        }
+    }
+
+    public function createTopic(int $chat, string $name): int
+    {
+        return $this->call('createForumTopic', ['chat_id' => $chat, 'name' => $name])['message_thread_id'] ?? throw new TelegramException('Tópico sem identificador.');
+    }
+
+    public function renameTopic(int $chat, int $thread, string $name): void
+    {
+        $this->call('editForumTopic', ['chat_id' => $chat, 'message_thread_id' => $thread, 'name' => $name]);
     }
 
     private function base(): string

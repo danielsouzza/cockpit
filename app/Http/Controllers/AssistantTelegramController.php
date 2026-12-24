@@ -6,6 +6,7 @@ use App\Domain\Assistant\Telegram\TelegramApi;
 use App\Domain\Assistant\Telegram\TelegramException;
 use App\Domain\Assistant\Telegram\TelegramPoller;
 use App\Domain\Assistant\Telegram\TelegramSettings;
+use App\Domain\Assistant\Telegram\TelegramTopics;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -15,7 +16,7 @@ use Illuminate\Http\Request;
  */
 class AssistantTelegramController extends Controller
 {
-    public function __construct(private readonly TelegramSettings $settings) {}
+    public function __construct(private readonly TelegramSettings $settings, private readonly TelegramTopics $topics) {}
 
     public function status(): JsonResponse
     {
@@ -33,6 +34,7 @@ class AssistantTelegramController extends Controller
             'link' => $bot && $code ? "https://t.me/{$bot['username']}?start={$code}" : null,
             'conversation' => $this->settings->conversationOn(),
             'notices' => $this->settings->noticesOn(),
+            'topics' => $this->settings->paired() ? $this->topics->status() : null,
             'poller' => TelegramPoller::alive(),
         ]);
     }
@@ -64,6 +66,25 @@ class AssistantTelegramController extends Controller
     public function notices(Request $request): JsonResponse
     {
         return $this->toggle($request, 'on', fn (bool $on) => $this->settings->setNotices($on));
+    }
+
+    public function topics(Request $request): JsonResponse
+    {
+        if (($this->settings->chat()['id'] ?? 0) <= 0) {
+            return response()->json(['message' => 'Pareie um chat privado primeiro.'], 409);
+        }
+        $options = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'auto' => ['required', 'boolean'],
+            'selected' => ['present', 'array'],
+            'selected.*' => ['integer', 'distinct', 'exists:projects,id'],
+        ]);
+        $options['selected'] = array_map('intval', $options['selected']);
+        if (! $this->topics->configure($options)) {
+            return response()->json(['message' => 'Sincronização em andamento. Tente novamente em alguns segundos.'], 409);
+        }
+
+        return $this->status();
     }
 
     public function disconnect(): JsonResponse

@@ -78,7 +78,7 @@ class TelegramChannel implements AssistantChannel, HandlesApprovals
         }
 
         $message = TelegramApprovalMessage::for($approval);
-        $sent = $api->sendMessage($this->settings->chat()['id'], $message->text(), $message->buttons());
+        $sent = $api->sendMessage($this->settings->chat()['id'], $message->text(), $message->buttons(), app(TelegramTopics::class)->thread($approval->project_id));
 
         $this->settings->rememberApproval($approval->id, (int) $sent['message_id']);
     }

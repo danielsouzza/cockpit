@@ -4,7 +4,8 @@
 // pelo AssistantWhatsAppController, que repassa ao bridge (whatsapp/).
 import { getJson, xsrfHeader } from '@/lib/http';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CopyChip, Step, Switch } from './channelUi';
+import Help from '@/Components/ui/Help';
+import { CopyChip, Switch } from './channelUi';
 
 const POLL_MS = 2000;
 
@@ -139,56 +140,21 @@ export function WhatsAppSetup({ whatsapp }) {
     return (
         <>
             <DecryptWarning status={status} />
-            <ol className="wa-steps">
-                <Step n={1} done={connected} title="Conectar o seu número">
-                    {connected ? (
-                        <p className="wa-muted">Pronto. Só o chat com você mesmo é lido.</p>
-                    ) : (
-                        <QrBlock status={status} qrExpired={qrExpired} busy={busy} connect={connect} buttonClass="btn btn-primary btn-sm" />
-                    )}
-                </Step>
-
-                <Step n={2} done={active} title="Ligar a conversa">
-                    <Switch
-                        checked={active}
-                        disabled={!connected || busy !== null}
-                        onChange={setActive}
-                        label={active ? 'Ligada' : connected ? 'Desligada' : 'Conecte o número primeiro'}
-                    />
-                    <p className="wa-muted">
-                        {active
-                            ? 'O que você mandar em "Mensagem para mim" vai para o assistente.'
-                            : 'Desligada, o chat com você mesmo continua só seu.'}
-                    </p>
-                    <Switch
-                        checked={active && notices}
-                        disabled={!active || busy !== null}
-                        onChange={setNotices}
-                        label="Avisos dos projetos"
-                    />
-                    <p className="wa-muted">
-                        {active && notices
-                            ? 'Quando um projeto termina ou precisa de você, o aviso também chega no WhatsApp.'
-                            : 'Os avisos dos projetos ficam só no Cockpit.'}
-                    </p>
-                </Step>
-
-                <Step n={3} done={false} title="Conversar">
-                    <p className="wa-muted">
-                        No celular, abra o chat com você mesmo e escreva, ou mande uma nota de voz. A resposta chega com <code>*Cockpit:*</code> na frente,
-                        e a de uma nota de voz começa com <code>Ouvi: "…"</code>, o que foi entendido. O que você escreve no chat do Cockpit é respondido
-                        só no Cockpit.
-                    </p>
-                    <p className="wa-muted">
-                        Também dá para pedir ao assistente: "desliga os avisos do WhatsApp" ou "para de me mandar no WhatsApp".
-                    </p>
+            {connected ? (
+                <>
+                    <div className="pref-controls">
+                        <Switch checked={active} disabled={busy !== null} onChange={setActive} label="Conversa em “Mensagem para mim”" />
+                        <Switch checked={active && notices} disabled={!active || busy !== null} onChange={setNotices} label="Avisos dos projetos" />
+                    </div>
                     <div className="wa-row">
-                        <span className="wa-muted">Pelo próprio chat:</span>
+                        Comandos <Help label="comandos do WhatsApp">Use estes comandos no chat com você mesmo para ligar ou desligar o assistente. Quando ativo, ele recebe texto e áudio desse chat e responde com o prefixo Cockpit.</Help>
                         <CopyChip text="/cockpit-start" />
                         <CopyChip text="/cockpit-stop" />
                     </div>
-                </Step>
-            </ol>
+                </>
+            ) : (
+                <QrBlock status={status} qrExpired={qrExpired} busy={busy} connect={connect} buttonClass="btn btn-primary btn-sm" />
+            )}
 
             {error && <p className="form-error" style={{ margin: 0 }}>{error}</p>}
 
@@ -236,7 +202,7 @@ export default function WhatsAppControl({ active = true }) {
                         <QrBlock status={status} qrExpired={qrExpired} busy={busy} connect={connect} buttonClass="assistant-head-btn" />
                     )}
                     {error && <p className="assistant-error">{error}</p>}
-                    <a className="wa-muted" href={route('settings.index')}>
+                    <a className="wa-muted" href={route('settings.index') + '#whatsapp'}>
                         Mais em Configurações
                     </a>
                 </div>

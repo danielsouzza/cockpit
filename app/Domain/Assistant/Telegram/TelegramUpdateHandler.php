@@ -3,10 +3,13 @@
 namespace App\Domain\Assistant\Telegram;
 
 use App\Domain\Agents\Approvals;
+use App\Domain\Agents\Services\DispatchSessionService;
 use App\Domain\Assistant\AssistantWorkspace;
 use App\Domain\Assistant\Channels\TurnOrigin;
 use App\Domain\Assistant\TranscribeAudio;
+use App\Models\AgentSession;
 use App\Models\Approval;
+use App\Models\Project;
 use RuntimeException;
 
 /**
@@ -31,6 +34,8 @@ class TelegramUpdateHandler
         private readonly AssistantWorkspace $assistant,
         private readonly TranscribeAudio $transcriber,
         private readonly Approvals $approvals,
+        private readonly TelegramTopics $topics,
+        private readonly DispatchSessionService $dispatcher,
     ) {}
 
     /** Comandos do menu do bot (setMyCommands). */
@@ -65,7 +70,18 @@ class TelegramUpdateHandler
             return;
         }
 
-        $reply = fn (string $t) => $api->sendMessage($chatId, $t);
+        if (isset($message['forum_topic_created']) || isset($message['forum_topic_edited'])) {
+            return;
+        }
+
+        $thread = $message['message_thread_id'] ?? null;
+        $reply = fn (string $t) => $api->sendMessage($chatId, $t, thread: $thread);
+        $project = $thread === null ? null : $this->topics->project($thread);
+        if ($thread !== null && ! $project) {
+            $reply('Tópico sem projeto ativo. Confira a seleção em Configurações do Cockpit.');
+
+            return;
+        }
 
         match (true) {
             $text === '/start' => $reply($this->settings->conversationOn() ? 'Conversa ligada. Pode mandar texto ou áudio.' : 'Conversa desligada. /voltar pra ligar.'),
@@ -73,9 +89,9 @@ class TelegramUpdateHandler
             $text === '/voltar' => $this->switchConversation(true, $reply),
             $text === '/avisos' => $this->switchNotices($reply),
             ! $this->settings->conversationOn() => $reply('Conversa desligada. /voltar pra ligar.'),
-            isset($message['voice']) || isset($message['audio']) => $this->voice($api, $chatId, $message['voice'] ?? $message['audio'], $reply),
-            ($image = $this->imageOf($message)) !== null => $this->image($api, $chatId, $image, trim((string) ($message['caption'] ?? '')), $reply),
-            $text !== '' => $this->text($api, $chatId, $text, $reply),
+            isset($message['voice']) || isset($message['audio']) => $this->voice($api, $chatId, $message['voice'] ?? $message['audio'], $reply, $project),
+            ($image = $this->imageOf($message)) !== null => $this->image($api, $chatId, $image, trim((string) ($message['caption'] ?? '')), $reply, $project),
+            $text !== '' => $this->text($api, $chatId, $text, $reply, $project),
             default => $reply('Por enquanto, só texto, áudio e imagem.'),
         };
     }
@@ -97,19 +113,33 @@ class TelegramUpdateHandler
         $api->sendMessage($message['chat']['id'], "Pronto, {$name}. Agora é só mandar texto ou áudio pro assistente.");
     }
 
-    private function text(TelegramApi $api, int|string $chatId, string $text, \Closure $reply): void
+    private function send(?Project $project, string $text, array $attachments = []): bool
+    {
+        if (! $project) {
+            return $this->assistant->send($text, $attachments);
+        }
+
+        $session = $project->agentSessions()->latest('id')->first()
+            ?? $project->agentSessions()->create(['status' => AgentSession::STATUS_IDLE]);
+
+        return $attachments
+            ? $this->dispatcher->deliverPrompt($session, $text, $attachments)
+            : $this->dispatcher->deliver($session, $text);
+    }
+
+    private function text(TelegramApi $api, int|string $chatId, string $text, \Closure $reply, ?Project $project): void
     {
         // "digitando…" é enfeite: Telegram recusando (429, rede) não pode
         // impedir a mensagem de chegar ao assistente.
         rescue(fn () => $api->sendChatAction($chatId), report: false);
 
-        if (! $this->assistant->send(TurnOrigin::mark('telegram').mb_substr($text, 0, self::MAX_TEXT))) {
-            $reply('Não consegui falar com o assistente (agent-runner fora do ar?).');
+        if (! $this->send($project, TurnOrigin::mark('telegram').mb_substr($text, 0, self::MAX_TEXT))) {
+            $reply('Não consegui falar com o agente (agent-runner fora do ar?).');
         }
     }
 
     /** @param  array<string, mixed>  $voice */
-    private function voice(TelegramApi $api, int|string $chatId, array $voice, \Closure $reply): void
+    private function voice(TelegramApi $api, int|string $chatId, array $voice, \Closure $reply, ?Project $project): void
     {
         if (($voice['file_size'] ?? 0) > TranscribeAudio::MAX_BYTES) {
             $reply('Áudio grande demais.');
@@ -135,8 +165,8 @@ class TelegramUpdateHandler
             return;
         }
 
-        if (! $this->assistant->send(TurnOrigin::mark('telegram', audio: true).$heard)) {
-            $reply('Não consegui falar com o assistente (agent-runner fora do ar?).');
+        if (! $this->send($project, TurnOrigin::mark('telegram', audio: true).$heard)) {
+            $reply('Não consegui falar com o agente (agent-runner fora do ar?).');
         }
     }
 
@@ -163,7 +193,7 @@ class TelegramUpdateHandler
     }
 
     /** @param  array{file_id: string, file_size: int, mime: string}  $image */
-    private function image(TelegramApi $api, int|string $chatId, array $image, string $caption, \Closure $reply): void
+    private function image(TelegramApi $api, int|string $chatId, array $image, string $caption, \Closure $reply, ?Project $project): void
     {
         if ($image['file_size'] > self::MAX_IMAGE_BYTES) {
             $reply('Imagem grande demais (até 5 MB).');
@@ -185,8 +215,8 @@ class TelegramUpdateHandler
 
         $text = TurnOrigin::mark('telegram').mb_substr($caption !== '' ? $caption : '(imagem, sem legenda)', 0, self::MAX_TEXT);
 
-        if (! $this->assistant->send($text, [['kind' => 'image', 'mime' => $image['mime'], 'data' => base64_encode($data)]])) {
-            $reply('Não consegui falar com o assistente (agent-runner fora do ar?).');
+        if (! $this->send($project, $text, [['kind' => 'image', 'mime' => $image['mime'], 'data' => base64_encode($data)]])) {
+            $reply('Não consegui falar com o agente (agent-runner fora do ar?).');
         }
     }
 
@@ -201,6 +231,12 @@ class TelegramUpdateHandler
 
         [$prefix, $id, $action] = array_pad(explode(':', (string) ($query['data'] ?? ''), 3), 3, '');
         $approval = $prefix === 'ap' ? Approval::find((int) $id) : null;
+        $thread = $query['message']['message_thread_id'] ?? null;
+        if ($thread !== null && (! $approval || $this->topics->project($thread)?->id !== $approval->project_id)) {
+            $api->answerCallbackQuery($query['id'], 'Tópico sem vínculo com esse pedido.');
+
+            return;
+        }
         $answer = $approval ? TelegramApprovalMessage::for($approval)->answerFor($action) : null;
 
         if ($answer === null) {

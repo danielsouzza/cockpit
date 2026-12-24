@@ -7,7 +7,11 @@ import Terminal from '@/Components/Terminal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { getJson, xsrfHeader } from '@/lib/http';
 import { speak, stopSpeaking } from '@/assistant/speak';
-import { CopyChip } from '@/assistant/channelUi';
+import Help from '@/Components/ui/Help';
+import { CheckIcon, ChevronDownIcon } from '@/Components/ui/icons';
+import { Listbox, ListboxButton, ListboxOptions, ListboxOption } from '@headlessui/react';
+import '../../css/preferences.css';
+import { CopyChip, Switch } from '@/assistant/channelUi';
 import { TelegramSetup, TelegramStatus, useTelegram } from '@/assistant/TelegramControl';
 import { useWhatsApp, WhatsAppSetup, WhatsAppStatus } from '@/assistant/WhatsAppControl';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
@@ -166,8 +170,7 @@ function ClaudeAccountsSection() {
     return (
         <section className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
-                <h2 className="card-title" style={{ margin: 0 }}>Contas do Claude</h2>
-                <p className="muted" style={{ margin: '4px 0 0', fontSize: '13px' }}>A principal é usada pelo assistente e pelos projetos sem conta própria; trocar a principal leva os dois junto. Com a troca automática, quem bate no limite passa para outra conta livre e, sem nenhuma livre, volta sozinho quando uma liberar.</p>
+                <h2 className="card-title" style={{ margin: 0 }}>Contas do Claude <Help label="contas">A conta principal atende o assistente e os projetos sem conta própria. A troca automática usa outra conta disponível ou aguarda a liberação do limite.</Help></h2>
             </div>
 
             {accounts === null ? (
@@ -223,10 +226,7 @@ function ClaudeAccountsSection() {
                 </div>
             )}
 
-            <label className="check">
-                <input type="checkbox" checked={auto} disabled={busy === 'auto'} onChange={(e) => toggleAuto(e.target.checked)} />
-                Trocar de conta automaticamente quando um projeto bater no limite
-            </label>
+            <Switch label="Trocar de conta ao atingir o limite" checked={auto} disabled={busy === 'auto'} onChange={toggleAuto} />
 
             <form onSubmit={add} className="row" style={{ gap: '8px' }}>
                 <input
@@ -285,11 +285,7 @@ function InstructionsSection() {
     return (
         <form onSubmit={save} className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div>
-                <h2 className="card-title" style={{ margin: 0 }}>Instruções globais (CLAUDE.md)</h2>
-                <p className="muted" style={{ margin: '4px 0 0', fontSize: '13px' }}>
-                    Todo agente lê antes de começar, em qualquer espaço. É o mesmo arquivo do Claude no seu computador, e os agentes também podem editá-lo.
-                    {loaded && <> <code>{loaded.path}</code></>}
-                </p>
+                <h2 className="card-title" style={{ margin: 0 }}>Instruções globais <Help label="instruções globais">Todos os agentes leem e podem editar este arquivo do Claude. <code>{loaded?.path ?? 'CLAUDE.md'}</code></Help></h2>
             </div>
             {!loaded && !error && <Spinner />}
             {loaded && (
@@ -349,7 +345,7 @@ function AssistantSection() {
 
     return (
         <form onSubmit={submit} className="card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <h2 className="card-title" style={{ margin: 0 }}>Assistente</h2>
+            <h2 className="card-title" style={{ margin: 0 }}>Assistente <Help label="assistente">O modelo acompanha a versão mais recente da família. A troca ocorre ao fim da resposta atual. Com os pedidos ativos, você pode responder a planos, permissões e perguntas pelo assistente. Reabra os terminais após mudar permissões.</Help></h2>
             <div className="field">
                 <label htmlFor="assistant-name">Nome</label>
                 <input
@@ -360,45 +356,28 @@ function AssistantSection() {
             </div>
             <div className="field">
                 <label htmlFor="assistant-model">Modelo</label>
-                <select id="assistant-model" className="input" value={data.model} onChange={(e) => setData('model', e.target.value)}>
-                    {models.map((m) => <option key={m.value ?? ''} value={m.value ?? ''}>{m.label}</option>)}
-                </select>
-                <p className="muted" style={{ margin: '4px 0 0', fontSize: '12.5px' }}>
-                    {(() => {
-                        const resolved = models.find((m) => (m.value ?? '') === data.model)?.resolved;
-                        return resolved ? `Em uso: ${resolved}. ` : '';
-                    })()}
-                    Acompanha a mais nova da família: quando sair uma versão nova, passa para ela ao atualizar o Claude Code. Com o assistente aberto, troca na hora (ou ao fim da resposta em andamento).
-                </p>
+                <Listbox value={data.model} onChange={(model) => setData('model', model)}>
+                    <ListboxButton id="assistant-model" className="input pref-select">
+                        {models.find((m) => (m.value ?? '') === data.model)?.label ?? data.model}
+                        <ChevronDownIcon size={15} />
+                    </ListboxButton>
+                    <ListboxOptions anchor="bottom start" className="pref-menu">
+                        {models.map((m) => (
+                            <ListboxOption key={m.value ?? ''} value={m.value ?? ''}>
+                                {m.label} <small>{m.resolved}</small><CheckIcon />
+                            </ListboxOption>
+                        ))}
+                    </ListboxOptions>
+                </Listbox>
                 {errors.model && <p className="form-error">{errors.model}</p>}
             </div>
-            <label className="row" style={{ gap: '8px', alignItems: 'flex-start', cursor: 'pointer' }}>
-                <input type="checkbox" checked={data.answer_approvals} onChange={(e) => setData('answer_approvals', e.target.checked)} style={{ marginTop: '3px' }} />
-                <span>
-                    Responder pedidos dos projetos pelo assistente
-                    <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
-                        Planos, permissões e perguntas: ele te conta (no Cockpit ou no WhatsApp) e responde quando você mandar. O modal continua valendo.
-                    </span>
-                </span>
-            </label>
-            <label className="row" style={{ gap: '8px', alignItems: 'flex-start', cursor: 'pointer' }}>
-                <input type="checkbox" checked={data.allow_merge} onChange={(e) => setData('allow_merge', e.target.checked)} style={{ marginTop: '3px' }} />
-                <span>
-                    Deixar os projetos fazerem merge de PR quando você pedir pelo assistente
-                    <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
-                        Libera o <code>gh pr merge</code> no .claude/settings.json de cada projeto, sem a trava do modo auto. Vale para qualquer merge que o terminal do projeto rodar, e merge na main pode publicar. Terminal já aberto pode precisar reabrir para valer.
-                    </span>
-                </span>
-            </label>
-            <label className="row" style={{ gap: '8px', alignItems: 'flex-start', cursor: 'pointer' }}>
-                <input type="checkbox" checked={data.auto_compaction} onChange={(e) => setData('auto_compaction', e.target.checked)} style={{ marginTop: '3px' }} />
-                <span>
-                    Compactação automática do Claude
-                    <span className="muted" style={{ display: 'block', fontSize: '12.5px' }}>
-                        Reabra as sessões após salvar.
-                    </span>
-                </span>
-            </label>
+            <div className="pref-controls">
+                <Switch checked={data.answer_approvals} onChange={(v) => setData('answer_approvals', v)} label="Responder pedidos pelo assistente" />
+                <Switch checked={data.allow_merge} onChange={(v) => setData('allow_merge', v)} label="Permitir merge de PRs pelos projetos" />
+                <p className="wa-muted">Libera qualquer <code>gh pr merge</code> no terminal do projeto. Merge na main pode publicar.</p>
+                <Switch checked={data.auto_compaction} onChange={(v) => setData('auto_compaction', v)} label="Compactar contexto automaticamente" />
+                {data.auto_compaction !== (assistant?.auto_compaction ?? true) && <p className="wa-muted">Reabra as sessões após salvar.</p>}
+            </div>
             <div className="row" style={{ gap: '8px', justifyContent: 'flex-end' }}>
                 {recentlySuccessful && <span className="muted" style={{ fontSize: '13px' }}>Salvo</span>}
                 <button type="submit" className="btn btn-primary" disabled={processing || !data.name.trim() || !changed}>
@@ -409,16 +388,15 @@ function AssistantSection() {
     );
 }
 
-function WhatsAppSection() {
-    const whatsapp = useWhatsApp({ poll: true });
+function WhatsAppSection({ active }) {
+    const whatsapp = useWhatsApp({ poll: active });
     const { status } = whatsapp;
 
     return (
         <section className="card wa-card">
             <header className="wa-head">
                 <div>
-                    <h2 className="card-title" style={{ margin: 0 }}>WhatsApp do assistente</h2>
-                    <p className="wa-muted">Converse com o assistente pelo celular, no chat com você mesmo.</p>
+                    <h2 className="card-title" style={{ margin: 0 }}>WhatsApp</h2>
                 </div>
                 {status && <WhatsAppStatus status={status} />}
             </header>
@@ -437,17 +415,18 @@ function WhatsAppSection() {
 const OS_LABEL = { macos: 'macOS', linux: 'Linux', wsl: 'Windows (WSL)', custom: 'comando próprio' };
 
 /** Manter o computador acordado: o ajudante do host (bin/cockpit-awake) é quem segura. */
-function KeepAwakeSection() {
+function KeepAwakeSection({ active }) {
     const [status, setStatus] = useState(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
 
     useEffect(() => {
+        if (!active) return;
         const refresh = () => getJson(route('settings.keep-awake')).then(setStatus).catch(() => {});
         refresh();
         const timer = window.setInterval(refresh, 3000);
         return () => window.clearInterval(timer);
-    }, []);
+    }, [active]);
 
     const toggle = async (on) => {
         setBusy(true);
@@ -483,8 +462,7 @@ function KeepAwakeSection() {
         <section className="card wa-card">
             <header className="wa-head">
                 <div>
-                    <h2 className="card-title" style={{ margin: 0 }}>Manter o computador acordado</h2>
-                    <p className="wa-muted">Para os agentes seguirem rodando com você longe. Também dá para pedir ao assistente: "mantenha-se acordado", "pode dormir".</p>
+                    <h2 className="card-title" style={{ margin: 0 }}>Energia <Help label="energia">Mantenha o sistema e a tela ligados enquanto os agentes trabalham. Você também pode pedir isso ao assistente.</Help></h2>
                 </div>
                 {status && (
                     <span className="wa-status">
@@ -498,7 +476,7 @@ function KeepAwakeSection() {
                 <label className="wa-switch" data-disabled={busy ? '' : undefined}>
                     <input type="checkbox" role="switch" checked={status.wanted} disabled={busy} onChange={(e) => toggle(e.target.checked)} />
                     <span className="wa-switch-track" aria-hidden="true" />
-                    <span>{status.wanted ? 'Manter acordado (sistema e tela)' : 'Deixar dormir normalmente'}</span>
+                    <span>Manter o computador e a tela ligados</span>
                 </label>
             )}
             {status && !online && (
@@ -513,16 +491,15 @@ function KeepAwakeSection() {
     );
 }
 
-function TelegramSection() {
-    const telegram = useTelegram({ poll: true });
+function TelegramSection({ active }) {
+    const telegram = useTelegram({ poll: active });
     const { status } = telegram;
 
     return (
         <section className="card wa-card">
             <header className="wa-head">
                 <div>
-                    <h2 className="card-title" style={{ margin: 0 }}>Telegram do assistente</h2>
-                    <p className="wa-muted">Converse e aprove pedidos pelo seu bot.</p>
+                    <h2 className="card-title" style={{ margin: 0 }}>Telegram</h2>
                 </div>
                 {status && <TelegramStatus status={status} />}
             </header>
@@ -618,26 +595,66 @@ function VoiceSection({ voice, providers }) {
     );
 }
 
+const sections = [
+    ['Contas', [
+        ['claude', 'Claude', ClaudeAccountsSection, 'M12 3v18M3 12h18M5 5l14 14M5 19 19 5'],
+        ['codex', 'Codex', CodexSettings, 'M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16'],
+        ['opencode', 'OpenCode', OpenCodeSettings, 'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4'],
+    ]],
+    ['Preferências', [
+        ['assistente', 'Assistente', AssistantSection, 'M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z'],
+        ['instrucoes', 'Instruções', InstructionsSection, 'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3'],
+        ['voz', 'Voz', VoiceSection, 'M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4'],
+        ['energia', 'Energia', KeepAwakeSection, 'M12 2v10M6 5a9 9 0 1 0 12 0'],
+    ]],
+    ['Canais', [
+        ['telegram', 'Telegram', TelegramSection, 'M2 11L22 3l-4 18-7-6 6-7-9 6zM8 14l1 6 3-4'],
+        ['whatsapp', 'WhatsApp', WhatsAppSection, 'M4 17a9.5 9.5 0 1 1 4 3l-6 2zM8 8q1 7 8 8'],
+    ]],
+];
+const panels = sections.flatMap(([, items]) => items);
+const currentSection = () => panels.find(([id]) => location.hash === '#' + id)?.[0] ?? 'claude';
+
+function PreferencesPanel({ active, component: Component, ...props }) {
+    // Mantém formulários já abertos para preservar edições ao navegar.
+    const [visited, setVisited] = useState(active);
+    useEffect(() => { if (active) setVisited(true); }, [active]);
+    if (!visited && !active) return null;
+    return <div hidden={!active}><Component active={active} {...props} /></div>;
+}
+
 export default function Settings({ voice, providers }) {
+    const [section, setSection] = useState(currentSection);
+    useEffect(() => {
+        const sync = () => setSection(currentSection());
+        window.addEventListener('hashchange', sync);
+        return () => window.removeEventListener('hashchange', sync);
+    }, []);
+
     return (
         <AuthenticatedLayout>
             <Head title="Configurações" />
-            <div className="page page-narrow">
-                <header className="page-header">
-                    <div>
-                        <h1 className="page-title">Configurações</h1>
+            <div className="page prefs">
+                <h1 className="page-title">Configurações</h1>
+                <div className="pref-layout">
+                    <nav aria-label="Seções de configurações">
+                        {sections.map(([category, items]) => (
+                            <div key={category}>
+                                <strong>{category}</strong>
+                                {items.map(([id, label, , path]) => (
+                                    <a key={id} href={'#' + id} aria-current={section === id ? 'page' : undefined}>
+                                        <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true"><path d={path} /></svg>
+                                        {label}
+                                    </a>
+                                ))}
+                            </div>
+                        ))}
+                    </nav>
+                    <div className="pref-content">
+                        {panels.map(([id, , Component]) => (
+                            <PreferencesPanel key={id} component={Component} active={section === id} voice={voice} providers={providers} />
+                        ))}
                     </div>
-                </header>
-                <div className="stack" style={{ gap: '16px' }}>
-                    <ClaudeAccountsSection />
-                    <OpenCodeSettings />
-                    <CodexSettings />
-                    <InstructionsSection />
-                    <AssistantSection />
-                    <TelegramSection />
-                    <WhatsAppSection />
-                    <KeepAwakeSection />
-                    <VoiceSection voice={voice} providers={providers} />
                 </div>
             </div>
         </AuthenticatedLayout>

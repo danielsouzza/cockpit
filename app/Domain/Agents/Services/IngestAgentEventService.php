@@ -9,6 +9,9 @@ use App\Domain\Agents\DTOs\AgentEventData;
 use App\Domain\Assistant\AssistantCrons;
 use App\Domain\Assistant\AssistantTasks;
 use App\Domain\Assistant\AssistantWorkspace;
+use App\Domain\Assistant\Channels\TurnOrigin;
+use App\Domain\Assistant\Telegram\TelegramTopics;
+use App\Jobs\SendTelegramProjectReply;
 use App\Events\AgentSessionUpdated;
 use App\Events\AssistantReplied;
 use App\Jobs\AdvanceAssistantTask;
@@ -100,6 +103,11 @@ class IngestAgentEventService
 
         if ($project->isAssistant() && filled($event->lastMessage)) {
             AssistantReplied::dispatch($event->lastMessage, $agentSession->summary);
+        } elseif (filled($event->lastMessage) && TurnOrigin::parse($agentSession->summary)?->channel === 'telegram') {
+            $topics = app(TelegramTopics::class);
+            if ($thread = $topics->thread($project->id)) {
+                SendTelegramProjectReply::dispatch($topics->key(), $project->id, $thread, $event->lastMessage);
+            }
         }
 
         // Ele mexeu nos próprios MCPs neste turno: reinicia pra carregar.

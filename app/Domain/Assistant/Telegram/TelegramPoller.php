@@ -28,6 +28,7 @@ class TelegramPoller
     public function __construct(
         private readonly TelegramSettings $settings,
         private readonly TelegramUpdateHandler $handler,
+        private readonly TelegramTopics $topics,
     ) {}
 
     /** @param  Closure(): bool  $running */
@@ -59,7 +60,8 @@ class TelegramPoller
                 $this->webhookClearedFor = $token;
             }
 
-            $updates = $api->getUpdates($this->settings->offset(), self::LONG_POLL_SECONDS);
+            $changed = $this->topics->sync($api);
+            $updates = $api->getUpdates($this->settings->offset(), $changed ? 1 : self::LONG_POLL_SECONDS);
             $this->failures = 0;
         } catch (TelegramException $e) {
             $this->backoff($e);
@@ -68,6 +70,9 @@ class TelegramPoller
         }
 
         foreach ($updates as $update) {
+            if ($token !== $this->settings->token()) {
+                return 0;
+            }
             // Avança antes de tratar: um update que derruba o handler não
             // volta em loop.
             $this->settings->saveOffset($update['update_id'] + 1);

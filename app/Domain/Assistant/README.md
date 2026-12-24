@@ -388,7 +388,8 @@ agentes do celular.
 ```
 telegram:poll (supervisord, container app) ─► getUpdates (long polling, 25 s)
   └─ Telegram\TelegramPoller ─► Telegram\TelegramUpdateHandler
-       ├─ chat pareado, texto ─► "(Telegram) <texto>" no assistente
+       ├─ tópico vinculado ─► sessão atual do projeto ─► SendTelegramProjectReply no mesmo tópico
+       ├─ chat pareado sem tópico, texto ─► "(Telegram) <texto>" no assistente
        ├─ nota de voz ─► getFile ─► TranscribeAudio (o mesmo do WhatsApp) ─► "(Telegram, áudio transcrito) …"
        ├─ imagem ─► getFile ─► AssistantWorkspace::send(texto, anexo) ─► agent-runner POST /sessions/:id/prompt (só modo chat)
        ├─ botão "ap:<id>:<ação>" ─► Approvals::answer
@@ -397,6 +398,15 @@ AssistantReplied ─► ForwardReplyToChannels ─► TelegramChannel ─► sen
 ApprovalChanged ─► SendApprovalToChannels ─► TelegramChannel ─► mensagem com botões / editMessageText
 ```
 
+- **Tópicos por projeto** ficam em Configurações → Telegram do assistente.
+  Marque os projetos e salve. O poller habilita os tópicos privados no bot,
+  cria um por volta e acompanha mudanças de nome. A inclusão automática
+  vale para projetos criados após salvar. O primeiro ciclo pode levar 25 s.
+  Os vínculos ficam em `telegram.topics.<bot>.<chat>` no banco.
+  Desmarcar mantém o histórico e permite reutilizar o tópico ao remarcar.
+  Mensagens em tópicos sem vínculo ativo nunca seguem ao assistente.
+  A sessão é compartilhada com a web. Só prompts marcados como vindos
+  do Telegram retornam ao tópico. Aprovações seguem o controle de avisos.
 - **Sem URL pública:** o long polling é a conexão saindo daqui; o
   Telegram segura a resposta até chegar mensagem. O offset fica no banco
   e avança antes de tratar cada mensagem (uma que derruba o handler não

@@ -116,6 +116,7 @@ Route::get('/assistant/telegram', [AssistantTelegramController::class, 'status']
 Route::post('/assistant/telegram/connect', [AssistantTelegramController::class, 'connect'])->name('assistant.telegram.connect');
 Route::post('/assistant/telegram/conversation', [AssistantTelegramController::class, 'conversation'])->name('assistant.telegram.conversation');
 Route::post('/assistant/telegram/notices', [AssistantTelegramController::class, 'notices'])->name('assistant.telegram.notices');
+Route::post('/assistant/telegram/topics', [AssistantTelegramController::class, 'topics'])->name('assistant.telegram.topics');
 Route::post('/assistant/telegram/disconnect', [AssistantTelegramController::class, 'disconnect'])->name('assistant.telegram.disconnect');
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
