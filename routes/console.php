@@ -14,3 +14,5 @@ Artisan::command('inspire', function () {
 Schedule::command('integrations:sync')->everyFiveMinutes();
 // Sessão parada por limite volta quando a conta libera (AccountFailover).
 Schedule::command('cockpit:resume-limited')->everyMinute()->withoutOverlapping();
+// Container de projeto volta sozinho quando o Docker reinicia (KeepProjectsUp).
+Schedule::command('cockpit:keep-projects-up')->everyMinute()->withoutOverlapping();
