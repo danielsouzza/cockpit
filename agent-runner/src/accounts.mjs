@@ -73,6 +73,28 @@ export function ensureAccountDir(slug) {
     return dir;
 }
 
+/**
+ * Logado pelo conteúdo do .credentials.json: com token de acesso ou de
+ * renovação e sem loginEnded. Quando o login vence, o Claude Code apaga os
+ * tokens e grava loginEnded ("time_limit"), mas o arquivo continua com
+ * conteúdo. Formato que não é o do login do claude.ai, com conteúdo, segue
+ * contando como logado (como antes).
+ */
+export function credentialsLoggedIn(raw) {
+    if (!String(raw ?? "").trim()) return { loggedIn: false, ended: null };
+
+    let oauth;
+    try {
+        oauth = JSON.parse(raw)?.claudeAiOauth;
+    } catch {
+        return { loggedIn: true, ended: null };
+    }
+    if (!oauth) return { loggedIn: true, ended: null };
+
+    const ended = oauth.loginEnded ?? null;
+    return { loggedIn: !ended && Boolean(oauth.accessToken || oauth.refreshToken), ended };
+}
+
 /** Logado? + quem (e-mail/organização) — lido dos arquivos da conta. */
 export function accountStatus(slug) {
     const dir = accountConfigDir(slug);
@@ -81,11 +103,11 @@ export function accountStatus(slug) {
     // na ~/.claude (CLAUDE_CONFIG_DIR explícito, ver ptyRegistry claudeConfigDir).
     const config = path.join(dir ?? HOME_CLAUDE, ".claude.json");
 
-    let loggedIn = false;
+    let login = { loggedIn: false, ended: null };
     try {
-        loggedIn = fs.statSync(credentials).size > 0;
+        login = credentialsLoggedIn(fs.readFileSync(credentials, "utf8"));
     } catch {
-        loggedIn = false;
+        // sem arquivo: sem login
     }
 
     let account = null;
@@ -96,7 +118,9 @@ export function accountStatus(slug) {
     }
 
     return {
-        logged_in: loggedIn,
+        logged_in: login.loggedIn,
+        // "time_limit": o login venceu e não renova (o Claude Code apaga os tokens).
+        login_ended: login.ended,
         email: account?.emailAddress ?? null,
         organization: account?.organizationName ?? null,
     };

@@ -38,7 +38,8 @@ it('spawn manda a conta do projeto e grava na sessão', function () {
 
     $this->post(route('sessions.start', $this->project))->assertRedirect();
 
-    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/spawn') && $r['account'] === 'empresa' && $r['restart'] === false);
+    // account_name: o chat diz qual conta saiu do login.
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/spawn') && $r['account'] === 'empresa' && $r['account_name'] === 'Empresa' && $r['restart'] === false);
     expect($session->fresh()->claude_account_id)->toBe($empresa->id);
 });
 

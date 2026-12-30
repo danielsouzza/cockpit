@@ -13,6 +13,7 @@ import { listSessions, query } from "@anthropic-ai/claude-agent-sdk";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { limitOnce } from "./contextBudget.mjs";
+import { explainAuthFailure, explainAuthText } from "./authNotice.mjs";
 import { changeModel, listModels } from "./chatModel.mjs";
 import { changedOnly, usageOf } from "./usage.mjs";
 import { changeMode, handOverClients, modeLine, nextMode, planApprovedToAuto, recordMode } from "./chatMode.mjs";
@@ -93,7 +94,7 @@ export function liveChatIds() {
  * sessão / rewind sem o navegador perder a conexão).
  */
 export function spawnChat(args) {
-    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, context, onExit, onLimit, onUsage, clients } = args;
+    const { agentSessionId, projectPath, resumeSessionId, resumeSessionAt, permissionMode, model, initialPrompt, configDir = null, githubToken = undefined, context, account = null, onExit, onLimit, onUsage, clients } = args;
     const key = String(agentSessionId);
     if (chats.has(key)) return { status: "already_running" };
 
@@ -115,6 +116,8 @@ export function spawnChat(args) {
         spawnArgs: { ...args, clients: undefined, initialPrompt: undefined, resumeSessionAt: undefined },
         projectPath,
         configDir: claudeConfigDir(configDir),
+        // { name, email } da conta do Cockpit: o erro de login vencido diz qual é.
+        account,
         input,
         abortController,
         clients: clients ?? new Set(),
@@ -188,7 +191,8 @@ export function spawnChat(args) {
 async function pump(entry, { onExit, onLimit, onUsage }) {
     const { key } = entry;
     try {
-        for await (const msg of entry.query) {
+        for await (const sdkMsg of entry.query) {
+            const msg = explainAuthFailure(sdkMsg, entry.account);
             if (msg.type === "system" && msg.subtype === "init") {
                 patchState(entry, {
                     sessionId: msg.session_id,
@@ -232,7 +236,7 @@ async function pump(entry, { onExit, onLimit, onUsage }) {
     } catch (err) {
         if (!entry.abortController.signal.aborted) {
             console.error(`[chat ${key}] process ended with error:`, err.message);
-            broadcast(entry, { type: "error", message: err.message });
+            broadcast(entry, { type: "error", message: explainAuthText(err.message, entry.account) });
         }
     } finally {
         for (const p of entry.pending.values()) p.resolve({ behavior: "deny", message: "Sessão encerrada." });

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import { WebSocketServer } from "ws";
 import { loadToken } from "./token.mjs";
-import { accountDirs, accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
+import { DEFAULT_ACCOUNT, accountDirs, accountStatus, ensureAccountDir, removeAccountDir } from "./accounts.mjs";
 import { attachPage, attachPreview, sendPreviewCommand } from "./previewBridge.mjs";
 import { attachDictation, readAccessToken } from "./dictate.mjs";
 import { readInstructions, writeInstructions } from "./instructions.mjs";
@@ -332,7 +332,7 @@ app.delete("/accounts/:slug", (req, res) => {
 });
 
 app.post("/sessions/:id/spawn", async (req, res) => {
-    const { project_path, resume_session_id, permission_mode, model, initial_prompt, account, github_token, restart, context } = req.body ?? {};
+    const { project_path, resume_session_id, permission_mode, model, initial_prompt, account, account_name, github_token, restart, context } = req.body ?? {};
 
     if (!project_path) {
         return res.status(422).json({ message: "project_path is required." });
@@ -355,6 +355,8 @@ app.post("/sessions/:id/spawn", async (req, res) => {
         const result = (ui === "chat" ? spawnChat : spawnSession)({
             agentSessionId: req.params.id,
             configDir,
+            // Quem é a conta (nome do Cockpit + e-mail), pro aviso de login vencido.
+            account: { name: account_name || account || DEFAULT_ACCOUNT, email: accountStatus(account || DEFAULT_ACCOUNT).email },
             // Conta do GitHub do projeto; campo ausente = conta padrão (arquivo).
             githubToken: github_token === undefined ? undefined : github_token || null,
             projectPath: project_path,
