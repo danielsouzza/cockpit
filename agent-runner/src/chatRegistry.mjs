@@ -13,6 +13,7 @@ import { listSessions, query } from "@anthropic-ai/claude-agent-sdk";
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { limitOnce } from "./contextBudget.mjs";
+import { readTranscript } from "./transcriptHistory.mjs";
 import { changeModel, listModels } from "./chatModel.mjs";
 import { changedOnly, usageOf } from "./usage.mjs";
 import { changeMode, handOverClients, modeLine, nextMode, planApprovedToAuto, recordMode } from "./chatMode.mjs";
@@ -118,7 +119,7 @@ export function spawnChat(args) {
         input,
         abortController,
         clients: clients ?? new Set(),
-        history: canResume ? readTranscript(projectPath, resumeSessionId, resumeSessionAt) : [],
+        history: canResume ? readTranscript(transcriptFile(projectPath, resumeSessionId), { until: resumeSessionAt, limit: HISTORY_FROM_TRANSCRIPT }) : [],
         pending: new Map(),
         stream: {},
         streamId: null,
@@ -899,50 +900,4 @@ function textOf(content) {
         .filter((b) => b.type === "text")
         .map((b) => b.text)
         .join("\n");
-}
-
-/**
- * Conversa anterior (ao retomar): o SDK não reemite o histórico, então
- * lê o .jsonl. Segue a cadeia parentUuid a partir da última mensagem (ou
- * de `until`, no Rewind) — ramos abandonados ficam de fora, como no CLI.
- */
-function readTranscript(projectPath, sessionId, until = null) {
-    let raw;
-    try {
-        raw = fs.readFileSync(transcriptFile(projectPath, sessionId), "utf8");
-    } catch {
-        return [];
-    }
-
-    const byUuid = new Map();
-    let last = null;
-    for (const line of raw.split("\n")) {
-        if (!line) continue;
-        let e;
-        try {
-            e = JSON.parse(line);
-        } catch {
-            continue;
-        }
-        if (!e.uuid) continue;
-        byUuid.set(e.uuid, e);
-        if (e.type === "user" || e.type === "assistant") last = e;
-    }
-    if (until) last = byUuid.get(until) ?? last;
-
-    const chain = [];
-    const seen = new Set();
-    for (let e = last; e && !seen.has(e.uuid); e = byUuid.get(e.parentUuid)) {
-        seen.add(e.uuid);
-        if ((e.type === "user" || e.type === "assistant") && !e.isMeta && !e.isCompactSummary) chain.push(e);
-    }
-    chain.reverse();
-
-    return chain.slice(-HISTORY_FROM_TRANSCRIPT).map((e) => ({
-        type: e.type,
-        message: e.message,
-        uuid: e.uuid,
-        parent_tool_use_id: null,
-        replay: true,
-    }));
 }
