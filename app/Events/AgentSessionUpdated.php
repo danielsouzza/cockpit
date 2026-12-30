@@ -4,6 +4,7 @@ namespace App\Events;
 
 use App\Domain\Assistant\AssistantSteps;
 use App\Models\AgentSession;
+use App\Models\ClaudeAccount;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
@@ -109,6 +110,7 @@ class AgentSessionUpdated implements ShouldBroadcastNow
                 'status' => $this->agentSession->status,
                 'summary' => $this->agentSession->summary,
                 'activity' => $this->agentSession->activity,
+                'account' => ClaudeAccount::find($this->agentSession->claude_account_id)?->name,
                 // A tela mostra os primeiros; a contagem é a de verdade.
                 'files_changed' => array_slice($this->agentSession->files_changed ?? [], 0, self::FILES),
                 'files_count' => count($this->agentSession->files_changed ?? []),

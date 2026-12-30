@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Projects\Services\WorktreeInstanceService;
+use App\Models\ClaudeAccount;
 use App\Models\WorkspacePane;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,6 +25,8 @@ class WorkspaceController extends Controller
 
     public function index(): Response
     {
+        // Conta em que cada sessão está rodando (gravada no spawn), pelo nome.
+        $accounts = ClaudeAccount::pluck('name', 'id');
         $panes = WorkspacePane::with(['project.latestSession', 'project.parent'])
             ->orderBy('position')
             ->get()
@@ -38,12 +41,18 @@ class WorkspaceController extends Controller
                     'id' => $pane->project->id,
                     'name' => $pane->project->parent?->name ?? $pane->project->name,
                     'label' => $pane->project->is_worktree ? ($pane->project->branch ?: $pane->project->name) : 'principal',
+                    // Pasta dentro do espaço: a worktree (branch) ou o repositório do monorepo; null = a principal.
+                    'folder' => $pane->project->is_worktree
+                        ? ($pane->project->branch ?: $pane->project->name)
+                        : ($pane->project->parent ? $pane->project->name : null),
                     'path' => $pane->project->path,
                     'branch' => $this->worktrees->currentBranch($pane->project) ?? $pane->project->branch,
                 ],
                 'agentSession' => $pane->project->latestSession ? [
                     'id' => $pane->project->latestSession->id,
                     'status' => $pane->project->latestSession->status,
+                    'activity' => $pane->project->latestSession->activity,
+                    'account' => $accounts[$pane->project->latestSession->claude_account_id] ?? null,
                 ] : null,
             ]);
 
