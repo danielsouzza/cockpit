@@ -80,9 +80,15 @@ function Pane({ pane, cell, hidden, zoomed, resizing, dragging, focused, nodeRef
     const [terminalState, setTerminalState] = useState('connecting');
     const [starting, setStarting] = useState(false);
 
-    useEffect(() => setTerminalState('connecting'), [agentSession?.id]);
+    // Título da conversa e modelo: vêm do próprio chat (ChatView → onMeta).
+    const [meta, setMeta] = useState(null);
+    useEffect(() => {
+        setTerminalState('connecting');
+        setMeta(null);
+    }, [agentSession?.id]);
 
     const status = agentSession?.status ?? 'idle';
+    const chatTitle = meta ? (meta.title ?? 'Nova conversa') : null;
     const notConnected = terminalState === 'not_running' || terminalState === 'exited';
 
     // Conecta só depois que o servidor subiu o `claude` (senão: "sem processo" e segundo clique).
@@ -136,8 +142,23 @@ function Pane({ pane, cell, hidden, zoomed, resizing, dragging, focused, nodeRef
                 title={zoomed ? 'Duplo clique ou Esc pra voltar' : 'Arraste pra mover · duplo clique pra ampliar'}
             >
                 <span className="status-dot" data-status={status} title={statusText({ status, activity: agentSession?.activity })} />
-                <span className="ws-pane-name">{project.name}</span>
-                <span className="ws-pane-sub">{status === 'running' && agentSession?.activity ? agentSession.activity : project.label === 'principal' ? project.branch : project.label}</span>
+                <div className="ws-pane-title">
+                    <div className="ws-pane-where">
+                        <span className="ws-pane-name">{project.name}</span>
+                        {(project.folder ?? project.branch) && (
+                            <span className="ws-pane-folder" title={project.path}>
+                                {project.folder ? `› ${project.folder}` : project.branch}
+                            </span>
+                        )}
+                    </div>
+                    {agentSession && (chatTitle || agentSession.account || meta?.model) && (
+                        <div className="ws-pane-meta">
+                            {chatTitle && <span className="ws-pane-chat" title={chatTitle}>{chatTitle}</span>}
+                            {agentSession.account && <span title="Conta do Claude">{agentSession.account}</span>}
+                            {meta?.model && <span title="Modelo">{meta.model}</span>}
+                        </div>
+                    )}
+                </div>
                 <div className="ws-pane-actions">
                     {agentSession && notConnected && (
                         <button type="button" className="btn btn-secondary btn-xs" onClick={start} disabled={starting}>
@@ -165,6 +186,12 @@ function Pane({ pane, cell, hidden, zoomed, resizing, dragging, focused, nodeRef
                 </div>
             </header>
 
+            {agentSession && (status === 'running' || status === 'needs_input') && (
+                <div className="ws-pane-state" data-status={status}>
+                    <span>{status === 'running' ? `Trabalhando${agentSession.activity ? ` · ${agentSession.activity}` : '…'}` : 'Esperando você'}</span>
+                </div>
+            )}
+
             <div className="ws-pane-body">
                 {!agentSession ? (
                     <div className="ws-pane-empty">
@@ -187,6 +214,7 @@ function Pane({ pane, cell, hidden, zoomed, resizing, dragging, focused, nodeRef
                         projectPath={project.path}
                         onNotRunning={() => setTerminalState('not_running')}
                         onExit={() => setTerminalState('exited')}
+                        onMeta={setMeta}
                     />
                 )}
             </div>
@@ -352,7 +380,16 @@ export default function Workspace({ panes: serverPanes, agentRunnerWsUrl, hookTo
             setPanes((current) =>
                 current.map((p) =>
                     p.project.id === event.project_id
-                        ? { ...p, agentSession: { id: event.agent_session.id, status: event.agent_session.status, activity: event.agent_session.activity } }
+                        ? {
+                              ...p,
+                              agentSession: {
+                                  ...(p.agentSession?.id === event.agent_session.id ? p.agentSession : {}),
+                                  id: event.agent_session.id,
+                                  status: event.agent_session.status,
+                                  activity: event.agent_session.activity,
+                                  account: event.agent_session.account ?? null,
+                              },
+                          }
                         : p,
                 ),
             );

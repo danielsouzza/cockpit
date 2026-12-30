@@ -4,7 +4,7 @@ import ChatView from '@/Components/chat/ChatView';
  * A sessão do `claude` de um projeto, no chat do Cockpit (Components/chat).
  * O agent-runner sobe toda sessão em modo chat (sessionUi.mjs).
  */
-export default function AgentView({ wsBase, sessionId, hookToken, onNotRunning, onExit, onReady, onDisconnected, project, claudeAccounts, claudeAccount, onAccountSwitched, onContext, initialText, onDraftChange, agentPicker, versioned = false }) {
+export default function AgentView({ wsBase, sessionId, hookToken, onNotRunning, onExit, onReady, onDisconnected, project, claudeAccounts, claudeAccount, onAccountSwitched, onContext, initialText, onDraftChange, agentPicker, onMeta, versioned = false }) {
     return (
         <ChatView
             wsUrl={`${wsBase}/ws/chat/${versioned ? 'v1/claude/' : ''}${sessionId}?token=${hookToken}`}
@@ -21,6 +21,7 @@ export default function AgentView({ wsBase, sessionId, hookToken, onNotRunning, 
             claudeAccounts={claudeAccounts}
             claudeAccount={claudeAccount}
             onAccountSwitched={onAccountSwitched}
+            onMeta={onMeta}
         />
     );
 }

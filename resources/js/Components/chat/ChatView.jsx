@@ -1,5 +1,5 @@
 import { sendLivePrompt } from './promptDelivery';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Composer, { EffortSlider, Switch, currentModel, effortLabel } from './Composer';
 import { IconCheck } from './icons';
 import {
@@ -30,7 +30,7 @@ import { agentNames } from './AgentPicker';
  * do VS Code (menu /, modos, esforço, permissões, rewind, MCP…), com a
  * cara do Cockpit. Conta: a do Cockpit (projects.claude-account).
  */
-export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onReady, onDisconnected, project, claudeAccounts, claudeAccount, onAccountSwitched, header, agent = 'claude', account, onContext, initialText, onDraftChange, agentPicker, codexAccounts, onCodexAccountChange, modelPreference, onModelChange }) {
+export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onReady, onDisconnected, project, claudeAccounts, claudeAccount, onAccountSwitched, header, agent = 'claude', account, onContext, initialText, onDraftChange, agentPicker, codexAccounts, onCodexAccountChange, modelPreference, onModelChange, onMeta }) {
     const { items: normalizedItems, history, state, pending, draft, error, setError, send, submit, enqueue, promptQueue, rpc, modes, submitDisabled, disconnected, reconnect } =
         useAgentChat(wsUrl, agent, project, account, { onExit, onNotRunning, onReady, onDisconnected }, modelPreference, onModelChange);
     const versioned = wsUrl?.includes('/v1/');
@@ -66,6 +66,30 @@ export default function ChatView({ wsUrl, dictateUrl, onNotRunning, onExit, onRe
     const composerEvent = (name) => inputRef.current?.dispatchEvent(new Event(name));
 
     const model = currentModel(state);
+
+    // Quem mostra o chat por fora (quadro do Workspace): título da conversa e modelo.
+    // O título sai da lista de conversas; relê a cada turno (o primeiro dá nome à conversa).
+    const sessionId = state?.sessionId ?? null;
+    const ready = Boolean(state?.ready);
+    const [title, setTitle] = useState(null);
+    useEffect(() => {
+        if (!onMeta || agent !== 'claude' || !ready) return undefined;
+        if (!sessionId) {
+            setTitle(null);
+            return undefined;
+        }
+        let alive = true;
+        rpc('list_sessions')
+            .then((list) => alive && setTitle(list?.find((c) => c.current)?.title ?? null))
+            .catch(() => {});
+        return () => {
+            alive = false;
+        };
+    }, [sessionId, ready, busy]);
+    const modelName = model?.displayName ?? null;
+    useEffect(() => {
+        if (ready) onMeta?.({ title, model: modelName });
+    }, [title, modelName, ready]);
 
     const excerpts = useMemo(() => items.flatMap((item) => {
         const text = item.kind === 'user' ? item.text : item.blocks?.filter((block) => block.type === 'text').map((block) => block.text).filter(Boolean).join('\n\n');

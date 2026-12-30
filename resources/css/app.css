@@ -867,11 +867,32 @@ body.is-col-resizing .resize-handle > div { width: 2px; background: var(--color-
 }
 .ws-pane[data-focused] { border-color: color-mix(in srgb, var(--color-accent) 60%, transparent); }
 .ws-pane[data-status="needs_input"] { border-color: #e0a86a; box-shadow: 0 0 0 2px color-mix(in srgb, #e0a86a 25%, transparent); }
+/* Trabalhando: borda verde que respira, igual à bolinha de status. */
+.ws-pane[data-status="running"] { border-color: #6fcf97; animation: ws-working 1.8s ease-in-out infinite; }
+@keyframes ws-working {
+  0%, 100% { box-shadow: 0 0 0 1px color-mix(in srgb, #6fcf97 18%, transparent); }
+  50% { box-shadow: 0 0 0 3px color-mix(in srgb, #6fcf97 38%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .ws-pane[data-status="running"] { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, #6fcf97 30%, transparent); } }
 .ws-pane-head {
   display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: 12px; cursor: grab;
   background: var(--color-surface); border-bottom: 1px solid var(--color-divider);
 }
-.ws-pane-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-pane-title { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ws-pane-where { min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+.ws-pane-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 60%; }
+.ws-pane-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 11px; color: var(--color-neutral-300); }
+.ws-pane-meta { min-width: 0; display: flex; align-items: baseline; gap: 6px; font-size: 11px; color: var(--color-neutral-500); white-space: nowrap; overflow: hidden; }
+.ws-pane-meta > * { flex: none; }
+.ws-pane-meta > * + *::before { content: "·"; margin-right: 6px; color: var(--color-neutral-600); }
+.ws-pane-chat { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-neutral-200); }
+.ws-pane-state {
+  display: flex; align-items: center; gap: 6px; padding: 3px 12px; font-size: 11.5px; flex: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--color-divider);
+}
+.ws-pane-state[data-status="running"] { color: #6fcf97; background: color-mix(in srgb, #6fcf97 10%, transparent); }
+.ws-pane-state[data-status="needs_input"] { color: #e0a86a; background: color-mix(in srgb, #e0a86a 12%, transparent); }
+.ws-pane-state span { overflow: hidden; text-overflow: ellipsis; }
 .ws-pane-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 11px; color: var(--color-neutral-600); }
 .ws-pane-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
 .ws-pane-actions .space-pin { opacity: 1; }
